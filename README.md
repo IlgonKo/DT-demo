@@ -7,10 +7,10 @@ Fieldbus 기반 Digital Twin 데모의 합의 내용, 시스템 사양 및 발�
 | 문서 | 용도 |
 |---|---|
 | [시스템 사양서 — Markdown](docs/specifications/DT_Demo_System_Specification.md) | 기능 요구사항, 실행 조건, 절차, 완료·실패 판정 및 인터페이스 |
-| [시스템 사양서 — Word](docs/specifications/Festo_DT_Demo_System_Specification_v2.docx) | 편집 가능한 사양서, v1.1 |
-| [시스템 사양서 — PDF](docs/specifications/Festo_DT_Demo_System_Specification_v2.pdf) | 공유·열람용 사양서, v1.1 |
+| [시스템 사양서 — Word](docs/specifications/Festo_DT_Demo_System_Specification_v3.docx) | 편집 가능한 사양서, v3.0 |
+| [시스템 사양서 — PDF](docs/specifications/Festo_DT_Demo_System_Specification_v3.pdf) | 공유·열람용 사양서, v3.0 |
 | [합의 작업 문서](docs/agreements/DT_Demo_Working_Agreements.md) | 상세 합의·결정 기록 및 구현 시 확정 항목 |
-| [Overview & Architecture — PowerPoint](presentations/Festo_DT_Demo_Overview_Architecture_v5.pptx) | 10장. Detail Specification 제외 |
+| [Overview & Architecture — PowerPoint](docs/presentations/Festo_DT_Demo_Overview_Architecture_v5.pptx) | 10장. Detail Specification 제외 |
 | [관계도](docs/diagrams) | 시스템·네트워크·상태 관계도의 Mermaid 원본과 PNG |
 | [DT Demo Overall 사양 및 모듈별 사양](docs/design/orchestrator/architecture.md) | 데모 범위, 상위 구조, 공통 운전 흐름과 모듈별 문서 |
 | [Orchestrator Implementation Plan](docs/planning/orchestrator-implementation-plan.md) | 12월 Milestone, 역할 분담 및 Acceptance Criteria 초안 |

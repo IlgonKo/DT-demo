@@ -42,7 +42,7 @@ Orchestrator는 현재 DT Demo의 운전 정책과 공정 Sequence를 구현하�
 | docs/design/orchestrator/ | Orchestrator 설계 및 Repository 구성 |
 | docs/planning/ | 개발 일정 및 Milestone |
 | docs/validation/ | 검증 절차, 실행 결과 및 검증된 외부 버전 기록 |
-| presentations/ | 발표 자료 |
+| docs/presentations/ | 발표 자료 |
 | orchestrator/app.py | 모듈 생성·연결 및 실행 진입점 |
 | orchestrator/core/system_controller.py | System Controller의 명령 접수, 상태와 운전 정책 |
 | orchestrator/interfaces/motion_server/ | Motion Server TCP 연결 및 프로토콜 Adapter |
