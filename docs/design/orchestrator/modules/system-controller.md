@@ -64,4 +64,6 @@ Omniverse 충돌은 Omniverse Interface에서 받아 모드별 Stop·취소·Fau
 
 사용자 초기화는 모든 상태에서 요청할 수 있다. 신규 지령 차단과 실행 취소 후 제한 시간까지 정지를 시도하고 Init에 진입한다. Init 중 중복 초기화는 시작하지 않는다. 초기화 후 정지·준비가 확인되면 Ready로 전환하고, 확인 실패 시 Fault로 전환한다. Homing은 필요한 개별 동작의 실행 조건으로 확인한다.
 
+연결과 제어권이 있으면 현재 모드의 축과 Loader에 공통 Stop을 요청한다. Stop을 보낼 수 없거나 정지 대기가 끝났을 때는 사유를 기록하고 Init의 준비 확인을 진행한다. Init에서는 같은 Target Mode의 새 피드백으로 정상 통신, 매핑 및 필수 피드백, 축·Loader 정지와 Fault 여부를 확인한다. Init 확인 제한 시간의 기본값은 5초이며 `DT_INIT_SECONDS`로 설정한다.
+
 [운전 모드와 권한](../../../specifications/DT_Demo_System_Specification.md#4-운전-모드와-제어권) · [시스템 상태 및 복구](../../../specifications/DT_Demo_System_Specification.md#5-시스템-상태-및-복구)

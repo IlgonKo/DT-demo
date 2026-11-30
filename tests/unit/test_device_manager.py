@@ -23,11 +23,11 @@ class SyncRoutingTest(unittest.IsolatedAsyncioTestCase):
         if task:
             await asyncio.gather(task, return_exceptions=True)
 
-    def feed(self, *, positions=None, statuswords=None, valid=True):
+    def feed(self, *, positions=None, statuswords=None, valid=True, authority=True):
         self.controller.receive_feedback({
             'process_data_valid': valid,
             'server_health': {'initialized': True},
-            'command_authority': {'owned_by_this_client': True},
+            'command_authority': {'owned_by_this_client': authority},
             'actual_positions': [0] * 6 if positions is None else positions,
             'actual_velocities': [0] * 6,
             'statuswords': [0x27] * 6 if statuswords is None else statuswords,
@@ -119,3 +119,100 @@ class SyncRoutingTest(unittest.IsolatedAsyncioTestCase):
         self.feed()
         self.assertEqual(self.controller.target_mode, 'Sync')
         self.assertEqual(self.controller.state, 'Fault')
+
+    async def test_sync_tcp_loss_requires_recovery_authority_and_new_move(self):
+        controller = self.controller
+        controller.change_target_mode('Sync')
+        controller.dispatch('pp', positions={'X1': 8})
+        await self.wait_for_request('system/axes/move_abs')
+        previous = controller.task
+        self.devices.motion.connected = False
+        controller.disconnected('소켓 종료')
+        await asyncio.gather(previous, return_exceptions=True)
+        self.assertTrue(previous.cancelled())
+        self.assertEqual(controller.state, 'Fault')
+        self.assertFalse(self.devices.authority)
+        self.assertIn('실제 X1', controller.stop_unconfirmed)
+
+        self.devices.motion.connected = True
+        self.feed(authority=False, statuswords=[0x23] * 6)
+        self.assertEqual(controller.state, 'Fault')
+        self.assertEqual(controller.target_mode, 'Sync')
+        with self.assertRaises(CommandRejected):
+            controller.dispatch('pp', positions={'X1': 3})
+        controller.dispatch('authority', enabled=True)
+        await self.wait_for_request('system/authority/request')
+        self.feed(statuswords=[0x23] * 6)
+        await controller.task
+        self.assertEqual(controller.state, 'Fault')
+        controller.dispatch('recover')
+        await asyncio.sleep(0)
+        self.feed(statuswords=[0x23] * 6)
+        await controller.task
+        self.assertEqual(controller.state, 'Ready')
+        with self.assertRaisesRegex(CommandRejected, 'Servo'):
+            controller.dispatch('pp', positions={'X1': 3})
+        controller.dispatch('enable', axes=['X1'])
+        await self.wait_for_request('system/axes/enable')
+        self.feed(statuswords=[0x23, 0x23, 0x27, 0x23, 0x23, 0x27])
+        await controller.task
+        request = self.devices.motion.request
+        self.assertEqual([call.kwargs['positions'] for call in request.await_args_list
+                          if call.args[0] == 'system/axes/move_abs'], [[8, 8]])
+
+        request.reset_mock()
+        controller.dispatch('pp', positions={'X1': 3})
+        await self.wait_for_request('system/axes/move_abs')
+        request.assert_awaited_with('system/axes/move_abs', axes=[2, 5], positions=[3, 3],
+                                    profile_velocity=5.0)
+        self.feed(positions=[0, 0, 3, 0, 0, 3])
+        await controller.task
+        self.assertEqual(controller.state, 'Ready')
+
+    async def test_initialize_cancels_running_execution_once_and_waits_for_fresh_feedback(self):
+        controller = self.controller
+        controller.change_target_mode('Sync')
+        controller.dispatch('pp', positions={'X1': 8})
+        await self.wait_for_request('system/axes/move_abs')
+        previous = controller.task
+        controller.dispatch('initialize')
+        initial_work = controller.task
+        controller.dispatch('initialize')
+        self.assertIs(controller.task, initial_work)
+        await self.wait_for_request('system/axes/stop')
+        await asyncio.gather(previous, return_exceptions=True)
+        self.assertTrue(previous.cancelled())
+        self.feed(statuswords=[0x23] * 6)
+        async with asyncio.timeout(0.5):
+            while controller.state != 'Init':
+                await asyncio.sleep(0.001)
+        self.assertFalse(initial_work.done())
+        self.feed(statuswords=[0x23] * 6)
+        await initial_work
+        self.assertEqual(controller.target_mode, 'Sync')
+        self.assertEqual(controller.state, 'Ready')
+
+    async def test_initialize_without_connection_requires_recovery_feedback(self):
+        controller = self.controller
+        self.devices.motion.connected = False
+        controller.disconnected('소켓 종료')
+        controller.dispatch('initialize')
+        await asyncio.sleep(0)
+        self.assertEqual(controller.state, 'Init')
+        self.assertFalse(self.devices.authority)
+        self.devices.motion.connected = True
+        self.feed(authority=False, statuswords=[0x23] * 6)
+        await controller.task
+        self.assertEqual(controller.state, 'Ready')
+        self.devices.motion.request.assert_not_awaited()
+
+    async def test_initialize_with_unavailable_stop_and_no_feedback_faults(self):
+        controller = self.controller
+        controller.init_timeout = 0.02
+        self.devices.motion.connected = False
+        controller.disconnected('소켓 종료')
+        controller.dispatch('initialize')
+        await controller.task
+        self.assertEqual(controller.state, 'Fault')
+        self.assertIn('초기화 실패', controller.fault)
+        self.assertTrue(controller.stop_unconfirmed)

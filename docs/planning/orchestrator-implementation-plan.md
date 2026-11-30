@@ -33,7 +33,7 @@ Soft ESC 기반 패키지는 사용자 확인에 따라 완료로 기록한다. 
 | HMI 표시·상태 복구 | 구현·L2 검증 완료 | HMI 축 이름과 체크박스 배치를 정리하고 Loader의 현재 끝단과 공통 Stop 확인을 구분했다. WebSocket 갱신 중단·재연결, 마지막 값·수신 시각, 공통 Stop·전체 Servo Off, 이전 Jog 재개 방지를 검증했다. [HMI 검증](../validation/2026-11-27-hmi-state-reconnect.md) |
 | Device Manager M1 | 구현 및 가상 DT 검증 · 작업 트리 | X1·Y·Z·Loader1·Loader2 매핑, DT/Sync 라우팅 및 피드백 처리 구현. 앞선 가상 장치 시험에서 PP·PV·단일 Loader·공통 Stop과 무효 피드백에 따른 Stop·Fault를 확인했다. 두 실린더의 개별 I/O 라우팅과 전체 Stop은 단위 시험에서 확인했다. 최신 단위 시험 20개 통과. |
 | Device Setup · 가상 조회 | 구현 및 Chrome 검증 · 2026-11-30 | Motion Server + Soft ESC의 가상 3축·실린더 2개에서 적용 주소와 유효 피드백을 확인했다. 실제 매핑 5개 누락을 표시하고 Sync 요청을 HTTP 409로 거절했다. 오케스트레이터 수신 단계의 피드백 주입으로 Loader2의 양단 센서 OFF와 필수 피드백 누락을 구분했다. 이 조회 시험 중 가상 장치에 운전 명령은 전송하지 않았다. |
-| 초기화 · 연결 복구 | 구현 또는 검증 필요 | 사용자 초기화 경로를 구현하고 Motion Server 연결 단절 후 명시 복구를 검증한다. |
+| 초기화 · 연결 복구 | 구현 · 가상 DT 통합 및 Sync 단위 시험 완료 | HMI 초기화, 운전 중 TCP 단절·Fault, 연결 복구 시 모드 유지, 명시 제어권 재획득과 새 지령으로만 운전하는 흐름을 확인했다. 실장비 Sync 재연결 검증은 혼합 시험에 남아 있다. [검증 기록](../validation/2026-11-30-m1-initialize-motion-reconnect.md) |
 | 실장비 DT/Sync | 장비 일정 및 통합 시험 대기 | 같은 Motion Server에서 실제·가상 축과 Loader를 확인하고 DT의 실제 장치 비구동과 Sync 양쪽 이동·정지를 입증한다. |
 | Omniverse 연동 | 보류 · M2에 배치 | 인터페이스 최종 합의 후 가상 상태 발행, 축·Loader Follow와 Collision Stop/Fault를 구현·시험한다. |
 | M2 자동 운전·설정 | 계획 | Recipe, Auto, Parameter/PDO Pairing, State Alignment를 구현하고 DT·Sync에서 검증한다. |

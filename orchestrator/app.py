@@ -33,7 +33,8 @@ async def lifespan(app):
         devices = DeviceManager(mapping, json.loads(os.environ.get('DT_PV_BOUNDS_MM', '{}')),
                                 loader_mapping, command_timeout=command_timeout)
     controller = SystemController(
-        devices, stop_timeout=float(os.environ.get('DT_STOP_SECONDS', '2')), pv_speed=pv_speed
+        devices, stop_timeout=float(os.environ.get('DT_STOP_SECONDS', '2')), pv_speed=pv_speed,
+        init_timeout=float(os.environ.get('DT_INIT_SECONDS', '5')),
     )
     devices.motion = MotionServerInterface(
         os.environ['DT_MOTION_HOST'],

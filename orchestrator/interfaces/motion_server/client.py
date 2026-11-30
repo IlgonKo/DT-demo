@@ -27,6 +27,7 @@ class MotionServerInterface:
 
     async def run(self):
         while True:
+            reason = None
             try:
                 async with asyncio.timeout(3):
                     reader, self.writer = await asyncio.open_connection(
@@ -34,11 +35,13 @@ class MotionServerInterface:
                     )
                 await self.receive(reader)
             except (OSError, ValueError, TimeoutError) as error:
-                self.disconnected(str(error) or 'Motion Server 연결 시간 초과')
+                reason = str(error) or 'Motion Server 연결 시간 초과'
             finally:
                 writer, self.writer = self.writer, None
                 if writer:
                     writer.close()
+                if reason is not None:
+                    self.disconnected(reason)
                 pending = list(self.requests.values())
                 self.requests.clear()
                 for future in pending:

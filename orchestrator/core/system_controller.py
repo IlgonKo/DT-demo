@@ -16,9 +16,12 @@ class CommandRejected(Exception):
 
 
 class SystemController:
-    def __init__(self, devices, stop_timeout=2.0, hold_timeout=0.5, pv_speed=10.0):
+    def __init__(self, devices, stop_timeout=2.0, hold_timeout=0.5, pv_speed=10.0, init_timeout=5.0):
+        if not math.isfinite(init_timeout) or init_timeout <= 0:
+            raise ValueError('DT_INIT_SECONDS must be positive and finite')
         self.devices = devices
         self.stop_timeout = stop_timeout
+        self.init_timeout = init_timeout
         self.hold_timeout = hold_timeout
         self.manual = ManualController(devices, self.wait_feedback, hold_timeout, pv_speed)
         self.state = 'Init'
@@ -69,8 +72,9 @@ class SystemController:
 
     def receive_feedback(self, payload):
         self.devices.update(payload)
-        event, self.update = self.update, asyncio.Event()
-        event.set()
+        self.signal_feedback()
+        if self.execution and self.execution.action == 'initialize':
+            return
         mode = self.target_mode
         loaders = self.devices.loader_targets(mode)
         axes = self.devices.axis_states(AXES, mode)
@@ -99,12 +103,19 @@ class SystemController:
         elif self.state == 'Init' and not self.mode_readiness_issues(mode):
             self.state = 'Ready'
 
+    def signal_feedback(self):
+        event, self.update = self.update, asyncio.Event()
+        event.set()
+
     def disconnected(self, reason):
         self.devices.disconnect()
+        self.signal_feedback()
+        if self.execution and self.execution.action == 'initialize':
+            return
         if self.state != 'Init':
             self.disconnected_execution()
             self.state = 'Fault'
-            self.fault = reason
+            self.fault = f'Motion Server 연결 단절 · {reason}'
 
     def disconnected_execution(self):
         execution = self.cancel()
@@ -169,6 +180,9 @@ class SystemController:
             self.pendant_loader = loader
 
     def dispatch(self, action, source='HMI', axes=None, **data):
+        if action == 'initialize':
+            self.initialize(source)
+            return
         if action == 'pp':
             axes = tuple(data['positions'])
         if action in {'stop', 'recover', 'pv'}:
@@ -246,13 +260,28 @@ class SystemController:
             self.state = 'Running'
         self.start(execution, data)
 
+    def mapped_axes(self, axes, mode):
+        return tuple(name for name in axes if all(name in self.devices.axis_mapping[side]
+                                                 for side in SIDES[mode]))
+
+    def initialize(self, source):
+        if self.execution and self.execution.action == 'initialize':
+            return
+        previous = self.cancel()
+        mode = self.target_mode
+        axes = self.mapped_axes(AXES, mode)
+        loaders = tuple(target for target in self.devices.loader_targets(mode)
+                        if target in self.devices.loader_mappings)
+        jog_axis = previous.jog_axis if previous and previous.jog_axis in axes else None
+        self.start(Execution('initialize', source, axes=axes, jog_axis=jog_axis,
+                             target_mode=mode, loader_targets=loaders), {})
+
     def stop(self, source, action='stop', axes=AXES, common=True):
         if not self.devices.motion.connected or (source != 'System' and not self.devices.authority):
             raise CommandRejected('정지 요청에 Motion Server 연결과 제어권이 필요합니다.')
         current = self.execution
         mode = self.target_mode
-        axes = tuple(name for name in axes if all(name in self.devices.axis_mapping[side]
-                                                 for side in SIDES[mode]))
+        axes = self.mapped_axes(axes, mode)
         loaders = ()
         if common and action == 'stop':
             loaders = tuple(target for target in self.devices.loader_targets(mode)
@@ -287,7 +316,8 @@ class SystemController:
         self.execution = execution
         now = asyncio.get_running_loop().time()
         duration = {'stop': self.stop_timeout, 'disable': self.stop_timeout,
-                    'home': 30.0, 'pp': 30.0, 'jog': None, 'pv': None}.get(execution.action, 5.0)
+                    'home': 30.0, 'pp': 30.0, 'jog': None, 'pv': None,
+                    'initialize': None}.get(execution.action, 5.0)
         self.task = asyncio.create_task(
             self.execute(execution, data, None if duration is None else now + duration)
         )
@@ -296,16 +326,10 @@ class SystemController:
         action = execution.action
         try:
             async with asyncio.timeout_at(deadline):
-                if action in {'stop', 'disable'}:
-                    execution.stop_after = self.devices.version
-                    results = await asyncio.gather(
-                        self.execute_axes_or_manual(execution, data),
-                        *(self.stop_loader(target) for target in execution.loader_targets),
-                        return_exceptions=True,
-                    )
-                    for result in results:
-                        if isinstance(result, Exception):
-                            raise result
+                if action == 'initialize':
+                    await self.run_initialization(execution)
+                elif action in {'stop', 'disable'}:
+                    await self.execute_stop(execution)
                 else:
                     await self.execute_axes_or_manual(execution, data)
         except asyncio.CancelledError:
@@ -334,7 +358,7 @@ class SystemController:
                 if action in OPERATING_ACTIONS:
                     self.stop_after_fault()
         else:
-            if action == 'recover':
+            if action in {'recover', 'initialize'}:
                 self.fault = None
                 self.stop_unconfirmed = []
                 for target in execution.loader_targets:
@@ -345,8 +369,58 @@ class SystemController:
             if self.execution is execution:
                 self.execution = None
 
+    async def execute_stop(self, execution):
+        execution.stop_after = self.devices.version
+        results = await asyncio.gather(
+            self.execute_axes_or_manual(execution, {}),
+            *(self.stop_loader(target) for target in execution.loader_targets),
+            return_exceptions=True,
+        )
+        for result in results:
+            if isinstance(result, Exception):
+                raise result
+
+    def initialization_issues(self, mode):
+        if not self.devices.motion.connected:
+            return ['Motion Server 연결 없음']
+        if self.devices.server_fault:
+            return [self.devices.server_fault]
+        issues = self.mode_readiness_issues(mode)
+        issues.extend(f'{target_label(*target)} 정지 미확인'
+                      for target in self.devices.loader_targets(mode)
+                      if self.devices.loaders.get(target) is not None and not self.devices.loader_stopped(target))
+        return issues
+
+    async def run_initialization(self, execution):
+        stop_issue = None
+        if self.devices.motion.connected and self.devices.authority:
+            self.notice = '초기화 전 정지 확인 중'
+            for target in execution.loader_targets:
+                self.loader_stops[target] = 'pending'
+            try:
+                async with asyncio.timeout(self.stop_timeout):
+                    await self.execute_stop(execution)
+            except (MotionRejected, ConnectionError, ValueError, RuntimeError, TimeoutError) as error:
+                stop_issue = str(error) or '정지 확인 시간 초과'
+        else:
+            stop_issue = 'Motion Server 연결 또는 제어권 없음'
+        if stop_issue:
+            self.record_stop_fault(execution, stop_issue)
+        self.state = 'Init'
+        self.notice = f'초기화 중 · 정지 요청 확인 필요 ({stop_issue})' if stop_issue else '초기화 중'
+        try:
+            async with asyncio.timeout(self.init_timeout):
+                await self.wait_feedback((), lambda _: not self.initialization_issues(execution.target_mode))
+        except TimeoutError as error:
+            issues = self.initialization_issues(execution.target_mode)
+            reason = ', '.join(issues) or '새 피드백 확인 시간 초과'
+            if stop_issue:
+                reason += f' · 초기화 전 정지 ({stop_issue})'
+            raise RuntimeError(f'초기화 실패 · {reason}') from error
+        self.notice = f'초기화 완료 · 새 피드백으로 정지 확인 (초기 정지 요청: {stop_issue})' if stop_issue else '초기화 완료'
+
     async def execute_axes_or_manual(self, execution, data):
-        if execution.action == 'stop':
+        if execution.action in {'stop', 'initialize'}:
             if execution.axes:
                 await self.devices.stop(execution.axes, execution.jog_axis,
                                         target_mode=execution.target_mode,

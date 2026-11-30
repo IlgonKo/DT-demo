@@ -50,6 +50,8 @@ Soft ESC에서 Loader 모델과 구성 파일의 I/O 채널 연결을 확인한�
 
 정상 이동 완료 후 선택된 밸브 출력은 다음 Loader 이동 지령 또는 공통 Stop까지 유지한다. 방향을 바꾸면 기존 출력을 먼저 해제한다. 5/2 메모리 밸브 모델은 Stop으로 출력을 해제해도 기존 방향을 유지한다. Orchestrator는 새 피드백에서 검증된 끝단 하나만 ON이며 두 출력이 모두 OFF일 때 Loader 정지를 확인한다. [가상 Loader 검증 기록](docs/validation/2026-11-27-virtual-loader-manual.md)
 
+HMI 하단의 **초기화**는 운전 지령을 취소하고 현재 모드에서 정지와 준비 상태를 확인한다. 초기화 준비 확인의 기본 제한은 5초이며 `DT_INIT_SECONDS`로 조정한다. Motion Server 통신 단절 후에는 DT/Sync 모드를 유지하므로 제어권 재획득, Fault 해제 또는 초기화, 필요한 Servo On을 거쳐 새 지령을 보낸다. [초기화·TCP 복구 검증](docs/validation/2026-11-30-m1-initialize-motion-reconnect.md)
+
 ## 기준 및 문서 관리
 
 현재 시스템 사양 기준일은 2026-11-27이다. 시스템 사양서는 합의 내용을 구현 요구사항으로 재구성한 문서이며, 합의 작업 문서의 단순 변환본과 구분한다.

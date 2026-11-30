@@ -178,11 +178,11 @@ input.target { width: 6rem; max-width: 100%; }
 }
 
 @media (max-width: 47.999rem) {
-  :root { --dock-space: 9.25rem; }
+  :root { --dock-space: 12rem; }
   .status-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .source-controls, .mode-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .mode-field { display: grid; align-self: start; gap: .2rem; }
-  .common-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .35rem; }
+  .common-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .35rem; }
   .common-actions button { min-width: 0; padding-inline: .25rem; font-size: .88rem; }
 }
 

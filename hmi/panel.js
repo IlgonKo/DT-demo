@@ -281,6 +281,7 @@ function render() {
     ['Ready', 'Fault'].includes(snapshot.state);
   find('claim').disabled = !changeAuthority || snapshot.authority;
   find('release').disabled = !changeAuthority || !snapshot.authority;
+  find('initialize').disabled = !fresh || snapshot.activity === 'initialize';
   find('recover').disabled = !fresh || snapshot.state !== 'Fault' || Boolean(snapshot.activity);
 }
 
@@ -296,6 +297,9 @@ function connect() {
     lastFrame = performance.now();
     lastReceivedAt = Date.now();
     fresh = true;
+    if (hold && (!snapshot.connected || snapshot.state === 'Fault' || snapshot.activity === 'initialize')) {
+      release();
+    }
     render();
   };
   socket.onclose = () => {
@@ -348,6 +352,7 @@ find('release').onclick = () => send('authority', {enabled: false});
 find('enable-all').onclick = () => send('enable', {axes: names});
 find('disable').onclick = () => send('disable', {axes: names});
 find('stop').onclick = () => { release(); send('stop'); };
+find('initialize').onclick = () => send('initialize');
 find('recover').onclick = () => send('recover');
 find('target-mode').onchange = (event) => {
   send('target_mode', {target_mode: event.target.value});
