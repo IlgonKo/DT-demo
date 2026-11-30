@@ -8,6 +8,8 @@
 
 M1은 시험 구성별로 Device Manager 설정 파일 하나를 사용한다. 논리 장치마다 실제·가상 대상을 한 항목에 등록하고, 같은 항목의 두 대상이 페어링을 이룬다. 축 주소는 Motion Server의 Axis Index를 사용하며, Loader 주소는 I/O ID·슬롯·채널로 구성한다. 가상 전용 구성에서는 실제 대상을 비워 둘 수 있다. Sync는 요청에 필요한 실제·가상 대상이 모두 등록되고 유효해야 한다.
 
+M1의 HMI Device Setup에는 현재 적용된 매핑과 대상별 피드백·정지·Fault 상태를 읽기 전용으로 제공한다. 매핑 변경은 시험 구성 파일에서 관리한다. Sync 전환을 막는 대상과 사유는 System Controller 판단을 표시한다.
+
 ## 지령 라우팅
 
 | 요청 | 대상 |
@@ -33,7 +35,7 @@ Loader의 가상 신호 흐름은 가상 DO → Soft ESC의 밸브·실린더 �
 
 ## Parameter/PDO Pairing과 State Alignment
 
-System Controller가 명시적인 HMI·Pendant 요청의 Ready 상태와 Motion Server 제어권을 확인한 뒤 Device Manager에 실행을 맡긴다. DT·Sync 모두 가능하고 수동 조작 소스 선택과 무관하다. 장치 ID 매핑 설정과 정렬·파라미터 작업의 조작은 HMI의 [Device Setup 화면](hmi-interface.md#화면과-조작)에서도 제공한다. 모드 전환만으로 실행하지 않는다.
+System Controller가 명시적인 HMI·Pendant 요청의 Ready 상태와 Motion Server 제어권을 확인한 뒤 Device Manager에 실행을 맡긴다. DT·Sync 모두 가능하고 수동 조작 소스 선택과 무관하다. M2에서 정렬·파라미터·PDO 작업 조작을 HMI의 [Device Setup 화면](hmi-interface.md#화면과-조작)에 추가한다. 모드 전환만으로 실행하지 않는다.
 
 ### Parameter/PDO Pairing
 

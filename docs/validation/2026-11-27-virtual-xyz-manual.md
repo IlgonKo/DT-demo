@@ -20,4 +20,4 @@
 | 시험 범위 제거 후 회귀 | 기본 서버 범위로 로컬 서비스를 다시 실행했다. PV 이후 PP 모드 전환, 세 축 목표 도달과 공통 Stop을 재검증했다. 최종 위치 (0, 0, 0) mm, 세 축 Servo Off, 제어권 반납을 확인했다. |
 | 단위 테스트 | 총 8개 통과. 대상 매핑에 기반한 전체 Stop, PP의 대상별 완료, PV 거리 제한·반대 방향 및 입력 단절 회귀를 포함한다. |
 
-Loader, 실축 Sync 및 Omniverse 연동은 별도 M1 통합 검증 범위다.
+이 기록은 가상 3축 시험을 다룬다. Loader·실축 Sync와 Omniverse 검증 시점은 [현재 개발 계획](../planning/orchestrator-implementation-plan.md#1-milestones)을 따른다.
