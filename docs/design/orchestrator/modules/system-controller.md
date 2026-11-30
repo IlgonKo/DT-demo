@@ -60,6 +60,8 @@ Motion Server 소켓 종료 또는 Heartbeat 단절이 비계획적으로 발생
 
 PDO 적용을 위해 Motion Server를 재시작하면 계획된 연결 종료 후 Init을 유지하며 일반 운전 명령을 차단한다. Device Manager의 PDO 적용 검증과 현재 모드의 준비 상태 확인이 성공하면 Ready로 전환한다. 제한 시간 내 재연결하지 못하거나 검증에 실패하면 PDO 적용 실패 사유를 기록하고 Fault로 전환한다. Target Mode 유지와 제어권 재요청에는 동일한 재연결 정책을 적용한다.
 
+Diagnostics의 명시적 Motion Server 재시작에도 계획된 단절 정책을 적용한다. 연결·제어권, 다른 작업 중 여부와 전체 버스 축 정지·Servo Off, 등록된 운전 Loader의 정지를 접수 조건으로 확인한다. 새 연결에서 서버 초기화, 버스, 유효한 피드백과 장치 정지·Servo 상태를 확인해 Ready 또는 Fault로 전환한다.
+
 Omniverse 충돌은 Omniverse Interface에서 받아 모드별 Stop·취소·Fault로 처리한다. 충돌 해소용 단축 Jog 예외는 기존 사양을 따른다. Fault 해제는 원인 해소, 필요한 장치 Reset, 사용자 확인, 정지·준비 확인 후 Ready로 전환한다. 충돌 해소 메시지로 자동 전환하거나 운전을 재개하지 않는다.
 
 사용자 초기화는 모든 상태에서 요청할 수 있다. 신규 지령 차단과 실행 취소 후 제한 시간까지 정지를 시도하고 Init에 진입한다. Init 중 중복 초기화는 시작하지 않는다. 초기화 후 정지·준비가 확인되면 Ready로 전환하고, 확인 실패 시 Fault로 전환한다. Homing은 필요한 개별 동작의 실행 조건으로 확인한다.

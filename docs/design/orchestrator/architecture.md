@@ -60,6 +60,7 @@ Orchestrator와 HMI는 DT-demo에서 함께 관리한다. Motion Server와 Soft 
 ## 단계별 범위와 검증 환경
 
 - **M1**은 HMI·Pendant의 DT/Sync 수동 운전, Device Setup의 적용 매핑·장치 상태 조회, 공통 Stop·Fault·복구를 검증한다. 사용자가 준비한 Motion Server + Soft ESC에서 가상 DT를 먼저 시험하고 실제·가상 혼합 환경에서 두 모드를 검증한다.
+- **HMI 프레임**은 1920×1020 가로 화면에 맞춘 공통 상태·모드·탐색·하단 조작과 중앙 작업 화면으로 구성한다. M1 작업 화면은 Manual·Device Setup·Diagnostics이며 M2에서 Auto·Recipe를 추가한다. [HMI 화면 사양](modules/hmi-interface.md#화면과-조작)
 - **M2**는 티칭·Recipe, Auto·Repeat, Parameter Save·Parameter/PDO Pairing·State Alignment와 Omniverse Follow·Collision을 통합한다. Omniverse 구현·검증은 인터페이스 합의 이후 진행한다.
 - **M3**에서는 ovFMI를 통한 기존 CMMT-AS FMU의 Omniverse 실행, Soft ESC 양방향 중계와 Time Gear를 단일 축 PP부터 검증한다. Festo AX는 후속 범위다.
 

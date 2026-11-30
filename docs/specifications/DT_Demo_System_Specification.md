@@ -574,7 +574,9 @@ Digital Twin 미연결·연결 단절은 데모 시작·지속을 차단하거�
 | 모드 | DT / Sync, Manual / Auto, Manual Control Source 선택·실제 적용 상태 |
 | 조작 주체 | Manual은 HMI / Pendant, Auto는 Sequencer 표시 |
 | 연결·제어권 | Motion Server 연결·제어권 상태, 명시적 획득·반납 |
-| 공통 버튼 | Stop, 초기화, Fault 해제. 화면 전환 후에도 유지 |
+| 공통 버튼 | Stop, 전체 Servo Off, 초기화, Fault 해제. 화면 전환 후에도 하단에 유지 |
+
+공통 상태·모드 선택·화면 탐색과 하단 공통 조작을 고정 프레임에 둔다. 가운데는 운전(Manual/Auto), Recipe, Device Setup, Diagnostics 작업 화면을 표시한다. 화면을 전환해도 승인된 운전 모드가 유지된다. HMI는 1920×1020 가로 화면을 주 화면으로 사용하고 작은 폭에는 반응형 레이아웃을 적용한다.
 
 HMI는 명령을 HTTP로 보내고 같은 요청의 응답으로 접수·거절을 확인한다. 거절 시 현재 상태와 이유를 표시한다. 명령별 완료·실패·취소는 Orchestrator 내부에서 처리하고, HMI는 WebSocket으로 받은 현재 상태를 표시한다. HMI 명령 API에는 `request_id`를 사용하지 않는다. 일반 수동 조작과 공통 정지·복구 요청을 구분한다.
 
@@ -595,7 +597,7 @@ Snapshot에는 시스템 상태와 운전 모드, 수동 조작 소스와 Motion
 | Recipe | 새로 만들기·불러오기·저장·다른 이름 저장, P1~P10 표, 사용 포인트 수 설정, 티칭, 이동 조건, 변경·입력 오류 | 좌표·Dwell은 표, 축별 조건은 선택 행 상세. 편집은 Ready, 위치 등록은 Manual·Ready·정지 |
 | Device Setup · M1 | X1·Y·Z·Loader1·Loader2의 실제·가상 매핑, 피드백 유효 여부, 정지·Fault, Sync 전환 차단 대상과 사유 | 현재 적용된 Axis Index와 실린더별 I/O ID·슬롯·채널을 읽기 전용으로 표시한다. 매핑 변경은 시험별 설정 파일에서 관리한다. |
 | Device Setup · M2 | 양방향 Parameter Pairing, Parameter Save, PDO 구성, State Alignment, 작업 상태 | 적용 전 비교, 적용 후 읽기 확인, 별도 저장 결과 표시. 실행 조건은 9장 |
-| Diagnostics | 연결·EtherCAT·제어권, 실제·가상 축·I/O 비교, Fault 상세·복구 안내, 이벤트 이력 | 모든 상태에서 조회 가능 |
+| Diagnostics | 연결·EtherCAT·제어권, 실제·가상 축·I/O 비교, Fault 상세·복구 안내, 이벤트 이력과 Motion Server 재시작 | 조회는 모든 상태에서 가능하다. 재시작은 연결·제어권, 전체 버스 축 정지·Servo Off와 운전 Loader 정지를 확인한 뒤 실행한다. |
 
 ### 12.3 상태 표시 기준
 

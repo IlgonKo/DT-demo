@@ -20,7 +20,13 @@ HMI에서 Jog/PV 조작 입력이 끊기면 진행 중인 해당 동작을 Orche
 
 ## 화면과 조작
 
-화면 전환 후에도 공통 영역을 유지해 현재 상태·Fault 요약·모드·수동 조작 소스·연결·제어권을 표시한다. 제어권 획득·반납과 공통 Stop·초기화·Fault 해제를 제공한다. 모드와 조작 소스는 시스템이 실제 적용한 값을 표시한다. Auto의 조작 주체는 Sequencer로 표시한다.
+1920×1020 가로 태블릿을 주 화면으로 삼고 하나의 반응형 HMI를 사용한다. 고정 프레임은 상단 상태·모드·화면 탐색과 하단 공통 조작으로 구성한다. 중앙 작업 화면에 따라 고정 프레임의 조작 위치는 달라지지 않는다.
+
+| 고정 영역 | 표시·조작 |
+|---|---|
+| 상단 상태 및 모드 | 시스템 상태·Fault 요약, HMI 상태 갱신과 Motion Server 연결, 제어권 및 획득·반납. Target Mode(DT/Sync)와 Operation Mode(Manual/Auto)를 분리해 표시하고 명시적으로 변경을 요청한다. Manual에서는 HMI/Pendant 소스, Auto에서는 Sequencer를 표시한다. |
+| 화면 탐색 | 운전, Recipe, Device Setup, Diagnostics. 운전 화면은 승인된 Manual/Auto 모드에 맞춰 중앙 작업 프레임을 선택한다. 화면 탐색과 운전 모드 변경은 별개의 조작이다. |
+| 하단 공통 조작 | 공통 Stop, 전체 Servo Off, 초기화, Fault 해제와 요청 상태·Fault 사유를 표시한다. 작은 화면에서도 접근할 수 있도록 하단에 유지한다. |
 
 하단 공통 조작의 초기화 버튼은 최신 HMI 상태를 받는 동안 Motion Server 단절 상태에서도 요청할 수 있다. 초기화 작업 중에는 중복 조작을 차단하고 현재 작업과 결과를 표시한다. Motion Server 단절·Fault 또는 초기화가 감지되면 진행 중인 HMI Jog 유지 입력을 해제한다.
 
@@ -29,11 +35,19 @@ Sync 전환 요청이 거절되면 조건을 충족하지 못한 대상과 사�
 | 화면 | 표시·조작 | 적용 조건·결과 |
 |---|---|---|
 | Auto Control | 저장 Recipe 선택, Start·Repeat, 현재 단계·경유점·Cycle 수, 실행 불가 사유 | Auto·Ready 및 실행 조건 확인. Repeat는 Ready에서만 변경 |
-| Manual Control | 축 위치·Servo·Homing·Fault, Servo 축별·전체, Jog, PP 축별·선택 축, 축별 Homing, Loader 조작·센서·출력 | HMI Control Source에서 일반 수동 조작. Pendant 선택 시 조작 비활성, 상태 표시 유지 |
+| Manual Control | 축 위치·Servo·Homing·Fault, Servo 축별·전체, Jog, PP 축별·선택 축, 축별 Homing, Loader 조작·센서·출력, HMI/Pendant 선택과 Pendant 설정 | HMI Control Source에서 일반 수동 조작. Pendant 선택 시 조작 비활성, 상태 표시 유지 |
 | Recipe | 새로 만들기·불러오기·저장·다른 이름 저장, P1~P10 표, 사용 포인트 수 설정, 티칭, 이동 조건, 변경·입력 오류 | 좌표·Dwell은 표, 축별 조건은 선택 행 상세. 편집은 Ready, 위치 등록은 Manual·Ready·정지 |
 | Device Setup · M1 | X1·Y·Z·Loader1·Loader2의 실제·가상 매핑, 피드백 유효 여부·정지·Fault, Sync 전환 차단 대상과 사유 | 현재 적용된 Axis Index와 실린더별 I/O ID·슬롯·채널을 조회한다. 매핑 변경은 시험 구성 파일에서 관리한다. |
 | Device Setup · M2 | 양방향 Parameter Pairing, **Parameter Save**, PDO 구성, State Alignment, 작업 상태 | 적용 전 비교, 적용 후 읽기 확인. Parameter Save는 작업자가 선택한 대상 축의 영구 저장을 별도로 요청하며 적용·저장 결과를 각각 표시한다. 실행은 [Device Manager](device-manager.md#parameterpdo-pairing과-state-alignment)가 맡는다. |
-| Diagnostics | 연결·EtherCAT·제어권, 실제·가상 축·I/O 비교, Fault 상세·복구 안내, 이벤트 이력 | 모든 상태에서 조회 가능 |
+| Diagnostics | 연결·EtherCAT·제어권, 실제·가상 축·I/O 비교, Fault 상세·복구 안내, 이벤트 이력, 서비스 관리의 Motion Server 재시작 | 모든 상태에서 조회 가능. 재시작은 허용 조건 충족 시 사용자 확인 후 실행한다. |
+
+M1은 고정 프레임, Manual 운전, Device Setup 조회와 Diagnostics의 기본 상태·Motion Server 재시작을 제공한다. Auto 운전과 Recipe 작업 화면은 M2에 연결한다.
+
+### Diagnostics의 Motion Server 재시작
+
+Diagnostics의 서비스 관리에는 Motion Server 재시작과 진행 상태를 표시한다. 재시작은 고정 조작의 Orchestrator 초기화와 독립된 명시적 요청이다. System Controller는 Motion Server 연결·제어권, 다른 작업의 종료, 현재 DT/Sync에 관계없이 전체 버스 축 정지·Servo Off와 연결된 운전 Loader의 정지 상태를 확인한다. HMI는 적용 대상과 연결·제어권 해제를 표시하고 확인을 받는다.
+
+계획된 재시작 동안 Init 상태로 일반 운전을 차단한다. HMI는 재시작 중, 재연결 대기, 서버·버스·장치 피드백 확인과 결과를 표시한다. 정상 복구 후 Target Mode를 유지하고, 제어권 재획득과 새 지령으로 운전한다. 재연결 시간 초과 또는 검증 실패는 Fault로 표시한다.
 
 PDO 적용 중 Motion Server가 재시작하는 동안 Device Setup에 `PDO 적용 중 · Motion Server 재연결 대기`를 표시하고 일반 운전 조작을 비활성화한다. 재연결과 검증이 끝나면 작업 상태를 갱신하고 실패 시 사유를 표시한다.
 

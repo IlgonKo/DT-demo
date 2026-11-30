@@ -351,6 +351,7 @@ flowchart TD
 | 2026-11-30 | 버스의 모든 축이 정지하고 Servo Off일 때 PDO 구성을 변경할 수 있음. 변경을 Motion Server 시작 설정에 반영한 뒤 서버를 재시작하고, 설정과 실제 PDO의 일치 및 버스 상태를 확인 |
 | 2026-11-30 | PDO 적용을 위한 Motion Server 재시작 중 Init 유지, HMI에 재연결 대기 표시, 일반 운전 명령 차단. 재연결 후 검증 성공 시 Ready, 재연결 시간 초과 또는 검증 실패 시 Fault. Target Mode 유지, 제어권은 HMI에서 재요청 |
 | 2026-11-30 | DT Demo Loader 실린더 2개 구성 반영. Loader1·Loader2에 실제·가상 I/O 매핑과 피드백을 따로 두고 공통 Stop은 현재 모드의 두 실린더에 적용 |
+| 2026-11-30 | Axis Control Panel의 구성을 참고해 HMI를 공통 고정 프레임과 중앙 작업 화면으로 구성. 1920×1020 가로 태블릿 기준으로 Manual/Auto 운전, Recipe, Device Setup, Diagnostics를 배치하고 Diagnostics의 서비스 관리에는 Motion Server 재시작을 둠 |
 
 ## 8. 현재 작업 상태
 
