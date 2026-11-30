@@ -78,7 +78,9 @@ Soft ESC 기반 패키지는 사용자 확인에 따라 완료로 기록한다. 
 
 - [ ] HMI/Pendant 선택 및 입력 처리. HMI HTTP 접수·거절과 WebSocket 전체 상태(기본 100 ms), 재연결과 갱신 중단 시 조작 정책
 
-- [ ] DT/Sync Routing, 실제/가상 상태 독립 관리. 매핑 누락 시 전체 거절, Sync 일부 접수·접수 미확인 시 공통 Stop 및 Fault
+- [ ] DT/Sync Routing, 실제/가상 상태 독립 관리. 매핑 누락 시 전송 전 전체 거절. 전송한 Sync 지령의 전체 거절·일부 접수·접수 미확인 시 공통 Stop 및 Fault
+
+- [ ] 운전 중 무효 피드백 또는 필수 피드백 누락 시 현재 모드 대상 전체 공통 Stop 및 Fault. Loader 양단 센서 OFF는 유효한 끝단 미감지로 처리
 
 - [ ] 가상 3축 Follow, Valve/Loader IO Follow 및 Manual Loader
 
@@ -94,9 +96,9 @@ M1에는 Parameter Pairing/State Alignment 자동화가 없으므로 초기 위�
 
 - [ ] DT/Sync Auto, Repeat, Cycle Count, 모든 대상 도달/정지 및 센서 확인
 
-- [ ] PP 속도/가감속/SW Limit 양방향 Parameter Pairing 및 readback
+- [ ] PP 속도/가감속/SW Limit 양방향 Parameter Pairing 및 readback. HMI Parameter Save 별도 요청 및 저장 결과 확인
 
-- [ ] PDO Mapping/Assignment 양방향 적용 및 프로세스 이미지 검증
+- [ ] 버스 전체 축 정지·Servo Off 확인, PDO Mapping/Assignment 양방향 설정 및 Motion Server 재시작, 재연결 후 설정 일치·버스·피드백 검증. 계획된 재시작 중 Init과 HMI 진행 표시, 성공 시 Ready, 재연결 시간 초과·검증 실패 시 Fault
 
 - [ ] 실제 위치 기준 가상축 PP 및 Loader State Alignment. 가상축 Enable 확인과 DT 정렬 중 실제 Loader 초기 복귀에 대한 Stop 및 정렬 실패
 

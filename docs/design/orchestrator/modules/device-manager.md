@@ -6,6 +6,8 @@
 
 내부 명령과 Recipe가 사용하는 논리 이름 X1·Y·Z·Loader에 실제·가상 장치 식별자를 매핑한다. 동일한 논리 이름의 실제·가상 장치는 각자의 식별자와 상태를 유지한다. Loader는 밸브 출력과 양단 센서 I/O를 매핑한다. 실제 장치 식별자, 가상 식별자와 I/O 채널 값은 통합 대상 구성으로 확인한다.
 
+M1은 시험 구성별로 Device Manager 설정 파일 하나를 사용한다. 논리 장치마다 실제·가상 대상을 한 항목에 등록하고, 같은 항목의 두 대상이 페어링을 이룬다. 축 주소는 Motion Server의 Axis Index를 사용하며, Loader 주소는 I/O ID·슬롯·채널로 구성한다. 가상 전용 구성에서는 실제 대상을 비워 둘 수 있다. Sync는 요청에 필요한 실제·가상 대상이 모두 등록되고 유효해야 한다.
+
 ## 지령 라우팅
 
 | 요청 | 대상 |
@@ -17,11 +19,15 @@
 
 일반 지령 전송 전 현재 모드에서 요청에 필요한 매핑 전체를 확인한다. 매핑 누락·무효 시 System Controller가 전체를 거절할 수 있도록 문제를 반환한다. 예를 들어 Sync에서 가상 X1이 빠졌다면 실제 X1에도 운전 지령을 보내지 않는다.
 
-실행 중 일부 대상이 지령을 거부하거나 접수 여부가 불명이면 확인 가능한 결과를 대상별로 전달한다. 전체 Stop과 Fault 판단은 [System Controller](system-controller.md)가 담당한다.
+Sync 전환 심사에는 Sync 운전 대상 전체의 실제·가상 매핑과 피드백을 System Controller에 제공한다. System Controller는 대상별 매핑, 피드백 유효성 및 정지를 확인해 전환을 승인한다.
+
+Sync에서 전송한 지령이 전체 거절되거나 일부만 접수되거나 접수 여부가 불명이면 확인 가능한 결과와 사유를 대상별로 전달한다. 공통 Stop과 Fault 처리는 [System Controller](system-controller.md)가 담당한다.
 
 ## 피드백
 
 Motion Server Interface에서 전달받은 실제·가상 축과 I/O 피드백을 각각 보관해 읽기 전용 Snapshot으로 제공한다. 운전 모듈은 이를 사용해 동작 완료를 판단한다. System Controller는 공통 Stop의 정지를, Recipe Manager는 티칭 좌표를, HMI Interface와 Omniverse Interface는 각 소비자에 필요한 표시 상태를 확인한다.
+
+Motion Server 피드백의 `process_data_valid`가 `false`이면 해당 메시지의 장치 데이터를 무효로 처리한다. 운전 대상의 필수 피드백을 읽을 수 없으면 확인 가능한 대상과 사유를 System Controller에 전달한다. 정상적으로 수신된 Loader 양단 센서 OFF는 유효한 상태이며 끝단 미감지를 뜻한다.
 
 Loader의 가상 신호 흐름은 가상 DO → Soft ESC의 밸브·실린더 모델 → 가상 DI다. 양단 센서 OFF는 중간 위치·방향을 확정할 근거로 사용하지 않는다. 가상 Loader 시험에서는 초기·반대 방향 출력을 매핑하고 방향 명령 시 비활성 출력을 먼저 해제한다. 정상 완료 후 선택된 방향 출력은 다음 Loader 이동 지령 또는 공통 Stop까지 유지한다. 공통 Stop은 두 출력을 해제하며 이후 수신한 유효한 피드백을 정지 판정에 사용한다. [장치 및 I/O 사양](../../../specifications/DT_Demo_System_Specification.md#3-장치-및-io-사양)
 
@@ -33,12 +39,18 @@ System Controller가 명시적인 HMI·Pendant 요청의 Ready 상태와 Motion 
 
 실제→가상 및 가상→실제 방향으로 복사한다. 페어링된 대상의 정지를 확인하고 원본 값과 대상 현재 값을 비교해 적용한 뒤, 대상 값을 다시 읽어 검증한다. 결과와 실패 원인은 System Controller에 전달한다.
 
+일반 파라미터 Pairing은 대상 장치의 적용과 읽기 검증까지 수행한다. 재시작 후에도 유지할 값은 작업자가 HMI Device Setup의 **Parameter Save**로 대상 축에 명시적으로 저장한다. Device Manager는 Motion Server의 `system/axis/param_save`를 사용하고 저장 결과를 System Controller에 전달한다.
+
 | 구분 | 적용 항목 |
 |---|---|
 | Motion Parameters | PP 속도·가속도·감속도와 S/W Limit |
 | PDO Configuration | RxPDO·TxPDO Mapping과 PDO Assignment |
 
-PDO는 항목·순서·비트 길이·크기·의미를 맞추고, Slave 주소와 프로세스 이미지 오프셋은 장치별로 관리한다. 일반 SDO 파라미터 적용과 EtherCAT 상태 전환·프로세스 이미지 갱신이 필요한 PDO 재구성은 각각 검증한다. 기존 API 지원 범위와 전환 순서는 구현 단계에서 확인한다.
+PDO는 항목·순서·비트 길이·크기·의미를 맞추고, Slave 주소와 프로세스 이미지 오프셋은 장치별로 관리한다. 일반 SDO 파라미터 적용과 EtherCAT 상태 전환·프로세스 이미지 갱신이 필요한 PDO 재구성은 각각 검증한다.
+
+Device Manager는 버스의 모든 축이 정지하고 Servo Off인지 확인한 뒤 대상의 새 PDO 구성을 Motion Server의 시작 설정에 반영하고 서버 재시작을 요청한다. 재연결 후 서버 초기화 성공, PDO Mapping·Assignment의 설정 일치, 버스 상태와 유효한 피드백을 확인해 적용 결과를 보고한다. 시작 설정에 구성을 반영하는 경로와 장치별 지원 범위는 구현 시 확인한다.
+
+PDO 적용 작업은 계획된 재시작에 따른 연결 종료 이후에도 유지해 재연결 후 검증까지 이어간다. Device Manager는 재시작 진행 상태와 검증 결과를 System Controller에 제공한다.
 
 ### State Alignment
 

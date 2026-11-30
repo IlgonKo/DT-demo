@@ -139,7 +139,7 @@ DI/DO 모듈은 Remote I/O 구성의 하위 항목으로 산출하며 별도 완
 | IO-02 | Soft ESC는 가상 DO → 밸브·Loader 동작 모델 → 가상 DI의 관계를 구현한다. DO 값을 DI에 단순 복사하지 않는다. |
 | IO-03 | Loader 모델의 동작 결과로 양단 센서 상태를 생성한다. 밸브 출력 해제 시 동작은 선정된 실제 밸브 구성에 맞춰 정한다. |
 | IO-04 | Omniverse의 밸브는 가상 DO에, Loader는 가상 DI에 연결한다. DT/Sync에 따라 실제 I/O로 전환하지 않는다. |
-| IO-05 | 양단 센서 OFF만으로 중간 위치·방향을 확정하지 않는다. Loader 중간 이동은 시각화용이며 끝단 센서 ON 시 해당 위치에 맞춘다. |
+| IO-05 | 유효하게 수신된 양단 센서 OFF는 끝단 미감지 상태다. 이 값만으로 중간 위치·방향을 확정하지 않는다. Loader 중간 이동은 시각화용이며 끝단 센서 ON 시 해당 위치에 맞춘다. |
 | IO-06 | Omniverse의 애니메이션을 가상 DI 생성이나 공정 완료 판정의 입력으로 사용하지 않는다. Loader 내부 연속 위치용 별도 전달 인터페이스는 추가하지 않는다. |
 
 ## 4. 운전 모드와 제어권
@@ -171,6 +171,7 @@ DI/DO 모듈은 Remote I/O 구성의 하위 항목으로 산출하며 별도 완
 | MOD-02 | Manual Control Mode 변경도 Ready에서 허용한다. HMI는 Orchestrator가 반환한 실제 선택 상태와 거부 이유를 표시한다. |
 | MOD-03 | Manual의 일반 동작은 한 번에 하나의 Control Source만 생성한다. HMI·Pendant에서 같은 기능은 출처를 포함한 같은 공통 명령으로 전달하고, System Controller가 출처와 현재 조건에 따라 접수 여부를 판단한다. Auto의 지령 생성은 Sequencer가 담당한다. |
 | MOD-04 | HMI의 Stop·초기화·Fault 해제는 Pendant 선택 중에도 사용할 수 있다. |
+| MOD-05 | DT에서 Sync로 전환하려면 Ready 상태에서 운전 대상 전체의 실제·가상 매핑, 유효한 피드백, 정지 상태를 확인한다. 조건을 충족하지 못하면 전환 요청을 거절하고 HMI에 대상과 사유를 표시한다. |
 | AUT-01 | Motion Server 제어권은 사용자가 HMI에서 명시적으로 획득·반납 요청한다. TCP 연결·재연결 후 자동 획득하지 않는다. |
 | AUT-02 | Orchestrator가 자신의 기존 서버 연결에서 제어권 요청을 수행한다. Manual Control Source와 Motion Server 제어권 소유자를 구분한다. |
 | AUT-03 | 제어권 요청 전송만으로 획득 완료로 표시하지 않고 서버 결과를 확인한다. 재연결 후 이전 제어권·명령·Sequence를 자동 복원하지 않는다. |
@@ -266,9 +267,9 @@ System Controller는 실행 중인 동작과 충돌하는 일반 명령을 즉�
 HMI 또는 Pendant의 Jog/PV 조작 입력이 끊기면 Orchestrator가 해당 동작을 정지시킨다. 재연결 후에는 새 조작 입력으로만 동작을 시작한다.
 
 - Manual의 Pendant Trigger 누름·해제는 Enable(Servo On/Off)에 직접 연결한다. 해제 시 별도의 “정지 요청 → 정지 확인 → Servo Off” 절차를 추가하지 않는다.
-- Pendant Multi Axis PV의 S/W Limit 거리 기반 속도 제한은 Orchestrator가 수행한다. 현재 위치와 한계 위치의 상대거리 및 필요한 감속을 반영하여 한계를 넘지 않도록 지령을 제한한다.
-- 처리 순서는 스틱 입력 → 속도 벡터 → 한계 거리 기반 제한 → Motion Server 지령으로 한다. 이 기능을 일반 Jog 기능으로 명명하거나 Motion Server에 추가하지 않는다.
-- 계산식·감속·지연·여유 거리·갱신 주기와 Sync의 실제·가상 위치 반영 기준은 구현 시 확정한다.
+- DT의 Pendant Multi Axis PV는 Orchestrator가 현재 위치와 S/W Limit까지의 거리 및 필요한 감속을 반영해 속도를 제한한다. 처리 순서는 스틱 입력 → 속도 벡터 → 거리 기반 제한 → Motion Server 지령이다.
+- Sync의 Pendant Multi Axis PV는 사용자가 설정한 조작 속도 범위에서 지령을 만들고 실제·가상 축에 같은 목표 속도를 보낸다. 각 장치의 기존 한계 보호를 적용한다. 장치의 설정 한계로 지령이 거절되면 실행 실패로 처리한다.
+- 거리 기반 제한의 계산식·감속·지연·여유 거리·갱신 주기는 구현 및 시험에서 확정한다.
 
 ## 7. Teaching 및 Recipe
 
@@ -381,8 +382,13 @@ System Controller가 실행 요청을 심사하고, Device Manager가 접수된 
 | PDO Configuration | RxPDO·TxPDO Mapping 및 PDO Assignment |
 | 적용 전 | 원본 값과 대상 현재 값을 나란히 조회·표시 |
 | 적용 후 | 대상 장치 읽기 결과를 비교하고 성공·실패 및 원인 표시 |
+| 일반 파라미터 영구 저장 | Pairing은 적용과 읽기 검증까지 완료한다. 재시작 후에도 유지할 값은 HMI의 Parameter Save 버튼으로 대상 축에 별도 저장하며 결과를 표시한다. |
 
-이번 Festo 실제 장치와 가상 장치는 PDO 구성 변경을 지원하는 전제로 구현한다. PDO 항목·순서·비트 길이·크기·의미를 맞추되 Slave 주소나 프로세스 이미지 내 오프셋까지 같게 만들지 않는다. 일반 파라미터 적용과 EtherCAT 상태 전환·프로세스 이미지 갱신이 필요한 PDO 재구성 절차를 분리한다. 기존 Motion Server API로 수행할 경로·제약은 구현 시 확인한다.
+이번 Festo 실제 장치와 가상 장치는 PDO 구성 변경을 지원하는 전제로 구현한다. PDO 항목·순서·비트 길이·크기·의미를 맞추되 Slave 주소나 프로세스 이미지 내 오프셋까지 같게 만들지 않는다. 일반 파라미터 적용과 EtherCAT 상태 전환·프로세스 이미지 갱신이 필요한 PDO 재구성 절차를 분리한다.
+
+버스의 모든 축이 정지하고 Servo Off인 상태에서 PDO 구성을 변경할 수 있다. 새 구성을 Motion Server가 시작 시 읽는 설정에 반영한 뒤 서버 재시작을 요청한다. Motion Server는 초기화 중 PRE-OP에서 PDO 구성을 적용하고 읽어 확인한 뒤 버스를 초기화한다. 재연결 후 서버 초기화 성공, 실제 PDO Mapping·Assignment와 설정의 일치, 버스 상태와 유효한 피드백을 확인하면 PDO 적용을 완료한다.
+
+System Controller는 PDO 적용을 위해 서버를 재시작하는 동안 Init을 유지하고 일반 운전 명령을 차단한다. HMI에는 PDO 적용 중이며 서버 재연결을 기다리고 있음을 표시한다. 재연결 후 PDO 적용과 현재 모드의 준비 상태를 확인하면 Ready로 전환한다. 제한 시간 내 재연결하지 못하거나 검증에 실패하면 원인을 기록하고 Fault로 전환한다. 마지막으로 확인된 Target Mode(DT/Sync)를 유지하며 제어권은 HMI에서 다시 요청한다.
 
 ### 9.3 State Alignment 처리 절차
 
@@ -402,9 +408,13 @@ System Controller가 실행 요청을 심사하고, Device Manager가 접수된 
 
 Orchestrator 내부 명령과 Recipe는 논리 장치 이름을 사용한다. Device Manager가 실제·가상 장치 매핑을 관리하고, DT에서는 가상 장치로, Sync에서는 매핑된 실제·가상 장치 양쪽으로 운전 지령을 라우팅한다. 일반 운전 지령 전송 전에 Device Manager가 현재 모드와 해당 요청에 필요한 매핑을 모두 확인한다. 하나라도 누락되거나 유효하지 않으면 System Controller가 요청 전체를 거절하며 어느 대상에도 운전 지령을 보내지 않는다.
 
-Sync 지령이 일부 대상에만 접수된 경우 System Controller는 현재 실행을 중단하고 Sync 운전 대상 전체에 공통 Stop을 요청한 뒤 Fault로 전환한다. 기존 Stop 판정 기준을 적용하고, 제한 시간까지 정지를 확인하지 못한 대상은 정지 미확인으로 표시한다.
+M1은 시험 구성별 Device Manager 설정 파일 하나에 각 논리 장치의 실제·가상 대상 주소와 페어링을 함께 정의한다. 축은 Motion Server Axis Index, Loader는 I/O ID·슬롯·채널을 사용한다. 가상 전용 구성에서는 실제 대상을 생략할 수 있다.
+
+전송한 Sync 운전 지령이 Motion Server에서 전체 거절되거나 일부 대상에만 접수되면 System Controller는 현재 실행을 중단하고 Sync 운전 대상 전체에 공통 Stop을 요청한 뒤 Fault로 전환한다. 확인된 거절 대상과 원인을 기록한다. 기존 Stop 판정 기준을 적용하고, 제한 시간까지 정지를 확인하지 못한 대상은 정지 미확인으로 표시한다.
 
 Sync 지령의 응답 제한 시간이 지나 실행 여부를 확인할 수 없으면 원래 지령을 재전송하지 않는다. System Controller는 현재 실행을 중단하고 Sync 운전 대상 전체에 공통 Stop을 요청한 뒤 지령 접수 여부 미확인을 원인으로 Fault 전이한다. 각 대상의 정지는 유효한 피드백으로 따로 확인한다.
+
+운전 중 Motion Server가 `process_data_valid = false`를 보고하거나 운전 대상의 필수 피드백을 읽을 수 없으면 System Controller는 현재 실행을 중단하고 Fault로 전환한다. TCP가 연결되어 있으면 현재 모드의 운전 대상 전체에 공통 Stop을 요청한다. 이후 유효한 피드백으로 정지를 확인하며 제한 시간 내 확인되지 않은 대상은 정지 미확인으로 표시한다.
 
 ### 10.1 기존 API 사용 범위
 
@@ -437,10 +447,11 @@ Sync 지령의 응답 제한 시간이 지나 실행 여부를 확인할 수 없
 
 | 상황 | 처리 |
 |---|---|
-| 소켓·Heartbeat 경로로 연결 종료 | Orchestrator 통신 Fault, 신규 동작 차단, 실행·반복·대기 명령 취소 |
+| 비계획 소켓·Heartbeat 연결 종료 | Orchestrator 통신 Fault, 신규 동작 차단, 실행·반복·대기 명령 취소 |
+| PDO 적용을 위한 계획된 재시작 | Init에서 재연결 대기, 일반 운전 명령 차단. 재연결·검증 결과에 따라 §9.2의 상태 전이 적용 |
 | 제어권 소유 연결 종료 | 기존 서버가 전체 구성 축 지령 정리·Disable/Quick Stop 후 제어권 해제 |
 | 비소유 연결 종료 | 해당 종료만으로 축 동작 변경 없음 |
-| 재연결 | 상태·진단 및 Heartbeat 통신 재개. HMI에서 새 제어권 요청 필요 |
+| 재연결 | 상태·진단 및 Heartbeat 통신 재개. 마지막으로 적용이 확인된 Target Mode(DT/Sync)를 유지하고 해당 모드의 운전 대상 상태를 확인. HMI에서 새 제어권 요청 필요 |
 | 운전 재개 | 복구·준비 확인 후 새 명령. 자동 Enable·지령 재실행 없음 |
 
 서버의 기존 연결 종료 처리에 I/O 출력 자동 초기화는 포함되지 않는다. 본 사양서에서 이를 새 서버 기능으로 추가하지 않는다.
@@ -582,7 +593,7 @@ Snapshot에는 시스템 상태와 운전 모드, 수동 조작 소스와 Motion
 | Auto Control | 저장 Recipe 선택, Start·Repeat, 현재 단계·경유점·Cycle 수, 실행 불가 사유 | Auto·Ready 및 실행 조건 확인. Repeat는 Ready에서만 변경 |
 | Manual Control | 축 위치·Servo·Homing·Fault, Servo 축별·전체, Jog, PP 축별·선택 축, 축별 Homing, Loader 조작·센서·출력 | HMI Control Source에서 일반 수동 조작. Pendant 선택 시 조작 비활성, 상태 표시 유지 |
 | Recipe | 새로 만들기·불러오기·저장·다른 이름 저장, P1~P10 표, 사용 포인트 수 설정, 티칭, 이동 조건, 변경·입력 오류 | 좌표·Dwell은 표, 축별 조건은 선택 행 상세. 편집은 Ready, 위치 등록은 Manual·Ready·정지 |
-| Device Setup | 실제·가상 ID Pairing, 양방향 Parameter Pairing, PDO 구성, State Alignment, 작업 상태 | 적용 전 비교, 적용 후 읽기 확인. 실행 조건은 9장 |
+| Device Setup | 실제·가상 ID Pairing, 양방향 Parameter Pairing, Parameter Save, PDO 구성, State Alignment, 작업 상태 | 적용 전 비교, 적용 후 읽기 확인, 별도 저장 결과 표시. 실행 조건은 9장 |
 | Diagnostics | 연결·EtherCAT·제어권, 실제·가상 축·I/O 비교, Fault 상세·복구 안내, 이벤트 이력 | 모든 상태에서 조회 가능 |
 
 ### 12.3 상태 표시 기준
@@ -663,9 +674,9 @@ LED 우선순위는 Fault → Warning → Homing → 이동 → Enable → 제�
 |---|---|---|
 | TBD-01 | 장치 BOM | 모터·Guide Axis·Z축 상세, 밸브 및 Remote I/O·DO 점수, PC/NIC·배선·배관·장착 부품 |
 | TBD-02 | 공정 위치 | 갠트리 초기 좌표, 복귀 순서, 비간섭 범위, 실제 Loader의 Load/Unload 방향 및 I/O 채널 매핑 |
-| TBD-03 | PV 제한 | 감속·지연·여유 거리·계산식·갱신 주기 및 Sync의 실제·가상 위치 반영 |
+| TBD-03 | PV 제한 | DT 거리 기반 제한의 감속·지연·여유 거리·계산식·갱신 주기 및 Sync 대상별 속도·위치 한계 보호 검증 |
 | TBD-04 | 완료·timeout | 위치 허용오차, PP 등 동작 완료 시 정지 판정, Loader 끝단 유지 회로·모델 검증 및 PP·Homing·Loader·초기화·명령 응답 시간 및 공통 Stop 기본값의 통합 시험 검증 |
-| TBD-05 | PDO 적용 | 기존 API 대응, EtherCAT 상태·프로세스 이미지 재구성 순서·제약 |
+| TBD-05 | PDO 적용 | 새 PDO 구성을 Motion Server의 시작 설정에 반영하는 경로, 재연결 제한 시간, 장치별 지원 범위 및 실제·가상 장치의 재시작 후 통합 검증 |
 | TBD-06 | Digital Twin | USD·I/O 매핑, Loader 중간 표시, ROS 2·Isaac Sim·OS 및 패키지 호환 |
 | TBD-07 | 충돌 전달 | 복수 대상 표현, 짧은 검출의 발행·유지·수신 처리 |
 | TBD-08 | 기능 지원 확인 | 실제 Soft ESC 모델·가상 I/O/PDO 지원과 기존 Motion Server API 연계 확인 |
