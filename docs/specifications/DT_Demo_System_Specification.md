@@ -1,6 +1,6 @@
-# Fieldbus 기반 Digital Twin 데모 — 시스템 기능·인터페이스 사양서
+# Fieldbus 기반 Digital Twin 데모 시스템 기능 및 인터페이스 사양서
 
-문서번호: DT-DEMO-SPEC-001 · 버전: 1.2 · 기준일: 2026-11-27
+문서번호 DT-DEMO-SPEC-001 · 버전 3.0 · 기준일 2026-11-30
 
 ## 1. 문서 목적과 적용 범위
 
@@ -16,20 +16,30 @@
 |---|---|
 | 대상 공정 | Underfill dispensing 적용 맥락의 PCB Loading → Gantry Path Execution → PCB Unloading |
 | 실제 시연 | 액체 토출 없이 갠트리 이동 경로와 Loader 동작 시연 |
-| 구동 장치 | X1·Y·Z 구동축, X2 수동 Guide Axis, Loader 및 양단 센서·밸브 I/O |
+| 구동 장치 | X1·Y·Z 구동축, X2 수동 Guide Axis, Loader1·Loader2 및 실린더별 양단 센서·밸브 I/O |
 | 제어 | Manual / Auto, DT / Sync, HMI / Pendant 입력, Teaching·Recipe·Parameter Pairing·State Alignment |
 | 가상 장치 | Soft ESC의 EtherCAT Slave 인터페이스 및 장치 동작 모델 |
-| Digital Twin | Omniverse의 가상 장치 Follow 표시 및 충돌 검출 피드백 |
-| 외부 연계 | 기존 Motion Server TCP API, Digital Twin용 ROS 2 인터페이스 |
+| Digital Twin | M1 Omniverse 가상 장치 Follow, M2 충돌 검출·해소 피드백 |
+| 외부 연계 | 기존 Motion Server TCP API, M1 가상 상태 송신 및 M2 충돌 피드백 수신용 UDP/JSON |
 
 ### 1.3 제외 범위
 
 - 실제 재료 토출 및 Underfill 품질 검증은 포함하지 않는다.
 - CSP, 축간 경로 보간, 축간 도착 시간 동기화 및 블렌딩은 사용하지 않는다. 독립 PP 이동의 중간 툴 경로를 직선으로 보장하지 않는다.
-- Festo AX는 2차 구현 범위로 분리한다.
-- Omniverse 내 장치 동작 모델 실행 및 Follow / Modeling 모드 전환은 이번 범위에 포함하지 않는다.
+- Festo AX는 후속 범위에서 검토한다.
+- M1·M2의 장치 동작 모델은 Soft ESC에서 실행한다. Omniverse 내부 FMU 실행은 M3에서 검증한다.
 - 중단한 자동 운전의 단계 중간 재개는 제공하지 않는다.
 - Motion Server의 신규 기능 개발을 요구하지 않는다. 실제 사용하는 기존 API의 지원 범위와 제약을 확인하여 연계한다.
+
+### 1.4 단계별 통합 범위
+
+| 단계 | 목표 | 통합 범위 |
+|---|---|---|
+| M1 | 2026-12-11 | HMI·Pendant DT/Sync 수동 운전, Device Setup 조회, Stop·Fault·초기화·복구, Omniverse 가상 축·Loader 동작 추종 |
+| M2 | 2026-12-30 | 티칭·Recipe, Auto·Repeat, Parameter Save·Parameter/PDO Pairing·State Alignment, Omniverse 충돌 검출·해소 JSON 정의와 통합 시험 |
+| M3 | 2027년 1월 말 | 기존 CMMT-AS FMU의 ovFMI 실행, Soft ESC 양방향 중계와 Time Gear 검증. §16 참조 |
+
+단계별 일정은 목표다. 실장비와 Omniverse 담당자의 시험 가능 일정은 통합 시 확인한다. [개발 계획](../planning/orchestrator-implementation-plan.md)
 
 ## 2. 시스템 구성과 책임
 
@@ -37,46 +47,43 @@
 
 ```mermaid
 flowchart TD
-    U["Tablet HMI / Teaching Pendant"] --> O
+    U["Tablet HMI / DualSense Pendant"] --> O
     subgraph C["Demo Control System"]
         O["Orchestrator"]
         M["Motion Server"]
-        O -->|"Device commands / Parameters"| M
-        M -->|"Device states / Diagnostics"| O
+        O <-->|"TCP · Commands / Feedback"| M
     end
     M <-->|EtherCAT| B["Shared EtherCAT Bus"]
     B <--> P["Physical Devices"]
-    B <--> V
-    subgraph S["Virtual Devices — Soft ESC"]
-        V["EtherCAT Slave Interface"]
-        F["Device Behavior Model"]
-        V -->|"Commands / Parameters"| F
-        F -->|"Calculated states"| V
-    end
-    O -->|"Virtual device states — All modes"| D["Digital Twin — Omniverse"]
-    D -.->|"Collision / Validation feedback"| O
+    B <--> S["Soft ESC · Virtual Slave and Device Models"]
+    O -->|"Virtual states · UDP/JSON · M1"| D["Digital Twin — Omniverse"]
+    D -.->|"Collision feedback — M2"| O
 ```
 
 ### 2.2 구성 요소별 책임
 
 | 구성 요소 | 구현 책임 | 경계 |
 |---|---|---|
-| Orchestrator | 운전 모드, 실제·가상 Pairing, 지령 대상 선택, Manual 지령 생성, Sequence·Repeat·Recipe, 상태 관리, HMI·Pendant 및 ROS 2 연계 | 장치별 PDO/SDO 처리는 Motion Server에 요청한다. |
+| Orchestrator | 운전 모드, 실제·가상 Pairing, 지령 대상 선택, Manual 지령 생성, Sequence·Repeat·Recipe, 상태 관리, HMI·Pendant 및 Omniverse 연계 | 장치별 PDO/SDO 처리는 Motion Server에 요청한다. |
 | Motion Server | EtherCAT Master, 개별 장치 ID 기반 제어, PDO/SDO, 상태·진단 및 기존 통신·제어권 관리 | DT/Sync·Recipe·Pairing 정책은 Orchestrator가 담당한다. |
 | Soft ESC | 가상 EtherCAT Slave 및 축·Loader 등 장치 동작 모델, 가상 상태·DI 생성 | Omniverse가 제어용 센서 상태를 생성하도록 하지 않는다. |
-| Digital Twin | 가상 축 위치·I/O의 3D 표시, 충돌 검출·해소 결과 제공 | 모든 모드에서 가상 장치 상태를 추종하며 별도 장치 동작을 중복 계산하지 않는다. |
+| Digital Twin | 가상 축 위치·I/O의 3D 표시(M1), 충돌 검출·해소 결과 제공(M2) | 모든 모드에서 가상 장치 상태를 추종하며 별도 장치 동작을 중복 계산하지 않는다. |
 | HMI | 운전 요청·설정·티칭·상태 표시 | 요청의 허용·적용 여부는 Orchestrator가 결정한다. |
 | Pendant | 설정파일로 매핑된 논리 기능 요청, LED·햅틱 | 별도 Motion Server 제어권 소유 연결을 추가하지 않는다. |
 
 ### 2.3 하드웨어 배치
 
-| 하드웨어 | 기능 | 실행 소프트웨어 | 연결 |
+| 장비 | 기능과 실행 소프트웨어 | 인터페이스 배치 | 데모 LAN 주소 |
 |---|---|---|---|
-| Edge #1 | Demo Control System | Orchestrator + Motion Server | EtherCAT Master NIC, Ethernet, Pendant Bluetooth |
-| Edge #2 | Soft ESC | Slave 인터페이스 + 장치 동작 모델 | EtherCAT Slave NIC, Ethernet |
-| Workstation | Digital Twin | Omniverse | Ethernet |
-| Tablet | HMI | Web Browser | Wi-Fi |
-| DualSense | Pendant | N/A | Bluetooth → Edge #1 |
+| Edge #1 | Demo Control System · Orchestrator + Motion Server | Port 1 EtherCAT Master OUT, Port 2 Ethernet, Pendant Bluetooth | Port 2 `192.168.5.91/24` |
+| Edge #2 | Soft ESC · EtherCAT Slave와 장치 동작 모델 | Port 1 EtherCAT Slave IN, Port 2 Ethernet | Port 2 `192.168.5.92/24` |
+| Workstation | Digital Twin · Omniverse | Port 1 Ethernet | `192.168.5.251/24` |
+| Tablet | 웹 HMI | Wi-Fi | `192.168.5.100/24` |
+| DualSense | Pendant | Bluetooth → Edge #1 | 해당 없음 |
+
+데모의 Ethernet·Wi-Fi LAN은 `192.168.5.0/24`(서브넷 마스크 `255.255.255.0`)를 사용한다. EtherCAT 전용 NIC 포트에는 일반 IP를 할당하지 않는다. 드라이브별 IP 값은 §3.1에 기록한다. Switch/AP는 연결 구성에 포함하며 구체 모델과 수량은 TBD-01에서 확정한다. Omniverse 수신 포트는 §11.1의 설정으로 관리한다.
+
+기존 가상 검증의 시험망 주소는 Motion Server `192.168.0.128:15000`, Soft ESC Edge #2 `192.168.0.12`였다. 위 데모 LAN과 주소가 다르며, 실제 실행에는 시험 대상의 설정을 사용한다. [UDP 검증 기록](../validation/2026-11-30-m1-omniverse-udp.md) · [가상 Loader 검증 기록](../validation/2026-11-27-virtual-loader-manual.md)
 
 ```mermaid
 flowchart TD
@@ -101,35 +108,62 @@ flowchart TD
 |---|---|
 | ARC-01 | Motion Server 한 인스턴스가 공통 EtherCAT 버스의 실제·가상 장치와 통신한다. |
 | ARC-02 | DT/Sync와 관계없이 실제·가상 Slave 연결 및 주기 통신을 유지하고, 운전 모드에 따라 명령 대상만 선택한다. |
-| ARC-03 | 실제·가상 장치는 독립 Slave ID를 유지하며 Orchestrator의 Pairing 테이블로 논리적으로 연결한다. |
+| ARC-03 | 실제·가상 장치는 독립 Slave ID를 유지하며 Device Manager의 논리 장치 매핑으로 페어링한다. |
 | ARC-04 | 동일 논리 지령 전송을 동일 EtherCAT 주기 실행 또는 실제·가상 상태의 완전 일치 보장으로 해석하지 않는다. |
 | ARC-05 | 모든 모드의 표시 데이터 경로는 가상 장치 → Motion Server → Orchestrator → Digital Twin으로 한다. |
+
+### 2.5 Orchestrator 상위 모듈과 저장소
+
+| 상위 모듈 | 책임 |
+|---|---|
+| [System Controller](../design/orchestrator/modules/system-controller.md) | 공통 명령 접수·거절, 시스템 상태·모드, Stop·Fault·초기화·복구 관리 |
+| [Device Manager](../design/orchestrator/modules/device-manager.md) | 실제·가상 장치 매핑, DT/Sync 라우팅, 피드백 보관, Parameter/PDO Pairing, State Alignment 실행·완료 확인 |
+| [Manual Controller](../design/orchestrator/modules/manual-controller.md) | 수동 Servo·Jog·PV·PP·Homing·Loader 실행 및 동작 완료 판단 |
+| [Auto Controller](../design/orchestrator/modules/auto-controller.md) | 저장 Recipe로 자동 운전 준비·실행, 반복과 사이클 완료 집계 |
+| [Recipe Manager](../design/orchestrator/modules/recipe-manager.md) | 현재 위치 티칭, Recipe 편집·저장·검증, 자동 실행용 저장 Snapshot 제공 |
+| [HMI Interface](../design/orchestrator/modules/hmi-interface.md) | 웹 HTTP 명령의 접수·거절 응답과 WebSocket 전체 상태 전송 |
+| [Pendant Interface](../design/orchestrator/modules/pendant-interface.md) | DualSense 입력의 공통 명령 변환 및 LED·햅틱 처리 |
+| [Motion Server Interface](../design/orchestrator/modules/motion-server-interface.md) | TCP API, Heartbeat, 요청·응답 매칭, 피드백·재연결 처리 |
+| [Omniverse Interface](../design/orchestrator/modules/omniverse-interface.md) | 가상 상태 UDP 송신(M1) 및 충돌 검출·해소 수신(M2) |
+
+Sequencer는 Auto Controller의 하위 모듈이며 한 사이클을 실행한다. Device Setup은 Device Manager가 제공하는 정보를 다루는 HMI 화면이다. System Controller는 State Alignment를 승인하고 Device Manager는 장치 피드백으로 완료를 판단해 결과를 보고한다.
+
+Orchestrator는 모듈 경계를 유지하는 단일 프로세스로 구성한다. 공통 명령의 접수 판단은 직렬화하고 장치 응답 대기와 외부 I/O는 비동기 처리한다. 장치 피드백은 읽기 전용 Snapshot으로 제공한다. 실제 기계의 안전 기능은 장비의 안전 시스템이 담당한다.
+
+Orchestrator와 HMI는 `DT-demo`에서 함께 관리한다. Motion Server(`motion-server`)와 Soft ESC(`ethercat-device-simulator`)는 각각 기존 독립 저장소를 사용한다. 통합 시험에 사용한 저장소 버전과 설정은 검증 기록에 남긴다. [Overall 사양](../design/orchestrator/architecture.md) · [저장소 구성](../design/orchestrator/repository-strategy.md)
 
 ## 3. 장치 및 I/O 사양
 
 ### 3.1 Motion Devices
 
-| 축 | 기구 작업 기준 | 모터 | 컨트롤러 | 수량 | 가상 대응 |
-|---|---|---|---|---|---|
-| X1 | EGC-70-370-TB-KF-0H-GK (556813) | TBD | CMMT-AS-EC | 각 1 | 가상 드라이브 + 동작 모델 |
-| X2 | 부하 지지용 Guide Axis, 상세 TBD | 없음 | 없음 | 축 1 | 기구 관계에 따른 DT 표현 |
-| Y | EGC-80-300-TB-KF-0H-GK (556814) | TBD | CMMT-AS-EC | 각 1 | 가상 드라이브 + 동작 모델 |
-| Z | ELGD-BS-KF-80-300-0H-… | TBD | CMMT-AS-EC | 각 1 | 가상 드라이브 + 동작 모델 |
+| 축 | 기구 작업 기준 | 모터 및 품번 | 컨트롤러 및 품번 | 수량 |
+|---|---|---|---|---|
+| X1 | EGC-70-370-TB-KF-0H-GK (556813) | EMMT-AS-60-M-LS-RMB (5242207) | CMMT-AS-C4-3A-EC-S1 (5340820) | 기구·모터·드라이브 각 1 |
+| X2 | 부하 지지용 Guide Axis, 상세 TBD | 없음 | 없음 | 가이드 1 |
+| Y | EGC-80-300-TB-KF-0H-GK (556814) | EMMT-AS-60-M-LS-RMB (5242207) | CMMT-AS-C2-3A-EC-S1 (5340819) | 기구·모터·드라이브 각 1 |
+| Z | ELGD-BS-KF-80-300-0H-… (상세 TBD) | EMMT-AS-60-M-LS-RMB (5242207) | CMMT-AS-C2-3A-EC-S1 (5340819) | 기구·모터·드라이브 각 1 |
 
-구동축은 X1·Y·Z 3축이다. X2에는 독립 지령·가상 드라이브·Servo 제어를 구성하지 않는다. 모터는 3대, 컨트롤러는 3대이며 표의 기구 형번은 기존 자료의 작업 기준이다. 발주 형번·모터 결합 부품은 구현 시 확정한다.
+| 실제 드라이브 | v2.3 IP 설정 | 서브넷 마스크 |
+|---|---|---|
+| X1 | `192.168.5.221/24` | `255.255.255.0` |
+| Y | `192.168.5.222/24` | `255.255.255.0` |
+| Z | `192.168.5.223/24` | `255.255.255.0` |
+
+X1·Y·Z에 각각 가상 드라이브와 동작 모델을 대응시킨다. X2는 기구 관계에 따라 DT에서 표현하는 수동축이다. 발주용 Z축 전체 형번, X2 상세, 모터 결합 부품은 TBD-01에서 확정한다. DT Demo에서 축 지령의 대상은 Motion Server Axis Index로 식별한다.
 
 ### 3.2 Loader 및 I/O
 
-| 품목 | 사양 | 수량 | 확정 범위 |
+| 품목 | v2.3 사양 | 수량 | 구성 |
 |---|---|---|---|
-| Loader 실린더 | DGC-32-300-… | 2 | Loader1·Loader2. 상세 형번 TBD |
-| Loader 밸브 | 실제 밸브 구성 TBD | 1식 | single valve / VTUX 표기 정리 후 선정 |
-| 양단 위치 센서 | 24 VDC DI | 4 | 실린더별 Unload(초기 끝단) / Load |
-| EtherCAT Remote I/O | CPX-E-EC 또는 CPX-AP-I-EC-M12 후보 | 1식 | 최종 모델·모듈 TBD |
-| DI | 최소 2점 | 모듈 수 TBD | 양단 센서 입력 |
-| DO | 밸브 구성에 따른 점수 | TBD | 밸브 출력 |
+| Loader 실린더 | DLGF-KF-25-300-PPSA (5072374) | 2 | Loader1·Loader2가 A/B형 PCB를 각각 취급 |
+| Loader 밸브 | VUVG-L14-M52-A-G18-P1 (8033529) | 2 | 실린더별 개별 밸브 1개 |
+| 양단 위치 센서 | SMT-8M-A-PS-24V-E-0,3-M8D | 4 | 실린더별 Unload(초기 끝단)와 Load |
+| EtherCAT Remote I/O | CPX-AP-I-EC-M12 | 1 | CPX-AP-I 구성 |
+| 통합 DI/DO 모듈 | CPX-AP-I-4DI4DO-M8-3P | 1 | Remote I/O의 하위 구성품 |
 
-DI/DO 모듈은 Remote I/O 구성의 하위 항목으로 산출하며 별도 완제품 수량으로 중복 합산하지 않는다. 네트워크 Switch/AP·NIC·케이블·전원·배선·공압 배관·장착 부품의 모델과 수량은 구현 시 산출한다.
+v2.3의 실제 I/O 사용 계획은 DI 4점과 DO 2점이다. 실제 밸브의 구동 채널 수와 배선, 출력 유지·해제 시 공압 회로 동작, 실린더별 Load/Unload 방향은 통합 시험에서 확인한다. 가상 시험의 DO 4점 매핑은 아래 §3.3을 따른다.
+
+Switch/AP, NIC, 케이블, 전원, 배선, 공압 배관과 장착 부품의 모델 및 수량은 구현 시 산출한다.
 
 ### 3.3 가상 I/O 처리
 
@@ -141,6 +175,13 @@ DI/DO 모듈은 Remote I/O 구성의 하위 항목으로 산출하며 별도 완
 | IO-04 | Omniverse의 밸브는 가상 DO에, Loader는 가상 DI에 연결한다. DT/Sync에 따라 실제 I/O로 전환하지 않는다. |
 | IO-05 | 유효하게 수신된 양단 센서 OFF는 끝단 미감지 상태다. 이 값만으로 중간 위치·방향을 확정하지 않는다. Loader 중간 이동은 시각화용이며 끝단 센서 ON 시 해당 위치에 맞춘다. |
 | IO-06 | Omniverse의 애니메이션을 가상 DI 생성이나 공정 완료 판정의 입력으로 사용하지 않는다. Loader 내부 연속 위치용 별도 전달 인터페이스는 추가하지 않는다. |
+
+| 가상 시험 대상 | Soft ESC 모델 | I/O ID | DI 슬롯 1 채널 Unload / Load | DO 슬롯 2 채널 Unload / Load |
+|---|---|---|---|---|
+| Loader1 | `loader0` | `io0` | 0 / 1 | 1 / 0 |
+| Loader2 | `loader1` | `io0` | 2 / 3 | 3 / 2 |
+
+가상 Loader의 방향 전환에서는 기존 출력을 해제한 뒤 새 출력을 켠다. 정상 완료 후에는 선택한 밸브 명령을 다음 Loader 이동 또는 공통 Stop까지 유지한다. 공통 Stop은 가상 Loader의 두 출력을 해제하고 후속 피드백으로 실린더별 정지를 확인한다. [가상 시험 구성](../../config/virtual-device-manager.json)
 
 ## 4. 운전 모드와 제어권
 
@@ -169,7 +210,7 @@ DI/DO 모듈은 Remote I/O 구성의 하위 항목으로 산출하며 별도 완
 |---|---|
 | MOD-01 | Target Mode, Operation Mode 및 Manual Control Source는 HMI에서 요청하고 Orchestrator가 Ready 및 전환 조건을 확인하여 적용한다. |
 | MOD-02 | Manual Control Mode 변경도 Ready에서 허용한다. HMI는 Orchestrator가 반환한 실제 선택 상태와 거부 이유를 표시한다. |
-| MOD-03 | Manual의 일반 동작은 한 번에 하나의 Control Source만 생성한다. HMI·Pendant에서 같은 기능은 출처를 포함한 같은 공통 명령으로 전달하고, System Controller가 출처와 현재 조건에 따라 접수 여부를 판단한다. Auto의 지령 생성은 Sequencer가 담당한다. |
+| MOD-03 | Manual의 일반 동작은 한 번에 하나의 Control Source에서 요청한다. HMI·Pendant의 같은 기능은 출처와 인자를 포함한 공통 명령으로 전달한다. System Controller가 접수 여부를 판단하고 Auto Controller가 자동 운전을 관리한다. |
 | MOD-04 | HMI의 Stop·초기화·Fault 해제는 Pendant 선택 중에도 사용할 수 있다. |
 | MOD-05 | DT에서 Sync로 전환하려면 Ready 상태에서 운전 대상 전체의 실제·가상 매핑, 유효한 피드백, 정지 상태를 확인한다. 조건을 충족하지 못하면 전환 요청을 거절하고 HMI에 대상과 사유를 표시한다. |
 | AUT-01 | Motion Server 제어권은 사용자가 HMI에서 명시적으로 획득·반납 요청한다. TCP 연결·재연결 후 자동 획득하지 않는다. |
@@ -197,6 +238,7 @@ DI/DO 모듈은 Remote I/O 구성의 하위 항목으로 산출하며 별도 완
 | Init → Ready | 필수 초기화·통신·장치 정지·현재 모드 준비 확인, 운전 차단 Fault 없음 |
 | Ready → Running | 유효한 동작 요청과 실행 조건 충족 |
 | Running → Ready | 전체 동작·운전 종료 또는 통상 정지 완료 |
+| Ready → Init | 승인된 Motion Server 계획 재시작. Diagnostics 요청 또는 PDO 적용 |
 | Init / Ready / Running → Fault | 운전 차단 이상 또는 초기화 후 필수 확인 실패 |
 | Fault → Ready | 원인 해소, 필요한 장치 Reset, 사용자 확인, 정지·준비 상태 확인 |
 | 모든 상태 → Init | 사용자 초기화 요청. 제한 시간 정지 시도 후 Init 진행 |
@@ -205,22 +247,22 @@ DI/DO 모듈은 Remote I/O 구성의 하위 항목으로 산출하며 별도 완
 ```mermaid
 stateDiagram-v2
     direction TB
-    [*] --> Init: 시스템 시작
-    Init --> Ready: 초기화 완료 / 정지·준비 확인
-    Ready --> Running: 실행 요청 / 실행 조건 충족
-    Running --> Ready: 실행 종료 또는 통상 정지 완료
-    Init --> Fault: 운전 차단 이상 / 필수 확인 실패
+    [*] --> Init: 시작
+    Init --> Ready: 정지·준비 확인
+    Ready --> Running: 실행 승인
+    Running --> Ready: 정상 완료 또는 정지
+    Init --> Fault: 준비 확인 실패 또는 이상
     Ready --> Fault: 운전 차단 이상
     Running --> Fault: 운전 차단 이상
-    Fault --> Ready: 원인 해소 / Reset / Acknowledge / 복구 확인
-    Ready --> Init: 사용자 재초기화 요청
-    Running --> Init: 사용자 재초기화 요청 / 정지 완료 또는 대기시간 만료
-    Fault --> Init: 사용자 재초기화 요청
+    Fault --> Ready: Fault 해제 및 준비 확인
+    Ready --> Init: 초기화 또는 계획 재시작
+    Running --> Init: 초기화 요청
+    Fault --> Init: 초기화 요청
 ```
 
 ### 5.3 Stop·Fault 해제·초기화
 
-System Controller는 실행 중인 동작과 충돌하는 일반 명령을 즉시 거절하며, 나중에 실행하도록 대기열에 넣지 않는다. Stop은 일반 명령보다 우선 처리한다. Manual Controller와 Auto Controller는 각자 맡은 실행의 결과를 System Controller에 보고한다. System Controller는 현재 유효한 실행에 속하는 완료 보고를 상태 전이에 반영한다. 실행 실패 시에는 보고된 실패 사유와 현재 장치 상태를 기준으로 시스템 Fault 전이 여부를 판단한다. 수동은 동작 한 건, 자동은 Auto Start부터 전체 운전 한 건당 최종 결과를 한 번 보고한다. 보고에는 대상 실행, 완료·실패·취소 여부, 실패·취소 시 사유를 포함한다.
+System Controller는 실행과 충돌하는 일반 명령을 즉시 거절하고 Stop을 우선 처리한다. 실행 모듈은 수동 동작 한 건, 또는 Auto Start부터 전체 자동 운전 한 건당 최종 결과를 한 번 보고한다. 보고에는 내부에서 식별한 대상 실행, 완료·실패·취소 여부와 실패·취소 사유를 담는다. System Controller는 현재 유효한 실행의 결과만 반영하며 실행 실패 사유와 현재 장치 상태로 Fault 여부를 판단한다. Stop 접수 후 도착한 기존 실행의 결과는 새 실행 상태, 완료 횟수 또는 다음 사이클에 반영하지 않는다.
 
 | 기능 | 처리 절차 | 완료·실패 판정 |
 |---|---|---|
@@ -228,17 +270,19 @@ System Controller는 실행 중인 동작과 충돌하는 일반 명령을 즉�
 | Fault 해제 | 원인 해소 → 필요한 장치 Reset → 사용자 확인 → 정지·준비 확인 | 충족 시 Ready. 미충족 시 Fault 유지. 자동 재실행 없음 |
 | 초기화 | 신규 동작 차단·실행 취소 → 제한 시간 정지 요청·대기 → Init → 필수 확인 | 정지 대기 만료도 기록 후 Init 진행. Init 후 정지·준비 확인 성공 시 Ready, 실패 시 Fault |
 
-1차 데모의 축 정지는 Stop 요청 이후 받은 유효한 피드백의 Statusword bit 8(B8)=0으로 즉시 판정한다. 실제·가상 축 모두에서 이동 중 B8=1과 정지 시 B8=0을 검증하고, 실제 속도는 진단·검증에 사용한다. Ready 전환에는 정지 확인과 별도로 Fault가 해소되어 있어야 한다.
+1차 데모의 축 정지는 Stop 요청 이후 받은 유효한 피드백의 Statusword bit 8(B8)=0으로 즉시 판정한다. 실제·가상 축 모두에서 이동 중 B8=1과 정지 시 B8=0을 검증하고, 실제 속도는 진단·검증에 사용한다. 별도 정지 유지 시간은 두지 않으며 Ready 전환에는 Fault 해소가 필요하다.
 
-1차 데모에서 Loader 정지는 Stop 이후 받은 유효한 피드백에서 끝단 센서 하나만 ON이고, 해당 끝단을 유지하는 실제 밸브·공압 회로 또는 가상 모델 동작이 사전 검증된 경우에 확인한다. 양쪽 끝단 센서가 OFF이면 정지 미확인으로 처리한다. 제한 시간 내 정지를 확인하지 못하면 System Controller가 Fault로 전이하고 정지 미확인을 표시한다.
+1차 데모에서 Loader 정지는 Stop 이후 받은 유효한 피드백에서 끝단 센서 하나만 ON이고, 해당 끝단을 유지하는 실제 밸브·공압 회로 또는 가상 모델 동작이 사전 검증된 경우에 확인한다. 양쪽 끝단 센서가 OFF이면 정지 미확인으로 처리한다. 제한 시간 내 정지를 확인하지 못하면 System Controller가 Fault로 전이하고 정지 미확인을 표시한다. 공압 회로의 고장 여부는 별도 진단으로 확인한다.
 
-초기화 요청은 Running에서 정지 요청이 수행되지 않는 상황에도 가능해야 한다. 이전 지령 재전송, 장치 자동 Enable 및 이전 운전 자동 재개를 초기화 절차에 포함하지 않는다. 모든 축의 Homing 완료를 Ready 진입의 일괄 조건으로 요구하지 않고, 개별 동작에 필요한 Homing을 실행 조건으로 확인한다.
+초기화 요청은 Running에서 정지 요청이 수행되지 않는 상황에도 가능하다. Init에서 현재 모드의 새 피드백으로 통신·매핑·필수 상태·정지 및 Fault 여부를 확인한다. 준비 확인 기본 제한은 5초이며 `DT_INIT_SECONDS`로 설정한다. 장치 Enable과 운전 재개는 새 요청으로 시작한다. Homing은 필요한 개별 동작의 실행 조건으로 확인한다.
 
 ### 5.4 충돌 처리
 
+Omniverse 충돌 검출·해소와 아래 처리 경로는 M2에서 통합한다.
+
 | 항목 | 사양 |
 |---|---|
-| 검출 경로 | Digital Twin → ROS 2 → Orchestrator |
+| 검출 경로 | Digital Twin → UDP/JSON → Orchestrator |
 | 정지 대상 | DT: 가상 장치. Sync: 실제·가상 장치 모두 |
 | 시스템 처리 | Stop 요청, 실행·반복·대기 동작 취소, Fault |
 | 간섭 해소 | Fault 상태에서 기존 단축 Jog를 예외적으로 활용한다. 별도 복구 모드·버튼·자동 탈출 방향 판단 기능은 추가하지 않는다. |
@@ -258,7 +302,7 @@ System Controller는 실행 중인 동작과 충돌하는 일반 명령을 즉�
 | MAN-04 | HMI Positioning | 축별 목표 위치 및 PP 조건. 축별 실행 또는 선택 축 함께 실행 | 대상 축의 도달·정지 확인. 보간·동시 도착 없음 |
 | MAN-05 | Servo | HMI 축별·전체 On/Off. Pendant Trigger–Enable 직접 연결 | 실제 구동 상태 Feedback 확인 |
 | MAN-06 | Homing | HMI 축별, Pendant 단축 선택 축 요청 | Running 관리, 완료 후 Ready. 실패·timeout 시 정지 요청 및 Fault |
-| MAN-07 | Loader | Unload(초기 끝단) / Load 이동 요청 | 해당 대상의 끝단 센서 확인. 가상 Loader는 정상 완료 후 선택된 밸브 출력을 다음 Loader 이동 지령 또는 공통 Stop까지 유지 |
+| MAN-07 | Loader | 선택한 Loader1 또는 Loader2에 Unload(초기 끝단) / Load 이동 요청 | 대상의 끝단 센서를 확인한다. 가상 Loader는 선택한 밸브 출력도 확인하고 정상 완료 후 다음 이동 지령 또는 공통 Stop까지 유지한다. |
 
 일반 수동 동작은 Manual 및 선택된 Control Source에서 요청한다. 제어권·장치 준비 및 개별 동작 조건은 Orchestrator가 확인한다. Sync에서는 Pairing된 실제·가상 장치에 같은 논리 지령을 보낸다.
 
@@ -270,6 +314,8 @@ HMI 또는 Pendant의 Jog/PV 조작 입력이 끊기면 Orchestrator가 해당 �
 - DT의 Pendant Multi Axis PV는 Orchestrator가 현재 위치와 S/W Limit까지의 거리 및 필요한 감속을 반영해 속도를 제한한다. 처리 순서는 스틱 입력 → 속도 벡터 → 거리 기반 제한 → Motion Server 지령이다.
 - Sync의 Pendant Multi Axis PV는 사용자가 설정한 조작 속도 범위에서 지령을 만들고 실제·가상 축에 같은 목표 속도를 보낸다. 각 장치의 기존 한계 보호를 적용한다. 장치의 설정 한계로 지령이 거절되면 실행 실패로 처리한다.
 - 거리 기반 제한의 계산식·감속·지연·여유 거리·갱신 주기는 구현 및 시험에서 확정한다.
+
+현재 가상 시험의 PV 기본 최대 요청 속도는 축당 10 mm/s다. 거리 제한 검증에는 반응 시간 여유 0.25초와 위치 여유 0.25 mm를 사용했다. 현재 구현의 Jog/PV 입력 유지 한도는 500 ms다. [수동 제어 모듈 사양](../design/orchestrator/modules/manual-controller.md) · [수동 3축 검증](../validation/2026-11-27-virtual-xyz-manual.md)
 
 ## 7. Teaching 및 Recipe
 
@@ -287,6 +333,8 @@ HMI 또는 Pendant의 Jog/PV 조작 입력이 끊기면 Orchestrator가 해당 �
 | Dwell | 해당 점의 모든 대상 축 도달·정지 후 대기 시간 |
 
 ### 7.2 편집·티칭·저장 요구사항
+
+티칭 위치까지 이동은 Manual Controller가 실행한다. System Controller가 티칭 요청의 상태와 정지를 확인하면 Recipe Manager가 Device Manager의 읽기 전용 Snapshot에서 위치를 등록하고 저장본을 Auto Controller에 제공한다.
 
 | ID | 요구사항 |
 |---|---|
@@ -336,6 +384,8 @@ HMI 또는 Pendant의 Jog/PV 조작 입력이 끊기면 Orchestrator가 해당 �
 
 ### 8.3 한 사이클 Sequence
 
+Auto Controller는 전체 운전을 관리하고, 하위 Sequencer가 개별 사이클을 실행한다. Recipe Manager의 저장 Snapshot을 사용한다. Loader1·Loader2의 공정 배정과 간섭 조건은 실제 기구·Sequence 통합에서 확인한다.
+
 | 단계 | 실행 | 다음 단계 조건 |
 |---|---|---|
 | Start Check | Cycle Preparation 완료, 장치 준비·Loader 간섭 조건 확인 | 시작 조건 충족 |
@@ -382,7 +432,7 @@ System Controller가 실행 요청을 심사하고, Device Manager가 접수된 
 | PDO Configuration | RxPDO·TxPDO Mapping 및 PDO Assignment |
 | 적용 전 | 원본 값과 대상 현재 값을 나란히 조회·표시 |
 | 적용 후 | 대상 장치 읽기 결과를 비교하고 성공·실패 및 원인 표시 |
-| 일반 파라미터 영구 저장 | Pairing은 적용과 읽기 검증까지 완료한다. 재시작 후에도 유지할 값은 HMI의 Parameter Save 버튼으로 대상 축에 별도 저장하며 결과를 표시한다. |
+| 일반 파라미터 영구 저장 | Pairing은 적용과 읽기 검증까지 완료한다. 재시작 후에도 유지할 값은 HMI의 Parameter Save로 대상 축에 별도 저장하고 결과를 표시한다. 기존 API는 `system/axis/param_save`다. |
 
 이번 Festo 실제 장치와 가상 장치는 PDO 구성 변경을 지원하는 전제로 구현한다. PDO 항목·순서·비트 길이·크기·의미를 맞추되 Slave 주소나 프로세스 이미지 내 오프셋까지 같게 만들지 않는다. 일반 파라미터 적용과 EtherCAT 상태 전환·프로세스 이미지 갱신이 필요한 PDO 재구성 절차를 분리한다.
 
@@ -429,7 +479,9 @@ Sync 지령의 응답 제한 시간이 지나 실행 여부를 확인할 수 없
 | 파라미터 | SDO 읽기·쓰기 | 읽기 결과·오류 |
 | 초기화·진단 | 기존 초기화·상태 API | 통신·장치 준비·진단 |
 
-장치 API의 요청 성공은 실제 이동 완료가 아니다. Orchestrator는 Feedback으로 완료를 확인한 뒤 다음 단계를 진행한다. 실제 API 명령명·인자·지원 범위는 현 Motion Server 계약에 대응시켜 구현하며 신규 서버 기능을 가정하지 않는다.
+Motion Server Interface의 `request_id`는 같은 TCP 연결에서 요청을 success/fail 응답과 연결한다. 비동기 동작의 success는 서버의 요청 수락을 뜻한다. Manual/Auto Controller는 후속 축·I/O 피드백으로 실제 동작 완료를 판단한다. HMI HTTP 응답과 내부 실행 보고는 각각 §12.1 및 §5.3을 따른다.
+
+공통 Stop의 축 정지는 `system/axes/stop`, 전체 Servo Off는 `system/axes/disable`을 사용한다. 계획 재시작은 `system/server/restart`로 요청하고 새 연결에서 `system/server/status`와 `system/bus/status`로 상태를 확인한다. 구체적인 PDO 읽기 경로와 장치별 지원 범위는 시험 시 확인한다. [Motion Server Interface 사양](../design/orchestrator/modules/motion-server-interface.md)
 
 ### 10.2 통신·Feedback
 
@@ -437,7 +489,7 @@ Sync 지령의 응답 제한 시간이 지나 실행 여부를 확인할 수 없
 |---|---|
 | 프로토콜 | 기존 Motion Server TCP API |
 | 일반 명령 | 새 명령·변경이 필요할 때 전송 |
-| Feedback | 기존 서버 설정 주기 사용. 초기 설정 약 100ms |
+| Feedback | Motion Server 설정 주기 사용. HMI WebSocket 및 Omniverse UDP 송신 주기와 별개 |
 | 생존 감시 | 기존 서버 Heartbeat / ACK만 사용 |
 | 서버 Heartbeat | 현재 서버 설정 유지. 기존 기본값은 challenge 주기 50 ms, 서버의 ACK 대기 200 ms |
 | Orchestrator 수신 대기 | challenge 수신 제한 기본 500 ms, 설정 가능. challenge 수신 즉시 ACK. 소켓 종료 감지 시 즉시 연결 종료 처리 |
@@ -449,6 +501,7 @@ Sync 지령의 응답 제한 시간이 지나 실행 여부를 확인할 수 없
 |---|---|
 | 비계획 소켓·Heartbeat 연결 종료 | Orchestrator 통신 Fault, 신규 동작 차단, 실행·반복·대기 명령 취소 |
 | PDO 적용을 위한 계획된 재시작 | Init에서 재연결 대기, 일반 운전 명령 차단. 재연결·검증 결과에 따라 §9.2의 상태 전이 적용 |
+| Diagnostics의 계획된 재시작 | Init에서 새 연결을 기다리고 서버 초기화·버스·장치 준비를 검증한다. 검증 성공 시 Ready, 재연결 시간 초과 또는 확인 실패 시 Fault. §12.4 참조 |
 | 제어권 소유 연결 종료 | 기존 서버가 전체 구성 축 지령 정리·Disable/Quick Stop 후 제어권 해제 |
 | 비소유 연결 종료 | 해당 종료만으로 축 동작 변경 없음 |
 | 재연결 | 상태·진단 및 Heartbeat 통신 재개. 마지막으로 적용이 확인된 Target Mode(DT/Sync)를 유지하고 해당 모드의 운전 대상 상태를 확인. HMI에서 새 제어권 요청 필요 |
@@ -460,7 +513,7 @@ Sync 지령의 응답 제한 시간이 지나 실행 여부를 확인할 수 없
 
 | 감시 대상 | Timeout 결과 |
 |---|---|
-| 명령 성공·실패 응답 | 결과 불명 처리. 동작 명령 자동 재전송 없음. Sync 지령의 실행 여부가 불명이면 10장의 공통 Stop·Fault 절차 적용 |
+| 명령 성공·실패 응답 | 일반 지령의 응답 대기 기본값은 2초이며 `DT_MOTION_COMMAND_TIMEOUT`으로 설정한다. 만료 시 결과 불명으로 처리한다. 동작을 재전송하지 않고 Sync에선 공통 Stop·Fault 절차를 적용한다. |
 | PP 목표 도달·정지 | Stop 요청 후 Fault |
 | Homing 완료 | Stop 요청 후 Fault |
 | Loader 끝단 도달 | Sequence 중단 후 Fault |
@@ -469,100 +522,71 @@ Sync 지령의 응답 제한 시간이 지나 실행 여부를 확인할 수 없
 
 Jog·PV에는 이동 완료 timeout을 두지 않는다. 명령 응답과 동작 완료 감시는 연결 생존 감시와 구분한다. 작업별 값은 Orchestrator 설정으로 관리하며 초기화와 같이 오래 걸리는 작업은 별도 응답 대기시간을 사용한다.
 
-## 11. Digital Twin ROS 2 인터페이스
+## 11. Digital Twin UDP/JSON 인터페이스
 
-### 11.1 연결 및 토픽 계약
+M1에서는 수동 운전 중 가상 축·Loader Follow를 통합 검증한다. M2에서는 Auto에서 Follow를 회귀 검증하고 충돌 검출·해소를 새로 통합한다.
 
-| 토픽 | 메시지 타입 | 발행 → 수신 |
+### 11.1 연결 계약
+
+DT Demo와 Omniverse는 UDP로 JSON 평문을 교환한다. M1에서는 DT Demo에 상태 송신 목적지인 Omniverse의 IP·포트를 설정하고, Omniverse에 상태 수신용 로컬 포트를 설정한다. M2에서는 DT Demo에 충돌 수신용 로컬 포트를 설정하고, Omniverse에 충돌 송신 목적지인 DT Demo의 IP·포트를 설정한다. Omniverse 내부에서 ROS 2를 사용하는 구성에서는 UDP/JSON과 내부 ROS 2 메시지의 변환을 Omniverse 측에서 담당한다.
+
+| 단계 | 방향 | 데이터 |
 |---|---|---|
-| /dt/virtual/joint_states | sensor_msgs/msg/JointState | Orchestrator → Digital Twin |
-| /dt/virtual/io_states | control_msgs/msg/DynamicInterfaceGroupValues | Orchestrator → Digital Twin |
-| /dt/validation/collision | diagnostic_msgs/msg/DiagnosticArray | Digital Twin → Orchestrator |
+| M1 | DT Demo → Omniverse | Soft ESC의 가상 축 위치와 Loader I/O 상태 |
+| M2 | Omniverse → DT Demo | 충돌 검출·해소 결과. JSON 형식은 M2에서 정의 |
 
-Orchestrator의 ROS 2 노드는 기존 Motion Server Feedback에서 가상 상태를 추출하여 Publish하고 충돌 결과를 Subscribe한다. Isaac Sim 사용 시 공식 ROS 2 Bridge와 USD 매핑 처리를 구성한다. 별도 TCP+JSON 인터페이스 또는 UDP JSON 변환 어댑터를 필수로 요구하지 않는다. 표준 메시지를 직접 Publish/Subscribe하며 이를 위해 ros2_control 전체나 MoveIt을 도입할 필요는 없다.
+가상 축과 Loader 상태는 같은 Omniverse 수신 포트로 각각 별도의 UDP 패킷을 보낸다. 각 JSON은 `type`으로 종류를 표시하고 `data`에 상태를 담는다. 두 패킷의 `data.header`는 ROS 2 Header 구조를 따르며, `stamp`는 `sec`와 `nanosec`로 구성한다. M1에서는 `frame_id`를 빈 문자열로 둔다. DT Demo의 `DT_OMNIVERSE_HOST`와 `DT_OMNIVERSE_PORT`에 목적지를 설정한다. [Omniverse Interface 사양](../design/orchestrator/modules/omniverse-interface.md)
 
-### 11.2 축 위치 메시지
+### 11.2 축 상태
 
-| 필드 | 사양 |
-|---|---|
-| header.stamp | 상태 취득 시각. 원본 시각이 없으면 Orchestrator Feedback 수신 시각 |
-| name | x1_joint, y_joint, z_joint. USD joint/prim 매핑 설정과 대응 |
-| position | name과 같은 순서의 현재 위치. 직선 축 단위 m |
-| velocity / effort | 제공하지 않으면 빈 배열. 임의의 측정값 0을 채우지 않음 |
+축 패킷의 `type`은 `joint_state`이며 `data`는 ROS 2 `sensor_msgs/msg/JointState` 필드를 따른다. `name`에는 Device Manager의 논리 축 이름 `X1`, `Y`, `Z`를 사용하고 `position`에는 같은 순서로 m 단위 위치를 담는다. M1에서 `velocity`와 `effort`는 빈 배열로 둔다. Omniverse는 모델에 이미 정의된 홈을 기준으로 USD 관절·Prim 경로와 축 방향을 맞춘다. 현재 Motion Server 피드백에는 취득 시각 필드가 없어 Orchestrator 수신 시각을 쓴다.
 
-```yaml
-header:
-  stamp: {sec: 100, nanosec: 0}
-  frame_id: ""
-name: [x1_joint, y_joint, z_joint]
-position: [0.150, 0.080, 0.020]
-velocity: []
-effort: []
+```json
+{
+  "type": "joint_state",
+  "data": {
+    "header": {
+      "stamp": { "sec": 1796000400, "nanosec": 123000000 },
+      "frame_id": ""
+    },
+    "name": ["X1", "Y", "Z"],
+    "position": [0.15, 0.08, 0.02],
+    "velocity": [],
+    "effort": []
+  }
+}
 ```
 
-예시는 X1=150mm, Y=80mm, Z=20mm이다. 실제 장치가 encoder count를 반환하면 축 환산 설정을 적용한다. 방향·원점 offset·USD 매핑은 설정으로 관리한다. 표시 로직은 Soft ESC 위치를 따르며 추가 장치 동역학을 계산하지 않는다.
+### 11.3 Loader I/O 상태
 
-### 11.3 I/O 메시지
+Loader 패킷의 `type`은 `loader_state`이며 `data`는 `header`, `name`과 네 개의 불리언 신호 배열을 담는다. `name`에는 `Loader1`, `Loader2`를 사용하고 `unload_sensor`, `load_sensor`, `unload_valve`, `load_valve`에는 같은 순서로 각 장치의 상태를 담는다. 모든 신호 배열의 길이는 `name`과 같아야 한다. Device Manager는 논리 신호와 Motion Server I/O 슬롯·채널의 대응을 관리한다. Omniverse는 논리 신호를 USD 표시 대상에 연결한다. 가상 밸브는 DO로, Loader 끝단은 DI로 표시한다. 같은 피드백에서 얻은 축 및 I/O 상태에는 같은 취득 시각을 사용한다. Loader 양단 센서 OFF에서 추정한 중간 위치는 시각화에 사용한다.
 
-| 필드 | 사양 |
-|---|---|
-| interface_groups | 논리 I/O 그룹 이름 |
-| interface_values | 같은 인덱스의 그룹 값 |
-| interface_names / values | 그룹 내 동일 순서의 채널 이름과 값 |
-| 디지털 표현 | 0.0=OFF, 1.0=ON |
-
-```yaml
-header:
-  stamp: {sec: 100, nanosec: 0}
-  frame_id: ""
-interface_groups: [loader_di, loader_do]
-interface_values:
-  - interface_names: [home_sensor, end_sensor]
-    values: [1.0, 0.0]
-  - interface_names: [valve_output]
-    values: [0.0]
+```json
+{
+  "type": "loader_state",
+  "data": {
+    "header": {
+      "stamp": { "sec": 1796000400, "nanosec": 123000000 },
+      "frame_id": ""
+    },
+    "name": ["Loader1", "Loader2"],
+    "unload_sensor": [true, false],
+    "load_sensor": [false, true],
+    "unload_valve": [true, false],
+    "load_valve": [false, true]
+  }
+}
 ```
 
-DO 1채널은 형식 예시이며 실제 밸브 점수를 확정하는 의미는 아니다. 채널 번호와 논리 이름의 대응은 설정으로 관리한다. 밸브·Loader 표시 방식은 3.3을 따른다.
+### 11.4 충돌 상태
 
-### 11.4 충돌 메시지
+M2에서 Omniverse의 충돌 검출·해소를 구현하고, DT Demo로 보내는 JSON의 형식과 전달 방식을 정의한다. 유효한 검출 결과를 받으면 System Controller가 §5.4에 따라 현재 모드의 공통 Stop·Fault를 처리한다. 유효한 해소 상태를 받은 뒤 작업자의 Fault 해제와 준비 상태 확인으로 복구한다. 미수신 또는 무효 결과는 감시 상태로 표시한다.
 
-```yaml
-header:
-  stamp: {sec: 100, nanosec: 50000000}
-  frame_id: ""
-status:
-  - level: 2
-    name: dt/collision
-    message: Collision detected
-    hardware_id: digital_twin
-    values:
-      - {key: object_a, value: /World/Gantry/Z}
-      - {key: object_b, value: /World/PCB}
-```
+첫 M2 충돌 검증은 위치를 확인할 수 있는 가상 축과 Loader 끝단을 대상으로 한다.
 
-| 값 | Orchestrator 해석 |
-|---|---|
-| name=dt/collision, level=2(ERROR) | 충돌 검출. 5.4의 Stop/Fault 처리 |
-| 같은 name, level=0(OK) | 유효한 감시 결과의 충돌 해소. 자동 Fault 해제는 하지 않음 |
-| WARN / STALE / 미수신 / Publisher 단절 | 충돌 검출 또는 해소로 해석하지 않음 |
-| 다른 name의 ERROR | 충돌로 일괄 해석하지 않음 |
+### 11.5 갱신 및 미수신 처리
 
-메시지 타입은 표준이며 name 및 KeyValue의 의미는 프로젝트 계약이다. 복수 충돌 대상 표현과 짧은 검출의 발행·유지·수신 처리는 구현 시 정한다.
-
-### 11.5 갱신·QoS·재접속
-
-| 항목 | 상태 토픽 2종 | 충돌 토픽 |
-|---|---|---|
-| 발행 | 새 Motion Server Feedback 수신 시 최신 전체 상태 | 검출·해소 변경 시 즉시, 유효한 현재 결과도 주기 발행 |
-| 초기 주기 | 약 100ms Feedback에 맞춤 | 약 100ms |
-| History / Depth | Keep Last / 1 | Keep Last / 1 |
-| Reliability | Reliable | Reliable |
-| Durability | Volatile | Volatile |
-
-Publisher·Subscriber는 호환되는 QoS를 명시한다. 같은 Feedback의 축·I/O에는 동일 상태 시각을 적용한다. 예시의 stamp는 설명용이며 실제 발행은 유효한 시각을 사용한다. 실제 장치 연동의 제어 시간 기준으로 Isaac Sim의 /clock을 사용하지 않는다.
-
-Digital Twin 미연결·연결 단절은 데모 시작·지속을 차단하거나 Stop/Fault를 발생시키지 않는다. 재접속 시 최신 가상 상태부터 추종하고 누락 이력을 재생하지 않는다. ROS 2 발행·콜백 지연이 Motion Server 명령·Heartbeat 처리를 막지 않도록 최신 상태 큐를 사용한다.
+DT와 Sync 모두 유효한 가상 상태만 보낸다. 기본 송신 주기는 50 ms이며 `DT_OMNIVERSE_PERIOD_MS`로 설정한다. UDP/JSON 송신은 Motion Server 명령·Heartbeat 처리와 독립적으로 진행한다. Omniverse가 패킷 순서와 유실 시 표시를 처리하며 수신 복구 후 최신 상태부터 추종한다. Omniverse 미연결만으로 DT Demo 운전을 중단하지 않는다. 충돌 감시 미수신 표시와 짧은 충돌 검출의 전달은 M2에서 다룬다.
 
 ## 12. HMI 기능 사양
 
@@ -570,7 +594,7 @@ Digital Twin 미연결·연결 단절은 데모 시작·지속을 차단하거�
 
 | 영역 | 요구사항 |
 |---|---|
-| 상태 | Init / Ready / Running / Fault, 현재 Fault 요약 |
+| 상태 | Init / Ready / Running / Fault, 현재 Fault 요약, HMI 상태 갱신 여부 |
 | 모드 | DT / Sync, Manual / Auto, Manual Control Source 선택·실제 적용 상태 |
 | 조작 주체 | Manual은 HMI / Pendant, Auto는 Sequencer 표시 |
 | 연결·제어권 | Motion Server 연결·제어권 상태, 명시적 획득·반납 |
@@ -593,20 +617,28 @@ Snapshot에는 시스템 상태와 운전 모드, 수동 조작 소스와 Motion
 | 화면 | 표시·조작 | 적용 조건·결과 |
 |---|---|---|
 | Auto Control | 저장 Recipe 선택, Start·Repeat, 현재 단계·경유점·Cycle 수, 실행 불가 사유 | Auto·Ready 및 실행 조건 확인. Repeat는 Ready에서만 변경 |
-| Manual Control | 축 위치·Servo·Homing·Fault, Servo 축별·전체, Jog, PP 축별·선택 축, 축별 Homing, Loader 조작·센서·출력 | HMI Control Source에서 일반 수동 조작. Pendant 선택 시 조작 비활성, 상태 표시 유지 |
+| Manual Control · M1 | 축 위치·Servo·Homing·Fault, Servo 축별·전체, Jog, PP 축별·선택 축, Homing, Loader별 Unload/Load·센서·출력·정지 확인 | 화면의 X는 논리 축 X1이다. Pendant 선택 시 HMI 일반 조작을 비활성화하고 상태 표시를 유지한다. Pendant Loader 선택은 L1/R1의 대상에 적용한다. |
 | Recipe | 새로 만들기·불러오기·저장·다른 이름 저장, P1~P10 표, 사용 포인트 수 설정, 티칭, 이동 조건, 변경·입력 오류 | 좌표·Dwell은 표, 축별 조건은 선택 행 상세. 편집은 Ready, 위치 등록은 Manual·Ready·정지 |
 | Device Setup · M1 | X1·Y·Z·Loader1·Loader2의 실제·가상 매핑, 피드백 유효 여부, 정지·Fault, Sync 전환 차단 대상과 사유 | 현재 적용된 Axis Index와 실린더별 I/O ID·슬롯·채널을 읽기 전용으로 표시한다. 매핑 변경은 시험별 설정 파일에서 관리한다. |
 | Device Setup · M2 | 양방향 Parameter Pairing, Parameter Save, PDO 구성, State Alignment, 작업 상태 | 적용 전 비교, 적용 후 읽기 확인, 별도 저장 결과 표시. 실행 조건은 9장 |
 | Diagnostics | 연결·EtherCAT·제어권, 실제·가상 축·I/O 비교, Fault 상세·복구 안내, 이벤트 이력과 Motion Server 재시작 | 조회는 모든 상태에서 가능하다. 재시작은 연결·제어권, 전체 버스 축 정지·Servo Off와 운전 Loader 정지를 확인한 뒤 실행한다. |
+
+M1은 고정 프레임, Manual, Device Setup 조회, Diagnostics를 제공한다. Auto 운전과 Recipe 작업 화면은 M2에 연결한다. 초기화와 Motion Server 재시작은 별도 작업이다. HMI가 최신 상태를 받는 동안 Motion Server 단절 상태에서 초기화를 요청할 수 있다. 통신 단절·Fault·초기화 시 HMI는 진행 중인 Jog 유지 입력을 해제한다.
 
 ### 12.3 상태 표시 기준
 
 - Sync 수동 화면은 실제 위치를 주 표시하고 가상 위치를 함께 표시한다.
 - Diagnostics의 위치 차이는 실제 - 가상으로 표시하고 차이만으로 새 Fault를 발생시키지 않는다.
 - 통신 단절로 갱신되지 않는 값은 마지막 수신값과 수신 시각으로 표시한다.
-- Digital Twin 연결 단절과 충돌 Fault를 분리하여 표시한다.
+- M2에서는 Digital Twin 연결 단절과 충돌 Fault를 분리하여 표시한다.
 - 이벤트 이력은 Orchestrator 수집 정보로 관리한다. Fault 발생·해제, 연결·제어권 변경, 초기화·Pairing·Alignment 결과를 포함한다.
 - 복구 안내는 다음 조치를 알 수 있도록 표시하고 Fault 해제는 공통 버튼을 사용한다.
+
+### 12.4 Diagnostics의 Motion Server 재시작
+
+System Controller는 연결·제어권, 다른 작업의 종료, DT/Sync와 무관한 전체 버스 축의 정지·Servo Off 및 등록된 운전 Loader의 정지를 확인한다. HMI는 재시작 대상과 연결·제어권 해제를 안내하고 사용자 확인을 받는다.
+
+재시작 동안 Init에서 일반 운전을 차단한다. HMI는 재연결 대기, 서버 초기화·버스·유효한 피드백 확인과 결과를 표시한다. 기본 대기 한도는 15초이며 `DT_RESTART_SECONDS`로 설정한다. 검증 성공 시 Ready로 전환하고 Target Mode를 유지한다. 재연결 시간 초과 또는 검증 실패 시 Fault로 전환한다. 운전은 제어권을 다시 획득한 뒤 새 지령으로 시작한다. PDO 적용 재시작의 설정 일치 검증은 §9.2를 따른다.
 
 ## 13. Pendant 기능 및 설정
 
@@ -633,6 +665,8 @@ Snapshot에는 시스템 상태와 운전 모드, 수동 조작 소스와 Motion
 | 자동 운전 | HMI에서 선택한 Auto 모드·저장 Recipe의 Auto Start |
 
 일반 수동 동작은 Manual·Control Source=Pendant에서 수행한다. Auto Start는 수동 Control Source를 Pendant로 바꾸는 조건을 추가하지 않는다. 초기화는 모든 상태에서 요청 가능하며 Init 중 중복 실행을 시작하지 않는다. Pairing·Alignment는 9장의 조건을 따른다. Recipe 이름·좌표 직접 편집과 PDO 상세·장치 ID 설정은 HMI 기능으로 제공한다.
+
+현재 DT Manual 기본 매핑은 L2 Servo Enable, L1 Unload, R1 Load, ○(Circle) 공통 Stop이다. L1·R1은 스틱 중립과 L2 해제 상태에서 새 버튼 입력 한 번으로 조작하며 두 버튼을 동시에 누르면 Loader 지령을 발행하지 않는다. Pendant 연결이나 소스 전환 후 중립을 지나야 일반 입력을 받는다. Jog/PV 조작 중 연결이 끊기면 정지시키고 복구 후에는 새 입력으로 움직인다.
 
 ### 13.3 LED·햅틱
 
@@ -666,8 +700,13 @@ LED 우선순위는 Fault → Warning → Homing → 이동 → Enable → 제�
 | CHK-08 | 초기화 | 모든 상태에서 요청 가능, 제한 시간 후 Init, 정지·준비 미확인 시 Ready 금지 |
 | CHK-09 | State Alignment | 가상 Servo On 후 일반 PP·I/O로 정렬. 원점·모델 상태 덮어쓰기 없음 |
 | CHK-10 | Pairing | 원본/대상 비교, 설정 적용, 대상 읽기 결과 확인 |
-| CHK-11 | 충돌 | 모드별 Stop/Fault 및 사용자 복구. 단순 Digital Twin 단절과 구분 |
+| CHK-11 | M2 충돌 | 모드별 Stop/Fault 및 사용자 복구. 단순 Digital Twin 단절과 구분 |
 | CHK-12 | 표시·햅틱 | 마지막 수신값 표시, 시스템 상태로 햅틱 미발생, 축 Feedback 기반 피드백 |
+| CHK-13 | M1 Device Setup과 Sync 전환 | 실제·가상 매핑, 피드백 유효성, 정지·Fault와 Sync 전환 차단 대상·사유 확인 |
+| CHK-14 | M1 HMI·Motion Server 복구 | 1920×1020 및 작은 화면, 초기화·계획 재시작, 통신 복구 후 Target Mode 유지와 새 제어권·지령 확인 |
+| CHK-15 | M1 Omniverse UDP | 기본 50 ms와 설정 가능한 주기, 가상 3축과 두 Loader의 별도 JSON, 중단 후 수신 재개 및 실제 Omniverse의 모델 추종 |
+
+Soft ESC 기반 패키지는 완료했고, 준비된 Motion Server + Soft ESC 환경에서 3축·두 Loader 수동 조작, HMI 및 Motion Server 재연결, Omniverse용 UDP 송신을 검증했다. 에뮬레이터에서 기본 50 ms 설정의 평균 수신 간격 50.11 ms와 두 상태 패킷의 값 변화를 확인했다. 실제 Omniverse의 USD 모델 추종 및 실장비 혼합 Sync 시험은 남아 있다. [통신 단절·복구 검증](../validation/2026-11-30-m1-initialize-motion-reconnect.md) · [Omniverse UDP 검증](../validation/2026-11-30-m1-omniverse-udp.md)
 
 ## 15. 구현 시 확정 항목
 
@@ -675,20 +714,26 @@ LED 우선순위는 Fault → Warning → Homing → 이동 → Enable → 제�
 
 | ID | 항목 | 확정할 내용 |
 |---|---|---|
-| TBD-01 | 장치 BOM | 모터·Guide Axis·Z축 상세, 밸브 및 Remote I/O·DO 점수, PC/NIC·배선·배관·장착 부품 |
+| TBD-01 | 장치 BOM | X2 Guide Axis·Z축 전체 형번, 모터 결합 부품, PC/NIC·Switch/AP·전원·케이블·배선·배관·장착 부품, 실제 Loader DO 배선과 사용 점수 |
 | TBD-02 | 공정 위치 | 갠트리 초기 좌표, 복귀 순서, 비간섭 범위, 실제 Loader의 Load/Unload 방향 및 I/O 채널 매핑 |
 | TBD-03 | PV 제한 | DT 거리 기반 제한의 감속·지연·여유 거리·계산식·갱신 주기 및 Sync 대상별 속도·위치 한계 보호 검증 |
 | TBD-04 | 완료·timeout | 위치 허용오차, PP 등 동작 완료 시 정지 판정, Loader 끝단 유지 회로·모델 검증 및 PP·Homing·Loader·초기화·명령 응답 시간 및 공통 Stop 기본값의 통합 시험 검증 |
 | TBD-05 | PDO 적용 | 새 PDO 구성을 Motion Server의 시작 설정에 반영하는 경로, 재연결 제한 시간, 장치별 지원 범위 및 실제·가상 장치의 재시작 후 통합 검증 |
-| TBD-06 | Digital Twin | USD·I/O 매핑, Loader 중간 표시, ROS 2·Isaac Sim·OS 및 패키지 호환 |
-| TBD-07 | 충돌 전달 | 복수 대상 표현, 짧은 검출의 발행·유지·수신 처리 |
+| TBD-06 | Digital Twin | USD·I/O 매핑, Loader 중간 표시, 데모 LAN의 UDP 운용 포트 및 Omniverse 수신 측의 순서 역전·유실 처리 |
+| TBD-07 | M2 충돌 전달 | 충돌 JSON 형식, 충돌 대상 이름의 모델 매핑, 짧은 검출의 발행·유지·수신 처리 |
 | TBD-08 | 기능 지원 확인 | 실제 Soft ESC 모델·가상 I/O/PDO 지원과 기존 Motion Server API 연계 확인 |
 
 ### 15.2 기준 자료
 
-- 기능 근거: DT_Demo_Working_Agreements.md, 2026-11-27 합의 반영본.
-- 장치·원본 구성: 사용자 공유 DTDemo_SWArchitecture_rev1.3. 최신 합의가 원본 초안보다 우선한다.
-- Pendant 참고: Motion Server의 control_panel/gamepad_control_panel 내 README.md, config.example.json, device_profiles.json, config.py, controller.py.
-- ROS 2 메시지·QoS: sensor_msgs/JointState, control_msgs/DynamicInterfaceGroupValues, diagnostic_msgs/DiagnosticArray 및 ROS 2 QoS 공식 정의.
+- [합의 기록](../agreements/DT_Demo_Working_Agreements.md), [Overall 및 Orchestrator 모듈 사양](../design/orchestrator/architecture.md), [저장소 구성](../design/orchestrator/repository-strategy.md), [개발 계획](../planning/orchestrator-implementation-plan.md)
+- 장치·네트워크 구성은 Word 사양 v2.3의 하드웨어 배치·토폴로지·BOM과 사용자가 공유한 DTDemo_SWArchitecture_rev1.3을 따른다.
+- Pendant는 Motion Server의 `control_panel/gamepad_control_panel`에 있는 README, 구성 예제, 장치 프로필 및 입력 처리 구조를 참고한다.
+- Digital Twin 전송 계약은 이 문서의 §11을 따른다.
 
-본 사양서의 TBD는 구현 시 확정 항목이다. TBD를 새로운 기능 요구 또는 구현 완료로 해석하지 않는다. Omniverse 모델 통합·Festo AX 등 후속 범위는 본 사양서의 1차 요구사항에 추가하지 않는다.
+## 16. M3 FMU 및 Time Gear 통합 계획
+
+목표는 2027년 1월 말이다. 기존 CMMT-AS Drive FMU의 파일·FMI 방식·변수·단위 및 대상 OS와 Kit/Isaac Sim·ovFMI 호환성을 확인한 뒤 Omniverse에서 초기화·Step·Reset과 단일 축 연동을 검증한다.
+
+Soft ESC는 기존 Motion Server·EtherCAT의 지령을 Omniverse FMU로 전달하고 모델 위치·속도·도달 피드백을 제어 환경에 반환한다. 단일 축 PP의 완료, Stop·Fault와 재초기화를 첫 통합 범위로 삼는다.
+
+Time Gear는 실시간 통신·Heartbeat·Watchdog을 Wall-clock 기준으로 유지하면서 모델 진행 시간의 기준·감속·가속을 검증한다. 시험 배율·Step 범위와 FMU·PhysX 간 실행 책임은 호환성 및 계측 결과로 확정한다. [M3 개발 및 검증 계획](../planning/orchestrator-implementation-plan.md#9-m3--phase-2--ovfmiomniverse-통합-soft-esc-중계-및-time-gear)

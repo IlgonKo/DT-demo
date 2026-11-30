@@ -352,6 +352,11 @@ flowchart TD
 | 2026-11-30 | PDO 적용을 위한 Motion Server 재시작 중 Init 유지, HMI에 재연결 대기 표시, 일반 운전 명령 차단. 재연결 후 검증 성공 시 Ready, 재연결 시간 초과 또는 검증 실패 시 Fault. Target Mode 유지, 제어권은 HMI에서 재요청 |
 | 2026-11-30 | DT Demo Loader 실린더 2개 구성 반영. Loader1·Loader2에 실제·가상 I/O 매핑과 피드백을 따로 두고 공통 Stop은 현재 모드의 두 실린더에 적용 |
 | 2026-11-30 | Axis Control Panel의 구성을 참고해 HMI를 공통 고정 프레임과 중앙 작업 화면으로 구성. 1920×1020 가로 태블릿 기준으로 Manual/Auto 운전, Recipe, Device Setup, Diagnostics를 배치하고 Diagnostics의 서비스 관리에는 Motion Server 재시작을 둠 |
+| 2026-11-30 | Omniverse의 M1 수동 통합 범위는 X1부터 Y·Z와 Loader1·Loader2까지 동작 추종. Device Manager의 논리 이름을 그대로 사용하고 Omniverse가 모델에 정의된 홈으로 USD 매핑과 방향을 맞춤 |
+| 2026-11-30 | M1의 DT Demo → Omniverse 가상 상태 송신과 M2의 Omniverse → DT Demo 충돌 검출·해소에는 UDP/JSON 평문 사용. M1에서 DT Demo는 Omniverse의 상태 수신 IP·포트를 설정. M2에서 DT Demo는 충돌 수신용 로컬 포트를, Omniverse는 충돌 송신용 DT Demo IP·포트를 설정 |
+| 2026-11-30 | 가상 축과 Loader 상태는 같은 Omniverse 포트에 `type`·`data` 구조의 UDP 패킷 두 개로 송신. 축은 `joint_state`와 ROS 2 JointState 필드, Loader는 `loader_state`와 프로젝트에서 정의한 신호 배열 사용. `header` 구조는 공통으로 사용하고 `frame_id`는 빈 문자열로 설정 |
+| 2026-11-30 | DT Demo의 Omniverse 상태 송신 주기는 기본 50 ms이며 설정 가능. DT Demo는 유효한 가상 상태를 송신하고, 패킷 순서 판단과 유실·복구 시 표시는 Omniverse에서 처리 |
+| 2026-11-30 | Omniverse 충돌 검출·해소 구현, 충돌 JSON 형식 정의와 Stop/Fault·복구 검증은 M2에서 진행. Fault 해제는 작업자가 수행 |
 
 ## 8. 현재 작업 상태
 
@@ -816,7 +821,7 @@ State Alignment는 가상 모델의 현재 상태를 덮어쓰거나 별도 초�
 - 요청 수락과 실제 동작 완료를 구분한다.
 - 예를 들어 PP 명령 수락을 이동 완료로 간주하지 않는다. Orchestrator가 대상 장치의 목표 도달·정지 상태를 확인한 뒤 다음 단계로 진행한다.
 - 위 표는 필요한 인터페이스 범위이며 기존 API에 대한 항목별 대응 및 현재 구현 지원 여부는 후속 확인한다.
-- Feedback·연결 감시는 17.5~17.6, 작업 timeout 원칙은 17.7, ROS 2 메시지는 17.11~17.12를 따른다. 구체적인 작업별 시간 값은 미정이다.
+- Feedback·연결 감시는 17.5~17.6, 작업 timeout 원칙은 17.7을 따른다. 현재 Omniverse 전송은 [시스템 사양 §11](../specifications/DT_Demo_System_Specification.md#11-digital-twin-udpjson-인터페이스)을 따른다. 구체적인 작업별 시간 값은 미정이다.
 
 ### 17.4 기존 Motion Server 재사용 및 제어권 — 확정 (2026-11-23)
 
@@ -904,6 +909,8 @@ Heartbeat 연결 감시와 별도로, Orchestrator가 기존 Motion Server의 �
 
 ### 17.10 충돌 검출 및 복구 — 확정 (2026-11-23)
 
+충돌 검출·해소 구현과 UDP/JSON 형식 정의 및 통합 검증은 M2에서 진행한다. 아래는 적용할 운전 정책이다.
+
 - Omniverse는 충돌 검출 결과를 Orchestrator에 전달한다. 단순 연결 단절은 충돌로 간주하지 않는다.
 - 충돌 검출 시 Orchestrator는 아래 대상에 Stop을 요청하고 Fault로 처리한다.
 
@@ -921,7 +928,9 @@ Heartbeat 연결 감시와 별도로, Orchestrator가 기존 Motion Server의 �
 - 드라이브 S/W Limit 초과와 Omniverse의 기하학적 충돌은 구분한다. 본 절의 추가 합의는 충돌 해소에 기존 Jog를 활용한다는 범위이며, 드라이브가 모든 기하학적 충돌의 탈출 방향을 판단한다고 가정하지 않는다.
 
 
-### 17.11 Orchestrator ↔ Digital Twin ROS 2 인터페이스 — 확정 (2026-11-23)
+### 17.11 Orchestrator ↔ Digital Twin ROS 2 초기 설계 기록 (2026-11-23)
+
+2026-11-30 현재 Orchestrator ↔ Omniverse 전송 계약은 [시스템 사양 §11](../specifications/DT_Demo_System_Specification.md#11-digital-twin-udpjson-인터페이스)의 양방향 UDP/JSON을 따른다. 아래 내용은 초기 ROS 2 설계 기록이다.
 
 - 공유된 원본 PPT 17페이지의 ROS 2 인터페이스 방향을 유지하며, 향후 Isaac Sim 확장성을 고려한다.
 - Orchestrator ↔ Motion Server는 기존 TCP API를 그대로 사용한다. Motion Server 코드는 수정하지 않는다.
@@ -943,9 +952,9 @@ Heartbeat 연결 감시와 별도로, Orchestrator가 기존 Motion Server의 �
 - 참고: NVIDIA Isaac Sim ROS 2 공식 문서(https://docs.isaacsim.omniverse.nvidia.com/latest/ros2_tutorials/index.html), ros2_control GPIO 예제(https://control.ros.org/jazzy/doc/ros2_control_demos/example_10/doc/userdoc.html).
 
 
-### 17.12 ROS 2 인터페이스 상세 — 확정 (2026-11-23)
+### 17.12 ROS 2 인터페이스 상세 초기 설계 기록 (2026-11-23)
 
-토픽 이름·초기 QoS·DiagnosticArray 기반 충돌 메시지 표현은 본 절의 확정 계약을 따른다. 실제 실행 환경·ROS 2 배포판·Isaac Sim 버전, 채널 번호 및 복수 충돌 표현 등 명시적으로 후속 정의한 항목은 남겨둔다.
+본 절은 초기 설계의 토픽·QoS·DiagnosticArray 기반 충돌 메시지를 기록한다. 현재 양방향 UDP/JSON 계약은 [시스템 사양 §11](../specifications/DT_Demo_System_Specification.md#11-digital-twin-udpjson-인터페이스)을 따른다.
 
 #### 구성 및 필요 패키지
 
@@ -975,7 +984,7 @@ Heartbeat 연결 감시와 별도로, Orchestrator가 기존 Motion Server의 �
 header:
   stamp: {sec: 100, nanosec: 0}
   frame_id: ""
-name: [x1_joint, y_joint, z_joint]
+name: [X1, Y, Z]
 position: [0.150, 0.080, 0.020]
 velocity: []
 effort: []
@@ -985,7 +994,7 @@ effort: []
 - name과 position은 같은 인덱스로 대응한다. velocity/effort를 제공하지 않으면 빈 배열을 사용하며 가짜 0 측정값으로 채우지 않는다.
 - X2는 독립 구동 축으로 추가하지 않는다. Digital Twin에서 기구 관계에 따라 표시한다.
 - JointState의 위치를 수신한 Follow 표시 로직이 모델 위치에 반영한다. 이를 별도의 동작 모델이나 물리 시뮬레이션의 목표 지령으로 바꾸어 Soft ESC 동작을 중복 계산하지 않는다.
-- 축 이름, USD joint/prim, 방향 부호, 원점 offset은 매핑 설정으로 관리한다.
+- 축 이름은 Device Manager의 논리 이름을 그대로 쓴다. USD 관절·Prim 경로와 표시 방향은 Omniverse가 모델의 기존 홈 기준으로 맞춘다.
 
 #### 가상 I/O 예시
 
@@ -1075,14 +1084,14 @@ ros2 topic hz /dt/virtual/joint_states
 별도 시험용 ROS_DOMAIN_ID를 사용하는 장치 제어 미연결 환경에서 위치 메시지를 발행하는 예시:
 
 ```bash
-ros2 topic pub --once /dt/virtual/joint_states sensor_msgs/msg/JointState "{name: [x1_joint, y_joint, z_joint], position: [0.15, 0.08, 0.02], velocity: [], effort: []}"
+ros2 topic pub --once /dt/virtual/joint_states sensor_msgs/msg/JointState "{name: [X1, Y, Z], position: [0.15, 0.08, 0.02], velocity: [], effort: []}"
 ```
 
 위 CLI는 메시지 구조·연결 확인용이며 header 생략 시 stamp가 0이므로 실제 상태 Publisher의 취득 시각 구현을 대체하지 않는다. 운전용 Publisher와 동일 토픽에 시험 데이터를 동시에 발행하지 않는다.
 
 #### 구현 순서 제안
 
-1. 축 JointState 발행·수신 및 단위·방향·원점 확인.
+1. 축 JointState 발행·수신과 Omniverse 모델의 기존 홈 기준 추종 확인.
 2. 가상 DI·DO 발행·수신 및 밸브·Loader 매핑 확인.
 3. 충돌 검출·해소 메시지 및 Orchestrator Stop/Fault 연계 확인.
 4. Digital Twin 중단·재시작 시 운전 유지 및 최신 상태 재동기화 확인.
@@ -1370,8 +1379,8 @@ D3(Loader·갠트리 위치 및 간섭 조건)는 사용자 결정에 따라 구
 | PDO 재구성 | 새 PDO 구성을 Motion Server 시작 설정에 반영하는 경로, 장치별 지원 범위 및 서버 재시작 후 통합 검증 | 16.3, 17.1 |
 | PV 한계 제한 | 감속·지연·여유 거리, 계산식·갱신 주기, Sync에서 실제·가상 위치를 고려하는 제한값 | 12.3 |
 | 완료 판정·timeout | 위치 허용오차, 정지 기준, PP/Homing/Loader/정지 대기·초기화 등의 설정 시간 | 11.5, 14.3, 17.7 |
-| Digital Twin 구현 | Loader 센서 기반 시각화 규칙, USD 매핑, 실제 ROS 2·Isaac Sim·OS 버전·패키지 호환, 복수 충돌 대상 표현 | 17.8, 17.12 |
-| 충돌 전달 | 짧은 충돌 검출을 놓치지 않기 위한 발행·유지·수신 처리 및 검증 | 17.12 |
+| Digital Twin 구현 | Loader 센서 기반 시각화 규칙, USD 매핑, UDP 운영 설정, 충돌 대상 이름의 모델 매핑 | 17.8, 시스템 사양 §11 |
+| M2 충돌 전달 | 충돌 JSON 형식과 짧은 충돌 검출의 발행·유지·수신 처리 정의 및 검증 | 시스템 사양 §11 |
 | 기능 구현 확인 | 실제 사용하는 Soft ESC 모델 범위·가상 I/O/PDO 지원 및 기존 API로 가능한 초기화·Pairing 작업의 항목별 대응 | 5C, 16~17 |
 | Pendant | 기존 기능표의 검토 항목과 확정된 추가 기능을 구분하여 구현. 물리 버튼은 설정파일에서 선택하며 코드에 고정하지 않음 | 19.1~19.2 |
 

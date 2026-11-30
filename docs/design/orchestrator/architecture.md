@@ -13,7 +13,7 @@ PCB Loading → Gantry Path Execution → PCB Unloading 순서로 시연한다. 
 | Demo Control System | Edge #1의 Orchestrator가 운전 정책을 관리하고 Motion Server가 기존 TCP API와 EtherCAT Master를 제공한다. |
 | 실제 장치 | 공통 EtherCAT 버스에 연결된 실제 드라이브와 I/O. |
 | Soft ESC | Edge #2에서 가상 EtherCAT Slave와 축·Loader 동작 모델을 실행한다. |
-| Omniverse | Workstation에서 가상 장치 상태를 추종하고 충돌을 ROS 2로 보고한다. |
+| Omniverse | Workstation에서 UDP/JSON으로 가상 장치 상태를 받아 추종한다(M1). 충돌 검출·해소를 DT Demo로 보고한다(M2). |
 | 조작 장치 | Tablet의 웹 HMI, Edge #1에 Bluetooth로 연결되는 DualSense Pendant. |
 
 Motion Server 한 인스턴스가 실제·가상 Slave의 주기 통신을 유지한다. 각 Slave는 독립 ID를 가지며 모드에 따라 운전 지령 대상만 바뀐다. Sync에서 같은 논리 지령을 보내더라도 EtherCAT 주기와 실제·가상 상태는 각 장치에서 독립적으로 확인한다. 1차 데모의 갠트리 이동은 독립 PP로 구성한다. 실제 안전 기능은 장비의 안전 시스템이 담당한다. [시스템 구성·장치 사양](../../specifications/DT_Demo_System_Specification.md#2-시스템-구성과-책임)
@@ -30,7 +30,7 @@ Motion Server 한 인스턴스가 실제·가상 Slave의 주기 통신을 유�
 | [HMI Interface](modules/hmi-interface.md) | HTTP 명령 응답, 웹 HMI의 WebSocket 상태 |
 | [Pendant Interface](modules/pendant-interface.md) | DualSense 입력 변환, LED·햅틱 |
 | [Motion Server Interface](modules/motion-server-interface.md) | 기존 TCP API, Heartbeat, 응답·피드백·재연결 |
-| [Omniverse Interface](modules/omniverse-interface.md) | Omniverse 가상 상태 발행 및 충돌 수신 |
+| [Omniverse Interface](modules/omniverse-interface.md) | Omniverse 가상 상태 발행(M1), 충돌 수신(M2) |
 
 Sequencer는 Auto Controller의 하위 모듈이며 한 사이클을 수행한다. Parameter/PDO Pairing은 Device Manager가 실행한다. State Alignment는 System Controller가 승인하고, Device Manager가 실행과 완료 확인을 맡아 결과를 System Controller에 보고한다. 기능 요구사항은 [시스템 사양 §9](../../specifications/DT_Demo_System_Specification.md#9-parameter-pairing-및-state-alignment)을 따른다.
 
@@ -51,7 +51,7 @@ Sequencer는 Auto Controller의 하위 모듈이며 한 사이클을 수행한�
 
 Function Block 기반 Python 모듈의 Modular Monolith로 구성하며 단일 Orchestrator 프로세스·Container를 사용한다. 모듈 간 직접 호출, 비동기 이벤트 큐, 읽기 전용 상태 Snapshot을 사용한다. 상태마다 변경 책임을 가진 모듈을 하나 둔다. 장치 응답 대기나 블로킹 I/O와 별개로 제어 판단을 계속한다.
 
-Python asyncio, FastAPI/WebSocket, ROS 2 Jazzy/rclpy, YAML 설정, JSON Recipe, Docker는 기술 후보로 기록한다. 내부 ID, 데이터 구조, 모듈 내부 API와 코드 재사용은 합의된 운전 동작을 만족하도록 구현 과정에서 결정한다. 외부 연동 호환성, 운전 동작 또는 검증 범위에 영향이 있는 결정은 별도로 합의한다.
+Python asyncio, FastAPI/WebSocket, UDP/JSON, YAML 설정, JSON Recipe, Docker는 기술 후보로 기록한다. 내부 ID, 데이터 구조, 모듈 내부 API와 코드 재사용은 합의된 운전 동작을 만족하도록 구현 과정에서 결정한다. 외부 연동 호환성, 운전 동작 또는 검증 범위에 영향이 있는 결정은 별도로 합의한다.
 
 시스템 상태와 모드 변경은 System Controller가, 장치 피드백과 매핑은 Device Manager가, 자동 운전 진행과 반복 집계는 Auto Controller가, Recipe 편집과 저장본은 Recipe Manager가 각각 관리한다.
 
@@ -59,15 +59,15 @@ Orchestrator와 HMI는 DT-demo에서 함께 관리한다. Motion Server와 Soft 
 
 ## 단계별 범위와 검증 환경
 
-- **M1**은 HMI·Pendant의 DT/Sync 수동 운전, Device Setup의 적용 매핑·장치 상태 조회, 공통 Stop·Fault·복구를 검증한다. 사용자가 준비한 Motion Server + Soft ESC에서 가상 DT를 먼저 시험하고 실제·가상 혼합 환경에서 두 모드를 검증한다.
+- **M1**은 HMI·Pendant의 DT/Sync 수동 운전, Device Setup 조회, 공통 Stop·Fault·복구와 Omniverse 동작 추종을 검증한다. Motion Server + Soft ESC의 가상 DT 제어부터 확인하고, Omniverse 수동 Follow와 실제·가상 혼합 시험을 이어서 검증한다.
 - **HMI 프레임**은 1920×1020 가로 화면에 맞춘 공통 상태·모드·탐색·하단 조작과 중앙 작업 화면으로 구성한다. M1 작업 화면은 Manual·Device Setup·Diagnostics이며 M2에서 Auto·Recipe를 추가한다. [HMI 화면 사양](modules/hmi-interface.md#화면과-조작)
-- **M2**는 티칭·Recipe, Auto·Repeat, Parameter Save·Parameter/PDO Pairing·State Alignment와 Omniverse Follow·Collision을 통합한다. Omniverse 구현·검증은 인터페이스 합의 이후 진행한다.
+- **M2**는 티칭·Recipe, Auto·Repeat, Parameter Save·Parameter/PDO Pairing·State Alignment를 통합하고 Auto에서 M1의 Omniverse Follow를 회귀 검증한다. Omniverse 충돌 검출·해소의 JSON 형식을 정의하고 Stop·Fault·복구와 함께 구현·검증한다.
 - **M3**에서는 ovFMI를 통한 기존 CMMT-AS FMU의 Omniverse 실행, Soft ESC 양방향 중계와 Time Gear를 단일 축 PP부터 검증한다. Festo AX는 후속 범위다.
 
 ## 통합에서 확인할 사항
 
 - 준비된 시험 환경의 접속 정보, DT/Sync 장치 매핑과 운전 대상, Motion Server·Soft ESC 버전을 확인한다.
 - 실제·가상 축 Statusword B8과 Loader 끝단 유지 동작, 공통 Stop 2초 기본값을 시험에서 검증한다. Loader의 Stop 출력 동작은 밸브·공압 회로와 가상 모델 구성에 맞춰 확정한다.
-- Omniverse 담당자와 ROS 2 토픽·메시지·단위, USD/채널 매핑, 충돌 발행과 해소 조건을 확인한다. [Omniverse Interface](modules/omniverse-interface.md)
+- Omniverse 담당자와 M1 상태 UDP/JSON 전송 설정과 USD·채널 매핑을 확인한다. M2에서 충돌 JSON 형식과 검출·해소 발행 조건을 정한다. [Omniverse Interface](modules/omniverse-interface.md)
 
 가상 DT에서는 X1·Y·Z와 Loader의 수동 조작을 검증했다. Sync 전환·라우팅은 단위 시험과 가상 전용 구성의 전환 거절까지 확인했다. 시험 단계와 각 Milestone의 판정 기준은 [개발 계획](../../planning/orchestrator-implementation-plan.md)에 있다. 시스템 기능 기준과 결정 이력은 [시스템 사양서](../../specifications/DT_Demo_System_Specification.md)와 [합의 기록](../../agreements/DT_Demo_Working_Agreements.md)을 따른다.

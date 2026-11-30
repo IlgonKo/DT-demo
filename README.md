@@ -22,7 +22,7 @@ Fieldbus 기반 Digital Twin 데모의 합의 내용, 시스템 사양 및 발�
 - Demo Control System: Orchestrator + 기존 Motion Server.
 - Soft ESC가 가상 장치 동작 모델과 I/O 응답을 계산한다.
 - DT는 가상 장치, Sync는 실제·가상 장치에 같은 논리 지령을 전달한다.
-- Omniverse는 모든 모드에서 가상 장치 상태를 추종한다. Digital Twin 연결에는 ROS 2를 사용한다.
+- Omniverse는 모든 모드에서 가상 장치 상태를 추종한다. M1은 UDP/JSON 상태 송신과 수동 동작 추종을 검증하고, M2에서 충돌 검출·해소 및 충돌 JSON을 정의·통합한다.
 - Festo AX, Omniverse 내 장치 모델 통합, CSP·축간 보간·블렌딩은 1차 범위에서 제외한다.
 
 ## 가상 X1·Y·Z 및 Loader 수동 운전
@@ -54,7 +54,7 @@ HMI 하단의 **초기화**는 운전 지령을 취소하고 현재 모드에서
 
 ## 기준 및 문서 관리
 
-현재 시스템 사양 기준일은 2026-11-27이다. 시스템 사양서는 합의 내용을 구현 요구사항으로 재구성한 문서이며, 합의 작업 문서의 단순 변환본과 구분한다.
+현재 시스템 사양은 v3.0이며 기준일은 2026-11-30이다. 시스템 사양서는 합의 내용을 구현 요구사항으로 재구성한다. [Markdown 사양](docs/specifications/DT_Demo_System_Specification.md) · [Word 사양 v3](docs/specifications/Festo_DT_Demo_System_Specification_v3.docx)
 
 설계 논의 중에는 합의 기록과 Markdown 시스템 사양서를 갱신한다. 전체 변경이 확정되면 Word·PDF 배포본을 같은 내용으로 일괄 갱신한다. 구현 시 확정할 형번·수치·기구 조건은 사양서 15장의 TBD로 관리한다. PPT에는 Overview와 Architecture만 반영한다.
 

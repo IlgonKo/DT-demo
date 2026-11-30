@@ -48,7 +48,7 @@ Orchestrator는 현재 DT Demo의 운전 정책과 공정 Sequence를 구현하�
 | orchestrator/interfaces/motion_server/ | Motion Server TCP 연결 및 프로토콜 Adapter |
 | orchestrator/interfaces/pendant/ | Pendant 입력 및 피드백 Adapter |
 | orchestrator/interfaces/hmi/ | HMI API 및 상태 전달 |
-| orchestrator/interfaces/omniverse/ | Omniverse 상태 발행 및 충돌 수신. ROS 2 사용 |
+| orchestrator/interfaces/omniverse/ | UDP/JSON으로 Omniverse에 가상 상태 송신(M1) 및 충돌 결과 수신(M2) |
 | orchestrator/devices/ | Device Manager의 장치 Registry·라우팅·상태 관리, Parameter/PDO Pairing 및 State Alignment |
 | orchestrator/operations/manual_controller.py | Manual Controller의 수동 운전 |
 | orchestrator/operations/auto/ | Auto Controller의 자동 운전과 하위 Sequencer |
@@ -81,6 +81,6 @@ Motion Server와 Soft ESC 소스는 DT-demo로 복제하지 않는다. 통합 �
 
 ## 5. Milestone 및 향후 분리 기준
 
-2026-12-11 Manual Control + Omniverse 통합 테스트, 2026-12-25경 Auto Control + Parameter Pairing + State Alignment 테스트를 목표로 한다. 상세 일정과 Acceptance Criteria는 Implementation Plan을 따른다. 이 문서는 향후 DT Demo 계획에 반영할 제안이며 기존 시스템 사양의 확정 변경을 의미하지 않는다.
+M1은 Manual Control과 Omniverse Follow 통합 시험을 진행한다. M2는 Auto Control, Parameter Pairing, State Alignment와 Omniverse Collision을 통합한다. 상세 일정과 Acceptance Criteria는 Implementation Plan을 따른다.
 
 Orchestrator가 여러 Demo 또는 고객 Application에서 공통으로 사용되고, 독립 릴리스·호환성 관리가 필요해지면 범용 Core를 별도 Repository로 분리하는 방안을 재검토한다. 현재는 Application 정책과 공통 기능의 모듈 경계를 유지하며 개발한다.

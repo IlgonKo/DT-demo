@@ -1,40 +1,77 @@
 # Omniverse Interface 사양
 
-[Overall 사양](../architecture.md) · 기준일 2026-11-27
+[Overall 사양](../architecture.md) · 기준일 2026-11-30
 
-## ROS 2 연동 계약
+## UDP/JSON 연동 계약
 
-Device Manager의 가상 장치 상태를 Omniverse에 제공하고, Omniverse의 충돌 결과를 System Controller에 전달한다. DT와 Sync 모두 Omniverse는 가상 상태를 추종한다. Soft ESC 모델이 축과 Loader 상태를 생성한다. 아래 값은 프로젝트의 내부 연동 기준이다. Omniverse 담당자와 구현 간 토픽·타입·단위 호환성, 실제 USD·I/O 매핑과 충돌 동작을 확인한다. 가상 축·I/O 상태는 Orchestrator의 단일 권한 Publisher 경로에서 발행한다.
+DT Demo와 Omniverse는 UDP로 JSON 평문을 교환한다. M1에서는 Device Manager의 가상 장치 상태를 송신할 Omniverse의 IP·포트를 DT Demo에 설정한다. M2에서는 DT Demo에 충돌 수신용 로컬 포트를 설정하고 Omniverse에 충돌 송신용 DT Demo IP·포트를 설정한다. Omniverse 내부에서 ROS 2를 사용하는 경우 UDP/JSON 변환은 Omniverse 측에서 맡는다.
 
-| 토픽 | 메시지 타입 | 발행 → 수신 |
+| 단계 | 방향 | 데이터 |
 |---|---|---|
-| /dt/virtual/joint_states | sensor_msgs/msg/JointState | Orchestrator → Digital Twin |
-| /dt/virtual/io_states | control_msgs/msg/DynamicInterfaceGroupValues | Orchestrator → Digital Twin |
-| /dt/validation/collision | diagnostic_msgs/msg/DiagnosticArray | Digital Twin → Orchestrator |
+| M1 | DT Demo → Omniverse | 가상 X1·Y·Z 위치 및 Loader1·Loader2의 센서·밸브 출력 |
+| M2 | Omniverse → DT Demo | 충돌 검출·해소 결과. JSON 형식은 M2에서 정의 |
+
+M1에서는 수동 운전 중 X1부터 Y·Z와 Loader1·Loader2까지 동작 추종을 검증한다. Loader 양단 센서가 OFF일 때 추정한 중간 위치는 시각화에 사용한다. M2에서는 Auto 운전 중 Follow를 회귀 검증하고 충돌 경로를 통합한다.
 
 ## 상태 발행
 
-- JointState의 축 이름은 기준안에서 `x1_joint`, `y_joint`, `z_joint`다. 직선축 위치는 m로 발행한다. 속도·힘을 제공하지 않으면 해당 배열은 비워 둔다. USD 관절 매핑, 방향과 원점 오프셋은 설정으로 관리한다.
-- I/O는 논리 그룹과 채널 이름을 사용하며, 디지털 값은 0.0(OFF)과 1.0(ON)을 사용한다. Loader 표시는 가상 DI와 연결하고 밸브 표시는 가상 DO와 연결한다. Omniverse 애니메이션은 제어용 DI와 공정 완료 판정에 사용하지 않는다.
-- 동일 피드백에서 나온 축·I/O 값은 같은 상태 취득 시각을 사용한다. 원본 시각이 없으면 Orchestrator의 피드백 수신 시각을 사용한다. 실제 제어 시간은 Isaac Sim의 `/clock`에 의존하지 않는다.
+- DT·Sync 모두 Soft ESC 모델을 통해 얻은 가상 피드백을 발행한다. 축 이름은 Device Manager의 `X1`, `Y`, `Z`를 그대로 사용하며 위치 단위는 m다.
+- `Loader1`, `Loader2`의 Unload/Load 센서와 밸브 출력은 각각의 논리 신호로 전달한다. Omniverse는 수신한 이름과 신호를 모델의 기존 홈을 기준으로 USD 관절·Prim 및 I/O 표시 대상에 연결한다.
+- 동일 피드백의 축·I/O는 같은 취득 시각을 사용한다. 원본 시각이 없으면 Orchestrator의 피드백 수신 시각을 사용한다.
+- DT Demo는 Device Manager의 유효한 가상 피드백을 기본 50 ms 주기로 보낸다. 송신 주기는 설정할 수 있다.
+- `DT_OMNIVERSE_HOST`와 `DT_OMNIVERSE_PORT`로 목적지를 설정하고 `DT_OMNIVERSE_PERIOD_MS`로 송신 주기를 변경한다. 현재 Motion Server의 `system/feedback`에는 취득 시각 필드가 없으므로 Orchestrator 수신 시각을 사용한다.
 
-## 충돌과 재연결
+### DT Demo → Omniverse 상태 JSON
 
-| 값 | Orchestrator 해석 |
-|---|---|
-| name=dt/collision, level=2(ERROR) | 충돌 검출. [System Controller의 Stop/Fault 처리](system-controller.md#fault와-복구) |
-| 같은 name, level=0(OK) | 유효한 감시 결과의 충돌 해소. 자동 Fault 해제는 하지 않음 |
-| WARN / STALE / 미수신 / Publisher 단절 | 충돌 검출 또는 해소로 해석하지 않음 |
-| 다른 name의 ERROR | 충돌로 일괄 해석하지 않음 |
+축과 Loader 상태는 같은 Omniverse 수신 포트로 각각 UDP 패킷 하나씩 보낸다. 두 패킷 모두 `type`으로 종류를 표시하고 `data`에 상태를 넣는다. `data.header.stamp`는 피드백 취득 시각을 초와 나노초로 표현한다. M1은 논리 이름과 Omniverse의 기존 모델 매핑으로 장치를 찾으므로 두 패킷의 `data.header.frame_id`는 빈 문자열로 둔다.
 
-| 항목 | 상태 토픽 2종 | 충돌 토픽 |
-|---|---|---|
-| 발행 | 새 Motion Server Feedback 수신 시 최신 전체 상태 | 검출·해소 변경 시 즉시, 유효한 현재 결과도 주기 발행 |
-| 초기 주기 | 약 100ms Feedback에 맞춤 | 약 100ms |
-| History / Depth | Keep Last / 1 | Keep Last / 1 |
-| Reliability | Reliable | Reliable |
-| Durability | Volatile | Volatile |
+#### 축 상태 패킷
 
-Digital Twin이 연결되지 않았거나 단절돼도 그 자체로 데모 운전이 차단되거나 Stop/Fault가 발생하지 않는다. 재접속하면 최신 가상 상태부터 발행한다. 충돌 감지·해소 판단은 위 표의 유효 메시지 규칙을 적용한다. ROS 2 발행이나 콜백 지연이 Motion Server 명령과 Heartbeat를 막지 않도록 최신 상태를 사용한다.
+`type`은 `joint_state`이고 `data`는 ROS 2 `sensor_msgs/msg/JointState` 필드 구조를 따른다. `name`과 `position`은 같은 인덱스로 대응한다. M1은 위치를 전송하며 `velocity`와 `effort`에는 빈 배열을 넣는다. [ROS 2 JointState 정의](https://github.com/ros2/common_interfaces/blob/jazzy/sensor_msgs/msg/JointState.msg)
 
-복수 충돌 대상, 짧은 검출 유지 조건과 USD·I/O 매핑 실값은 확인이 필요하다. 판정 예시와 메시지 예시는 [시스템 사양 §11](../../../specifications/DT_Demo_System_Specification.md#11-digital-twin-ros-2-인터페이스)에 있다.
+```json
+{
+  "type": "joint_state",
+  "data": {
+    "header": {
+      "stamp": { "sec": 1796000400, "nanosec": 123000000 },
+      "frame_id": ""
+    },
+    "name": ["X1", "Y", "Z"],
+    "position": [0.15, 0.08, 0.02],
+    "velocity": [],
+    "effort": []
+  }
+}
+```
+
+#### Loader 상태 패킷
+
+`type`은 `loader_state`이고 `data`는 프로젝트에서 정의한다. 축 패킷과 같은 `header`와 `name` 형식을 쓴다. 네 신호 배열은 모두 `name`과 길이가 같고 같은 인덱스로 대응한다. `false`는 해당 센서 또는 밸브 출력이 OFF임을 뜻한다. 배열이 비어 있거나 길이가 맞지 않으면 유효하지 않은 패킷으로 처리한다.
+
+```json
+{
+  "type": "loader_state",
+  "data": {
+    "header": {
+      "stamp": { "sec": 1796000400, "nanosec": 123000000 },
+      "frame_id": ""
+    },
+    "name": ["Loader1", "Loader2"],
+    "unload_sensor": [true, false],
+    "load_sensor": [false, true],
+    "unload_valve": [true, false],
+    "load_valve": [false, true]
+  }
+}
+```
+
+## 상태 수신 복구 · M1
+
+수신 패킷의 순서 판단, 유실 시 표시 및 수신 복구 후 최신 상태 추종은 Omniverse에서 처리한다. DT Demo의 UDP/JSON 송신은 Motion Server 명령·Heartbeat 처리를 막지 않도록 진행한다.
+
+## 충돌 검출·해소 · M2
+
+충돌 검출·해소는 Omniverse에서 구현하고 DT Demo로 전달한다. 충돌 JSON의 메시지 종류·필드, 충돌 대상 이름의 모델 매핑과 짧은 검출의 전달 방식은 M2에서 정의한다.
+
+유효한 충돌 검출은 System Controller의 모드별 공통 Stop·Fault로 연계한다. 유효한 해소는 작업자가 Fault를 해제할 수 있는 복구 조건에 포함한다. 충돌 감시 미수신과 무효 결과는 HMI에 감시 상태로 표시한다. 첫 M2 충돌 시험은 위치를 확인할 수 있는 가상 축과 Loader 끝단을 사용한다. [시스템 사양 §11](../../../specifications/DT_Demo_System_Specification.md#11-digital-twin-udpjson-인터페이스)
