@@ -29,13 +29,13 @@ Sync 전환 요청이 거절되면 조건을 충족하지 못한 대상과 사�
 | Auto Control | 저장 Recipe 선택, Start·Repeat, 현재 단계·경유점·Cycle 수, 실행 불가 사유 | Auto·Ready 및 실행 조건 확인. Repeat는 Ready에서만 변경 |
 | Manual Control | 축 위치·Servo·Homing·Fault, Servo 축별·전체, Jog, PP 축별·선택 축, 축별 Homing, Loader 조작·센서·출력 | HMI Control Source에서 일반 수동 조작. Pendant 선택 시 조작 비활성, 상태 표시 유지 |
 | Recipe | 새로 만들기·불러오기·저장·다른 이름 저장, P1~P10 표, 사용 포인트 수 설정, 티칭, 이동 조건, 변경·입력 오류 | 좌표·Dwell은 표, 축별 조건은 선택 행 상세. 편집은 Ready, 위치 등록은 Manual·Ready·정지 |
-| Device Setup · M1 | X1·Y·Z·Loader의 실제·가상 매핑, 피드백 유효 여부·정지·Fault, Sync 전환 차단 대상과 사유 | 현재 적용된 Axis Index와 Loader I/O ID·슬롯·채널을 조회한다. 매핑 변경은 시험 구성 파일에서 관리한다. |
+| Device Setup · M1 | X1·Y·Z·Loader1·Loader2의 실제·가상 매핑, 피드백 유효 여부·정지·Fault, Sync 전환 차단 대상과 사유 | 현재 적용된 Axis Index와 실린더별 I/O ID·슬롯·채널을 조회한다. 매핑 변경은 시험 구성 파일에서 관리한다. |
 | Device Setup · M2 | 양방향 Parameter Pairing, **Parameter Save**, PDO 구성, State Alignment, 작업 상태 | 적용 전 비교, 적용 후 읽기 확인. Parameter Save는 작업자가 선택한 대상 축의 영구 저장을 별도로 요청하며 적용·저장 결과를 각각 표시한다. 실행은 [Device Manager](device-manager.md#parameterpdo-pairing과-state-alignment)가 맡는다. |
 | Diagnostics | 연결·EtherCAT·제어권, 실제·가상 축·I/O 비교, Fault 상세·복구 안내, 이벤트 이력 | 모든 상태에서 조회 가능 |
 
 PDO 적용 중 Motion Server가 재시작하는 동안 Device Setup에 `PDO 적용 중 · Motion Server 재연결 대기`를 표시하고 일반 운전 조작을 비활성화한다. 재연결과 검증이 끝나면 작업 상태를 갱신하고 실패 시 사유를 표시한다.
 
-DT Manual의 가상 Loader는 Unload(초기 끝단)와 Load 버튼, 각 센서와 밸브 출력, 현재 감지한 끝단을 표시한다. 공통 Stop의 Loader 정지 확인은 별도 항목으로 표시한다. Loader 이동 버튼은 HMI가 조작 소스이고 제어권과 유효한 Loader 피드백을 확보한 Ready 상태에서 활성화된다. 가상 모델의 끝단 유지 동작은 시험 구성에서 검증한다.
+수동 화면에서 Loader1·Loader2의 Unload(초기 끝단)와 Load 버튼, 센서·밸브 출력, 현재 감지한 끝단과 공통 Stop 정지 확인을 각각 표시한다. Loader 이동 버튼은 HMI가 조작 소스이고 제어권과 유효한 Loader 피드백을 확보한 Ready 상태에서 활성화된다. Pendant Loader 선택을 통해 기존 L1/R1 버튼의 조작 대상을 지정한다.
 
 수동 화면의 축 이름은 X·Y·Z로 표시한다. 화면의 X는 논리 축 X1에 대응한다.
 

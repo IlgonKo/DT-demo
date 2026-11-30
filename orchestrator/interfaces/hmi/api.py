@@ -13,15 +13,19 @@ router = APIRouter()
 
 
 class Command(BaseModel):
-    action: Literal['authority', 'enable', 'disable', 'home', 'pp', 'jog', 'loader', 'stop', 'recover', 'source', 'pendant_setup']
+    action: Literal['authority', 'enable', 'disable', 'home', 'pp', 'jog', 'loader',
+                    'stop', 'recover', 'source', 'pendant_setup', 'target_mode']
     enabled: bool | None = None
     direction: Literal['positive', 'negative'] | None = None
     loader_direction: Literal['initial', 'opposite'] | None = None
+    loader_name: str | None = Field(default=None, min_length=1, max_length=80)
     positions: dict[Axis, FiniteFloat] | None = None
     axes: list[Axis] | None = None
     pendant_mode: Literal['Single', 'Multi'] | None = None
     pendant_axis: Axis | None = None
+    pendant_loader: str | None = Field(default=None, min_length=1, max_length=80)
     source: Literal['HMI', 'Pendant'] | None = None
+    target_mode: Literal['DT', 'Sync'] | None = None
     hold: str | None = Field(default=None, min_length=1, max_length=80)
 
 
@@ -38,10 +42,14 @@ async def command(payload: Command, request: Request):
             if payload.source is None:
                 raise CommandRejected('조작 소스를 지정하세요.')
             controller.change_source(payload.source)
+        elif payload.action == 'target_mode':
+            if payload.target_mode is None:
+                raise CommandRejected('운전 대상을 지정하세요.')
+            controller.change_target_mode(payload.target_mode)
         elif payload.action == 'pendant_setup':
-            if payload.pendant_mode is None and payload.pendant_axis is None:
+            if payload.pendant_mode is None and payload.pendant_axis is None and payload.pendant_loader is None:
                 raise CommandRejected('Pendant 설정을 지정하세요.')
-            controller.change_pendant(payload.pendant_mode, payload.pendant_axis)
+            controller.change_pendant(payload.pendant_mode, payload.pendant_axis, payload.pendant_loader)
         else:
             fields = {
                 'authority': ('enabled',), 'jog': ('direction', 'hold'), 'pp': ('positions',),
@@ -53,6 +61,7 @@ async def command(payload: Command, request: Request):
                 if payload.loader_direction is None:
                     raise CommandRejected('Loader 이동 방향을 지정하세요.')
                 data['direction'] = payload.loader_direction
+                data['loader_name'] = payload.loader_name
             controller.dispatch(payload.action, axes=payload.axes, **data)
     except CommandRejected as error:
         return rejected(error)

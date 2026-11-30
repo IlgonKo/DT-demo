@@ -350,6 +350,7 @@ flowchart TD
 | 2026-11-30 | 일반 파라미터 Pairing은 적용과 읽기 검증까지 수행. 영구 저장은 HMI Device Setup의 Parameter Save 버튼으로 선택한 대상 축에 별도 요청 |
 | 2026-11-30 | 버스의 모든 축이 정지하고 Servo Off일 때 PDO 구성을 변경할 수 있음. 변경을 Motion Server 시작 설정에 반영한 뒤 서버를 재시작하고, 설정과 실제 PDO의 일치 및 버스 상태를 확인 |
 | 2026-11-30 | PDO 적용을 위한 Motion Server 재시작 중 Init 유지, HMI에 재연결 대기 표시, 일반 운전 명령 차단. 재연결 후 검증 성공 시 Ready, 재연결 시간 초과 또는 검증 실패 시 Fault. Target Mode 유지, 제어권은 HMI에서 재요청 |
+| 2026-11-30 | DT Demo Loader 실린더 2개 구성 반영. Loader1·Loader2에 실제·가상 I/O 매핑과 피드백을 따로 두고 공통 Stop은 현재 모드의 두 실린더에 적용 |
 
 ## 8. 현재 작업 상태
 
@@ -397,9 +398,9 @@ Overview → Architecture → Detail Specification의 기능 합의와 HMI·Pend
 
 | 기능 | 품목 | 모델·사양 | 수량 | 비고 |
 |---|---|---|---|---|
-| Loader | 실린더 | DGC-32-300-… | 1 | 상세 형번 TBD |
+| Loader | 실린더 | DGC-32-300-… | 2 | Loader1·Loader2. 상세 형번 TBD |
 | Loader 제어 | 밸브 | 상세 TBD | 1식 | 기존 PPT의 single valve 및 VTUX 표기 간 구성 정리 필요 |
-| Loader 위치 감지 | 리미트 센서 | 24 VDC, DI | 2 | 실린더 양단 |
+| Loader 위치 감지 | 리미트 센서 | 24 VDC, DI | 4 | 실린더별 양단 |
 | EtherCAT I/O 연결 | Remote I/O | CPX-E-EC / CPX-AP-I-EC-M12 후보 | 1식 | 최종 선정 TBD |
 | 센서 입력 | DI 채널·모듈 | 24 VDC, 최소 2점 | 모듈 수 TBD | Remote I/O 구성에 포함 |
 | 밸브 출력 | DO 채널·모듈 | 밸브 구성에 따라 확정 | TBD | Remote I/O 구성에 포함 |

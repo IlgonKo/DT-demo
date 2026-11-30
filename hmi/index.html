@@ -2,76 +2,126 @@
 <html lang="ko">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>DT Demo 수동 운전</title>
   <link rel="stylesheet" href="/style.css">
   <script defer src="/panel.js"></script>
 </head>
 <body>
   <main>
-    <header><h1>DT Demo 수동 운전</h1><span class="tag">DT · 가상 장치</span></header>
-    <p id="connection" role="status">상태 연결 중</p>
-    <section>
-      <h2>운전 상태</h2>
-      <dl>
-        <div><dt>시스템</dt><dd id="state">—</dd></div>
-        <div><dt>조작 소스</dt><dd id="source">—</dd></div>
-        <div><dt>제어권</dt><dd id="authority">—</dd></div>
-        <div><dt>Pendant</dt><dd id="pendant">—</dd></div>
-      </dl>
-      <div class="actions">
-        <button data-source="HMI" disabled>HMI 선택</button>
-        <button data-source="Pendant" disabled>Pendant 선택</button>
-        <button id="claim" disabled>제어권 획득</button>
-        <button id="release" disabled>제어권 반납</button>
+    <header class="page-header">
+      <h1>DT Demo 수동 운전</h1>
+      <div class="page-state">
+        <span class="tag" id="target-summary">DT · 가상 장치</span>
+        <p id="connection" role="status">상태 연결 중</p>
       </div>
-      <div class="actions mode">
-        <label for="pendant-mode">Pendant 모드</label>
-        <select id="pendant-mode" disabled><option value="Single">단축 Jog</option><option value="Multi">다축 PV</option></select>
-        <label for="pendant-axis">단축 대상</label>
-        <select id="pendant-axis" disabled><option value="X1">X</option><option>Y</option><option>Z</option></select>
+    </header>
+    <nav class="views" aria-label="화면">
+      <a href="#manual-control" aria-current="page">수동 운전</a>
+      <a href="#device-setup">Device Setup</a>
+    </nav>
+    <section class="panel operating-panel">
+      <div>
+        <h2>운전 상태</h2>
+        <dl class="status-grid">
+          <div><dt>시스템</dt><dd id="state">—</dd></div>
+          <div><dt>조작 소스</dt><dd id="source">—</dd></div>
+          <div><dt>제어권</dt><dd id="authority">—</dd></div>
+          <div><dt>Pendant</dt><dd id="pendant">—</dd></div>
+        </dl>
+      </div>
+      <div class="operation-controls">
+        <div class="actions source-controls">
+          <button data-source="HMI" disabled>HMI 선택</button>
+          <button data-source="Pendant" disabled>Pendant 선택</button>
+          <button id="claim" disabled>제어권 획득</button>
+          <button id="release" disabled>제어권 반납</button>
+        </div>
+        <div class="mode-controls">
+          <label class="mode-field">운전 대상
+            <select id="target-mode" disabled><option value="DT">DT</option><option value="Sync">Sync</option></select>
+          </label>
+          <label class="mode-field">Pendant 모드
+            <select id="pendant-mode" disabled><option value="Single">단축 Jog</option><option value="Multi">다축 PV</option></select>
+          </label>
+          <label class="mode-field">단축 대상
+            <select id="pendant-axis" disabled><option value="X1">X</option><option>Y</option><option>Z</option></select>
+          </label>
+          <label class="mode-field" id="pendant-loader-field" hidden>Pendant Loader
+            <select id="pendant-loader" disabled></select>
+          </label>
+        </div>
       </div>
     </section>
-    <section>
-      <h2>가상 축</h2>
-      <form id="move">
+    <div class="manual-workspace" id="manual-control">
+      <section class="panel axes-panel">
+        <h2 id="axis-heading">가상 축</h2>
+        <form id="move">
+          <div class="axis-table">
+            <table class="axis-controls" role="table" aria-labelledby="axis-heading">
+              <thead role="rowgroup"><tr role="row"><th scope="col">대상</th><th scope="col">위치 (mm)</th><th scope="col">속도 (mm/s)</th><th scope="col">상태</th><th scope="col">PP 목표 (mm)</th><th scope="col">축 조작</th></tr></thead>
+              <tbody id="axes" role="rowgroup"></tbody>
+            </table>
+          </div>
+          <div class="actions axis-footer">
+            <button id="enable-all" type="button" disabled>전체 Servo On</button>
+            <button id="pp" disabled>선택 축 PP 실행</button>
+          </div>
+        </form>
+      </section>
+      <section class="panel" id="loader-panel" hidden>
+        <h2>Loader 수동 조작</h2>
+        <div id="loader-cards"></div>
+      </section>
+    </div>
+    <section class="panel" id="device-setup" aria-labelledby="device-setup-title" hidden>
+      <h2 id="device-setup-title">Device Setup</h2>
+      <p id="setup-stale" class="attention" hidden>갱신 중단 · 마지막 수신 값</p>
+      <div class="setup-content">
+        <div class="setup-sync">
+          <p id="setup-sync-status" role="status">상태 수신 대기</p>
+          <ul id="setup-sync-reasons" hidden></ul>
+        </div>
         <div class="axis-table">
-          <table>
-            <thead><tr><th>대상</th><th>위치 (mm)</th><th>속도 (mm/s)</th><th>상태</th><th>PP 목표 (mm)</th><th>축 조작</th></tr></thead>
-            <tbody id="axes"></tbody>
+          <table class="setup-table" role="table" aria-label="장치 매핑과 피드백">
+            <thead role="rowgroup"><tr role="row"><th scope="col">논리 장치</th><th scope="col">가상 매핑</th><th scope="col">실제 매핑</th></tr></thead>
+            <tbody id="setup-devices" role="rowgroup"></tbody>
           </table>
         </div>
-        <div class="actions">
-          <button id="enable-all" type="button" disabled>전체 Servo On</button>
-          <button id="pp" disabled>선택 축 PP 실행</button>
+      </div>
+    </section>
+    <section class="command-bar" aria-label="공통 조작">
+      <div class="command-inner">
+        <div class="actions common-actions">
+          <button id="stop" class="stop">공통 Stop</button>
+          <button id="disable">전체 Servo Off</button>
+          <button id="recover" disabled>Fault 해제</button>
         </div>
-      </form>
-    </section>
-    <section id="loader-panel" hidden>
-      <h2>가상 Loader</h2>
-      <dl>
-        <div><dt>Unload 센서</dt><dd id="loader-initial-sensor">—</dd></div>
-        <div><dt>Load 센서</dt><dd id="loader-opposite-sensor">—</dd></div>
-        <div><dt>Unload 밸브</dt><dd id="loader-initial-output">—</dd></div>
-        <div><dt>Load 밸브</dt><dd id="loader-opposite-output">—</dd></div>
-        <div><dt>현재 끝단</dt><dd id="loader-endpoint">—</dd></div>
-        <div><dt>공통 Stop 확인</dt><dd id="loader-stop">—</dd></div>
-      </dl>
-      <div class="actions">
-        <button data-loader="initial" disabled>Unload</button>
-        <button data-loader="opposite" disabled>Load</button>
+        <div class="command-feedback">
+          <p id="fault" role="alert"></p>
+          <p id="notice" role="status"></p>
+          <p id="pv" role="status" hidden></p>
+        </div>
       </div>
     </section>
-    <section>
-      <div class="actions">
-        <button id="stop" class="stop">공통 Stop</button>
-        <button id="disable">전체 Servo Off</button>
-        <button id="recover" disabled>Fault 해제</button>
-      </div>
-      <p id="pv" role="status" hidden></p>
-      <p id="notice" role="status"></p>
-      <p id="fault" role="alert"></p>
-    </section>
+    <template id="loader-card">
+      <article class="loader-card">
+        <h3></h3>
+        <dl>
+          <div><dt>Unload 센서</dt><dd data-signal="initial_sensor">—</dd></div>
+          <div><dt>Load 센서</dt><dd data-signal="opposite_sensor">—</dd></div>
+          <div><dt>Unload 밸브</dt><dd data-signal="initial_output">—</dd></div>
+          <div><dt>Load 밸브</dt><dd data-signal="opposite_output">—</dd></div>
+          <div><dt>현재 끝단</dt><dd class="loader-endpoint">—</dd></div>
+          <div><dt>공통 Stop 확인</dt><dd class="loader-stop">—</dd></div>
+        </dl>
+        <div class="actions">
+          <button type="button" data-loader="initial" disabled>Unload</button>
+          <button type="button" data-loader="opposite" disabled>Load</button>
+        </div>
+        <p class="physical-loader" hidden></p>
+      </article>
+    </template>
   </main>
 </body>
 </html>

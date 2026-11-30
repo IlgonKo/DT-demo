@@ -1,9 +1,30 @@
+import asyncio
+import json
 import math
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from types import MappingProxyType
 
 from orchestrator.interfaces.motion_server.client import MotionRejected
 
 AXES = ('X1', 'Y', 'Z')
+SIDES = {'DT': ('virtual',), 'Sync': ('virtual', 'physical')}
+SIDE_LABELS = {'virtual': '가상', 'physical': '실제'}
+
+
+@dataclass(frozen=True)
+class AxisTarget:
+    side: str
+    name: str
+    index: int
+
+
+def target_label(side, name):
+    return f'{SIDE_LABELS[side]} {name}'
+
+
+def finite_number(value):
+    return type(value) in (int, float) and math.isfinite(value)
 
 
 @dataclass(frozen=True)
@@ -49,12 +70,20 @@ class LoaderMapping:
         channels = (self.initial_sensor, self.opposite_sensor, self.initial_output, self.opposite_output)
         if (not isinstance(self.io, str) or not self.io.strip()
                 or any(type(slot) is not int or slot < 1 for slot in slots)
-                or self.input_slot == self.output_slot
                 or any(type(channel) is not int or channel < 0 for channel in channels)
                 or self.initial_sensor == self.opposite_sensor
                 or self.initial_output == self.opposite_output
                 or type(self.endpoint_hold_verified) is not bool):
-            raise ValueError('잘못된 가상 Loader I/O 설정')
+            raise ValueError('잘못된 Loader I/O 설정')
+
+    @property
+    def signals(self):
+        return {
+            (self.io, self.input_slot, 'DI', self.initial_sensor),
+            (self.io, self.input_slot, 'DI', self.opposite_sensor),
+            (self.io, self.output_slot, 'DO', self.initial_output),
+            (self.io, self.output_slot, 'DO', self.opposite_output),
+        }
 
 
 @dataclass(frozen=True)
@@ -88,75 +117,205 @@ class LoaderState:
 
 
 class DeviceManager:
-    def __init__(self, mapping, pv_bounds=None, loader_mapping=None):
-        if set(mapping) != set(AXES) or len(set(mapping.values())) != len(AXES):
-            raise ValueError('X1·Y·Z에는 서로 다른 축 인덱스가 필요합니다.')
-        if any(type(index) is not int or index < 0 for index in mapping.values()):
-            raise ValueError('축 인덱스는 0 이상의 정수여야 합니다.')
-        self.mapping = dict(mapping)
+    def __init__(self, mapping, pv_bounds=None, loader_mapping=None, *,
+                 physical_mapping=None, physical_loader=None, loader_pairs=None, command_timeout=2.0):
+        mappings = {'virtual': dict(mapping), 'physical': dict(physical_mapping or {})}
+        indices = [index for axes in mappings.values() for index in axes.values()]
+        if (any(set(axes) - set(AXES) for axes in mappings.values())
+                or any(type(index) is not int or index < 0 for index in indices)
+                or len(set(indices)) != len(indices)):
+            raise ValueError('실제·가상 축에는 서로 다른 0 이상의 Axis Index가 필요합니다.')
+        if loader_pairs is None:
+            loader_pairs = ({'Loader': {'virtual': loader_mapping, 'physical': physical_loader}}
+                            if loader_mapping or physical_loader else {})
+        loader_targets = {
+            (side, name): address for name, pair in loader_pairs.items()
+            for side, address in pair.items() if address is not None
+        }
+        signals = set()
+        for (side, name), address in loader_targets.items():
+            if signals & address.signals:
+                raise ValueError(f'{target_label(side, name)} I/O 신호가 다른 Loader와 중복됩니다.')
+            signals.update(address.signals)
+        if not finite_number(command_timeout) or command_timeout <= 0:
+            raise ValueError('Motion Server 응답 제한 시간은 양수여야 합니다.')
+        self.command_timeout = command_timeout
+        self.axis_mapping = MappingProxyType({
+            side: MappingProxyType(axes) for side, axes in mappings.items()
+        })
+        self.loader_names = tuple(loader_pairs)
+        self.default_loader = self.loader_names[0] if self.loader_names else None
+        self.loader_mappings = MappingProxyType(loader_targets)
         self.pv_bounds = pv_bounds or {}
         for name, bounds in self.pv_bounds.items():
-            if (name not in AXES or len(bounds) != 2 or not all(map(math.isfinite, bounds))
+            if (name not in AXES or not isinstance(bounds, (list, tuple))
+                    or len(bounds) != 2 or not all(map(finite_number, bounds))
                     or bounds[0] >= bounds[1]):
                 raise ValueError('잘못된 PV 작업 범위')
         self.motion = None
-        self.loader_mapping = loader_mapping
-        self.loader = None
-        self.axes = {}
         self.version = 0
         self.authority = False
         self.server_fault = None
+        self.clear_feedback()
+
+    @classmethod
+    def from_config(cls, path, *, command_timeout=2.0):
+        config = json.loads(Path(path).read_text(encoding='utf-8'))
+        if not isinstance(config, dict) or not isinstance(config.get('axes'), dict):
+            raise ValueError('Device Manager 설정에 축 매핑을 지정하세요.')
+        axes = config['axes']
+        if 'loaders' in config and 'loader' in config:
+            raise ValueError('Loader 설정은 loaders 또는 기존 loader 중 하나만 지정하세요.')
+        loaders = config.get('loaders', {'Loader': config['loader']} if 'loader' in config else {})
+        sides = SIDES['Sync']
+        if (not isinstance(loaders, dict)
+                or any(not name.strip() or name in AXES or len(name) > 80
+                       or not isinstance(pair, dict) or set(pair) - set(sides)
+                       or any(value is not None and not isinstance(value, dict) for value in pair.values())
+                       for name, pair in loaders.items())
+                or any(name not in AXES or not isinstance(row, dict) or set(row) - set(sides)
+                       for name, row in axes.items())):
+            raise ValueError('Device Manager 설정의 논리 이름 또는 실제·가상 구분을 확인하세요.')
+        mappings = {
+            side: {name: row[side] for name, row in axes.items() if row.get(side) is not None}
+            for side in sides
+        }
+        pairs = {
+            name: {side: LoaderMapping(**entry) for side, entry in pair.items() if entry is not None}
+            for name, pair in loaders.items()
+        }
+        return cls(mappings['virtual'], config.get('pv_bounds_mm'),
+                   physical_mapping=mappings['physical'], loader_pairs=pairs,
+                   command_timeout=command_timeout)
+
+    @property
+    def loader(self):
+        return self.loaders.get(('virtual', self.default_loader))
+
+    def loader_targets(self, mode, names=None):
+        names = self.loader_names if names is None else names
+        return tuple((side, name) for name in names for side in SIDES[mode])
+
+    def clear_feedback(self):
+        self.process_data_valid = False
+        self.axis_feedback = MappingProxyType({side: MappingProxyType({}) for side in SIDES['Sync']})
+        self.loaders = MappingProxyType({})
 
     def update(self, feedback):
         self.version += 1
-        self.authority = feedback.get('command_authority', {}).get('owned_by_this_client', False)
-        health = feedback.get('server_health', {})
-        diagnostic = health.get('representative_diagnostic') or {}
+        self.authority = object_field(feedback, 'command_authority').get('owned_by_this_client') is True
+        health = object_field(feedback, 'server_health')
+        diagnostic = object_field(health, 'representative_diagnostic')
         self.server_fault = (
             (diagnostic.get('title') or 'Motion Server Fault')
             if health.get('diagnostic_level') == 'fault' else None
         )
-        self.axes = {}
-        self.loader = None
-        if not feedback.get('process_data_valid') or not health.get('initialized'):
+        self.clear_feedback()
+        if feedback.get('process_data_valid') is not True or health.get('initialized') is not True:
             return
-        if self.loader_mapping:
-            self.loader = self.read_loader(feedback)
-        arrays = [feedback.get(name, []) for name in
+        self.process_data_valid = True
+        arrays = [sequence_field(feedback, name) for name in
                   ('actual_positions', 'actual_velocities', 'statuswords')]
-        for name, index in self.mapping.items():
-            if all(index < len(values) for values in arrays):
-                position, velocity, statusword = (values[index] for values in arrays)
-                if math.isfinite(position) and math.isfinite(velocity) and type(statusword) is int:
-                    self.axes[name] = AxisState(position, velocity, statusword)
+        by_side = {}
+        for side, mapping in self.axis_mapping.items():
+            axes = {}
+            for name, index in mapping.items():
+                if all(index < len(values) for values in arrays):
+                    position, velocity, statusword = (values[index] for values in arrays)
+                    if (finite_number(position) and finite_number(velocity)
+                            and type(statusword) is int and 0 <= statusword <= 0xFFFF):
+                        axes[name] = AxisState(position, velocity, statusword)
+            by_side[side] = MappingProxyType(axes)
+        self.axis_feedback = MappingProxyType(by_side)
+        self.loaders = MappingProxyType({
+            target: self.read_loader(feedback, mapping)
+            for target, mapping in self.loader_mappings.items()
+        })
 
-    def read_loader(self, feedback):
-        mapping = self.loader_mapping
-        station = next((device for device in feedback.get('io', {}).get('devices', [])
-                        if device.get('id') == mapping.io), {})
-        modules = {module.get('slot'): module for module in station.get('modules', [])}
-        inputs = modules.get(mapping.input_slot, {}).get('inputs', {}).get('digital', [])
-        outputs = modules.get(mapping.output_slot, {}).get('outputs', {}).get('digital', [])
+    @staticmethod
+    def read_loader(feedback, mapping):
+        devices = sequence_field(object_field(feedback, 'io'), 'devices')
+        station = next((device for device in devices
+                        if isinstance(device, dict) and device.get('id') == mapping.io), {})
+        modules = {module.get('slot'): module for module in sequence_field(station, 'modules')
+                   if isinstance(module, dict) and type(module.get('slot')) is int}
+        inputs = sequence_field(object_field(modules.get(mapping.input_slot, {}), 'inputs'), 'digital')
+        outputs = sequence_field(object_field(modules.get(mapping.output_slot, {}), 'outputs'), 'digital')
         try:
             values = (inputs[mapping.initial_sensor], inputs[mapping.opposite_sensor],
                       outputs[mapping.initial_output], outputs[mapping.opposite_output])
-        except (IndexError, KeyError, TypeError):
+        except IndexError:
             return None
         if all(type(value) is bool for value in values):
             return LoaderState(*values)
         return None
 
-    @property
-    def loader_stopped(self):
-        return bool(self.loader_mapping and self.loader_mapping.endpoint_hold_verified
-                    and self.loader and self.loader.endpoint and self.loader.outputs_off)
+    def axis_states(self, names, mode):
+        return {(side, name): self.axis_feedback[side].get(name)
+                for side in SIDES[mode] for name in names}
 
-    async def command_loader(self, direction=None):
-        mapping = self.loader_mapping
+    def setup_devices(self):
+        devices = []
+        for name in AXES:
+            row = {'name': name, 'kind': 'axis'}
+            for side in SIDES['Sync']:
+                index = self.axis_mapping[side].get(name)
+                axis = self.axis_feedback[side].get(name)
+                row[side] = {
+                    'mapping': {'axis_index': index} if index is not None else None,
+                    'feedback_valid': axis is not None,
+                    'stopped': not axis.moving if axis is not None else None,
+                    'fault': '축 Fault' if axis and axis.fault else None,
+                }
+            devices.append(row)
+        for name in self.loader_names:
+            row = {'name': name, 'kind': 'loader'}
+            for side in SIDES['Sync']:
+                target = (side, name)
+                mapping, loader = self.loader_mappings.get(target), self.loaders.get(target)
+                row[side] = {
+                    'mapping': asdict(mapping) if mapping else None,
+                    'feedback_valid': loader is not None,
+                    'stopped': self.loader_stopped(target, require_outputs_off=False) if loader else None,
+                    'fault': '센서 또는 밸브 출력 동시 ON' if loader and loader.conflicting else None,
+                }
+            devices.append(row)
+        return devices
+
+    def mapping_issues(self, names, mode, loader_targets=()):
+        return [f'{target_label(side, name)} 매핑 누락'
+                for side in SIDES[mode] for name in names if name not in self.axis_mapping[side]] + [
+            f'{target_label(*target)} 매핑 누락'
+            for target in loader_targets if target not in self.loader_mappings
+        ]
+
+    def feedback_issues(self, names, mode, loader_targets=()):
+        if not self.process_data_valid:
+            return ['Motion Server 프로세스 데이터 무효']
+        missing = [
+            target_label(side, name) for (side, name), axis in self.axis_states(names, mode).items()
+            if axis is None and name in self.axis_mapping[side]
+        ]
+        missing.extend(target_label(*target) for target in loader_targets
+                       if target in self.loader_mappings and self.loaders.get(target) is None)
+        return [f'{name} 필수 피드백 누락 또는 무효' for name in missing]
+
+    def loader_stopped(self, target, *, require_outputs_off=True):
+        mapping, loader = self.loader_mappings.get(target), self.loaders.get(target)
+        if not (mapping and mapping.endpoint_hold_verified and loader and loader.endpoint and not loader.conflicting):
+            return False
+        return loader.outputs_off or (
+            not require_outputs_off and loader.at_commanded_endpoint(loader.endpoint)
+        )
+
+    async def command_loader(self, direction=None, *, target=None):
+        target = ('virtual', self.default_loader) if target is None else target
+        mapping = self.loader_mappings[target]
         # Write the inactive coil first when handing off direction.
         outputs = [('initial', mapping.initial_output), ('opposite', mapping.opposite_output)]
         outputs.sort(key=lambda output: output[0] == direction)
-        await self.motion.request('system/io/output_write', io=mapping.io, writes=[
+        await self.request_targets('system/io/output_write', {mapping.io: target_label(*target)},
+                                   io=mapping.io, writes=[
             {'slot': mapping.output_slot, 'kind': 'digital', 'channel': channel,
              'value': name == direction}
             for name, channel in outputs
@@ -164,41 +323,90 @@ class DeviceManager:
 
     def disconnect(self):
         self.version += 1
-        self.axes = {}
-        self.loader = None
+        self.clear_feedback()
         self.authority = False
         self.server_fault = None
 
-    async def stop(self, names, jog_axis=None):
+    async def stop(self, names, jog_axis=None, *, target_mode='DT', jog_timeout=0.5):
+        names = tuple(names)
         if jog_axis is None:
-            await self.axis_group('stop', names)
+            await self.axis_group('stop', names, target_mode=target_mode)
             return
-        try:
-            await self.axis_command('jog_stop', jog_axis)
-        except MotionRejected:
-            await self.axis_group('stop', names)
-            raise
         remaining = tuple(name for name in names if name != jog_axis)
+
+        async def stop_jog():
+            targets = self.axis_targets((jog_axis,), target_mode)
+            results = await asyncio.gather(*(
+                self.request_targets('system/axis/jog_stop', {target.index: target_label(target.side, target.name)},
+                                     axis=target.index, timeout=jog_timeout)
+                for target in targets
+            ), return_exceptions=True)
+            for result in results:
+                if isinstance(result, Exception):
+                    await self.axis_group('stop', (jog_axis,), target_mode=target_mode)
+                    raise result
+
+        operations = [stop_jog()]
         if remaining:
-            await self.axis_group('stop', remaining)
+            operations.append(self.axis_group('stop', remaining, target_mode=target_mode))
+        results = await asyncio.gather(*operations, return_exceptions=True)
+        for result in results:
+            if isinstance(result, Exception):
+                raise result
 
-    async def axis_command(self, command, name, **fields):
-        return await self.motion.request(f'system/axis/{command}', axis=self.mapping[name], **fields)
+    def axis_targets(self, names, mode):
+        return tuple(AxisTarget(side, name, self.axis_mapping[side][name])
+                     for side in SIDES[mode] for name in names)
 
-    async def axis_group(self, command, names, **fields):
-        return await self.motion.request(
-            f'system/axes/{command}', axes=[self.mapping[name] for name in names], **fields
+    async def request_targets(self, command, labels, *, timeout=None, **fields):
+        try:
+            async with asyncio.timeout(self.command_timeout if timeout is None else timeout):
+                return await self.motion.request(command, **fields)
+        except MotionRejected as error:
+            details = error.details
+            if error.code == 'PARTIAL_FAILURE' and isinstance(details, dict):
+                def describe(target):
+                    if isinstance(target, dict):
+                        io = target['io']
+                        return f'{labels.get(io, io)} (slot {target["slot"]}, channel {target.get("channel", "–")})'
+                    return labels.get(target, str(target))
+
+                succeeded = [describe(item) for item in details.get('succeeded', [])]
+                failed = [
+                    f'{describe(item["target"])} ({item["failure"]["message"]})'
+                    for item in details.get('failed', [])
+                ]
+                if succeeded and failed:
+                    raise MotionRejected(f'일부 접수 · {", ".join(succeeded)} / 거절 · {", ".join(failed)}') from error
+            raise MotionRejected(f'{", ".join(labels.values())}: {error}') from error
+        except (TimeoutError, ConnectionError, ValueError) as error:
+            reason = str(error) or '응답 제한 시간 초과'
+            raise RuntimeError(f'{", ".join(labels.values())} 지령 접수 여부 미확인 ({reason})') from error
+
+    async def axis_command(self, command, target, **fields):
+        return await self.request_targets(
+            f'system/axis/{command}', {target.index: target_label(target.side, target.name)},
+            axis=target.index, **fields,
         )
 
-    async def set_modes(self, names, mode):
-        for name in names:
-            await self.axis_command('mode', name, mode=mode)
+    async def axis_group(self, command, names, *, target_mode, **fields):
+        targets = self.axis_targets(names, target_mode)
+        return await self.command_axis_group(command, targets, **fields)
+
+    async def command_axis_group(self, command, targets, **fields):
+        labels = {target.index: target_label(target.side, target.name) for target in targets}
+        return await self.request_targets(f'system/axes/{command}', labels, axes=list(labels), **fields)
+
+    async def set_modes(self, targets, mode):
+        for target in targets:
+            await self.axis_command('mode', target, mode=mode)
 
     async def read_pv_limits(self, names):
-        status = await self.motion.request('system/axes/status')
+        async with asyncio.timeout(self.command_timeout):
+            status = await self.motion.request('system/axes/status')
         limits = {}
         for name in names:
-            index = self.mapping[name]
+            index = self.axis_mapping['virtual'][name]
             try:
                 metadata = status['axis_metadata'][index]
                 lower, upper = status['software_position_limits'][index * 2:index * 2 + 2]
@@ -216,3 +424,13 @@ class DeviceManager:
                 raise RuntimeError(f'{name}의 유효한 PV 속도·위치 한계를 확인할 수 없습니다.') from exc
             limits[name] = AxisLimits(lower, upper, max_velocity, deceleration)
         return limits
+
+
+def object_field(parent, key):
+    value = parent.get(key)
+    return value if isinstance(value, dict) else {}
+
+
+def sequence_field(parent, key):
+    value = parent.get(key)
+    return value if isinstance(value, (list, tuple)) else ()

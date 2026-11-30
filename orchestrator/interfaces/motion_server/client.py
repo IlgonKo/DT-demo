@@ -4,7 +4,10 @@ from itertools import count
 
 
 class MotionRejected(Exception):
-    pass
+    def __init__(self, message, *, code=None, details=None):
+        super().__init__(message)
+        self.code = code
+        self.details = details
 
 
 class MotionServerInterface:
@@ -89,7 +92,9 @@ class MotionServerInterface:
         if response.get('type') != cmd:
             raise ValueError(f'예상하지 않은 응답: {response.get("type")}')
         if response.get('result') == 'fail':
-            raise MotionRejected(response.get('failure', {}).get('message', cmd))
+            failure = response.get('failure') or {}
+            raise MotionRejected(failure.get('message', cmd), code=failure.get('code'),
+                                 details=failure.get('details'))
         if response.get('result') != 'success':
             raise ValueError(f'잘못된 Motion Server 응답: {cmd}')
         return response.get('data', {})

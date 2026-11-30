@@ -10,6 +10,8 @@ M1은 시험 구성별로 Device Manager 설정 파일 하나를 사용한다. �
 
 M1의 HMI Device Setup에는 현재 적용된 매핑과 대상별 피드백·정지·Fault 상태를 읽기 전용으로 제공한다. 매핑 변경은 시험 구성 파일에서 관리한다. Sync 전환을 막는 대상과 사유는 System Controller 판단을 표시한다.
 
+Loader1과 Loader2는 독립 논리 장치다. 각 Loader의 실제·가상 매핑은 별도의 센서·밸브 채널을 사용한다. 준비된 Soft ESC에서 Loader1은 모델 `loader0`과 `io0`의 채널 0·1, Loader2는 모델 `loader1`과 채널 2·3을 사용한다. DI는 슬롯 1, DO는 슬롯 2다. 공통 Stop의 정지 확인은 실린더별로 기록한다.
+
 ## 지령 라우팅
 
 | 요청 | 대상 |

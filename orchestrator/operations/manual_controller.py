@@ -2,6 +2,9 @@ import asyncio
 import math
 from dataclasses import dataclass, field
 
+from orchestrator.devices.device_manager import target_label
+from orchestrator.interfaces.motion_server.client import MotionRejected
+
 
 @dataclass
 class Execution:
@@ -12,7 +15,9 @@ class Execution:
     axes: tuple = ()
     jog_axis: str | None = None
     inputs: dict = field(default_factory=dict)
-    stop_loader: bool = False
+    loader_targets: tuple = ()
+    target_mode: str = 'DT'
+    stop_after: int | None = None
 
 
 def pv_velocity(request, state, limits, speed, reaction=0.25, margin=0.25):
@@ -43,88 +48,122 @@ class ManualController:
     async def execute(self, execution, data):
         action = execution.action
         axes = execution.axes
+        mode = execution.target_mode
         axis_command = self.devices.axis_command
-        wait = self.wait_feedback
+
+        async def wait(predicate, names=axes):
+            await self.wait_feedback(names, predicate, target_mode=mode)
+
         if action == 'authority':
             command = 'request' if data['enabled'] else 'release'
             await self.devices.motion.request(f'system/authority/{command}')
-            await wait(axes, lambda _: self.devices.authority == data['enabled'])
+            await wait(lambda _: self.devices.authority == data['enabled'])
         elif action in {'enable', 'disable'}:
-            await self.devices.axis_group(action, axes)
-            await wait(axes, lambda states: all(
+            await self.devices.axis_group(action, axes, target_mode=mode)
+            await wait(lambda states: all(
                 axis.enabled == (action == 'enable') and not axis.moving for axis in states.values()
             ))
         elif action == 'pp':
             positions = data['positions']
-            await self.devices.set_modes(axes, 'pp')
-            await self.devices.axis_group(
-                'move_abs', axes, positions=[positions[name] for name in axes], profile_velocity=5.0
+            targets = self.devices.axis_targets(axes, mode)
+            await self.devices.set_modes(targets, 'pp')
+            await self.devices.command_axis_group(
+                'move_abs', targets, positions=[positions[target.name] for target in targets],
+                profile_velocity=5.0,
             )
-            await wait(axes, lambda states: all(
+            await wait(lambda states: all(
                 not axis.moving and abs(axis.position - positions[name]) <= 0.02
-                for name, axis in states.items()
+                for (_, name), axis in states.items()
             ))
         elif action == 'loader':
             direction = data['direction']
-            loader = self.devices.loader
-            if loader and loader.at_commanded_endpoint(direction):
+            targets = execution.loader_targets
+
+            def at_endpoint(_):
+                return all((loader := self.devices.loaders.get(target)) is not None
+                           and loader.at_commanded_endpoint(direction) for target in targets)
+
+            if at_endpoint({}):
                 return
-            await self.devices.command_loader(direction)
-            await wait((), lambda _: (loader := self.devices.loader) is not None
-                       and loader.at_commanded_endpoint(direction))
+            accepted = []
+            for target in targets:
+                try:
+                    await self.devices.command_loader(direction, target=target)
+                except (MotionRejected, RuntimeError) as error:
+                    if accepted:
+                        raise type(error)(f'접수 · {", ".join(accepted)} / {error}') from error
+                    raise
+                accepted.append(target_label(*target))
+            await wait(at_endpoint)
         elif action == 'home':
-            name = axes[0]
-            await axis_command('home', name)
-            while True:
-                status = await axis_command('status', name)
-                homing = status.get('homing', {})
-                if homing.get('state') == 'complete':
-                    break
-                if homing.get('state') not in {'running', 'starting'} and not homing.get('active'):
-                    raise RuntimeError(homing.get('message') or 'Homing 완료를 확인하지 못함')
-                await asyncio.sleep(0.1)
-            await wait(axes, lambda states: not states[name].moving)
+            # Motion Server exposes a single homing operation, so finish each target before starting the next.
+            for target in self.devices.axis_targets(axes, mode):
+                await axis_command('home', target)
+                while True:
+                    status = await axis_command('status', target)
+                    homing = status.get('homing', {})
+                    if homing.get('state') == 'complete':
+                        break
+                    if homing.get('state') not in {'running', 'starting'} and not homing.get('active'):
+                        detail = homing.get('message') or 'Homing 완료를 확인하지 못함'
+                        raise RuntimeError(f'{target_label(target.side, target.name)}: {detail}')
+                    await asyncio.sleep(0.1)
+                await self.wait_feedback(
+                    (target.name,), lambda states: not states[target.side, target.name].moving,
+                    target_mode=mode,
+                )
         elif action == 'jog':
-            async with asyncio.timeout(self.jog_ack_timeout):
-                await axis_command('jog_start', axes[0], direction=data['direction'], speed='slow')
+            for target in self.devices.axis_targets(axes, mode):
+                await axis_command('jog_start', target, direction=data['direction'], speed='slow',
+                                   timeout=self.jog_ack_timeout)
             await asyncio.Future()
         elif action == 'pv':
             await self.run_pv(execution)
         elif action == 'recover':
-            faulted = tuple(name for name in axes if self.devices.axes[name].fault)
+            targets = self.devices.axis_targets(axes, mode)
+            faulted = tuple(target for target in targets
+                            if self.devices.axis_feedback[target.side][target.name].fault)
             if faulted:
-                await self.devices.axis_group('fault_reset', faulted)
-            await wait(axes, lambda states: not self.devices.server_fault and all(
+                await self.devices.command_axis_group('fault_reset', faulted)
+            await wait(lambda states: not self.devices.server_fault and all(
                 not axis.moving and not axis.fault for axis in states.values()
-            ) and (not self.devices.loader_mapping or
-                   (self.devices.loader and not self.devices.loader.conflicting)))
+            ) and all((loader := self.devices.loaders.get(target)) is not None and not loader.conflicting
+                      for target in execution.loader_targets))
 
     async def run_pv(self, execution):
         names = execution.axes
+        mode = execution.target_mode
+        targets = self.devices.axis_targets(names, mode)
         try:
-            async with asyncio.timeout(2):
-                limits = await self.devices.read_pv_limits(names)
-                await self.devices.set_modes(names, 'pv')
-            previous = None
+            limits = await self.devices.read_pv_limits(names) if mode == 'DT' else {}
+            await self.devices.set_modes(targets, 'pv')
+            # A controlled PP stop can leave Halt set. Arm PV with neutral input before moving.
+            await self.devices.command_axis_group(
+                'move_vel', targets, velocities=[0.0] * len(targets), timeout=self.jog_ack_timeout,
+            )
+            previous = dict.fromkeys(names, 0.0)
             version = self.devices.version
             while True:
                 async with asyncio.timeout(0.5):
-                    await self.wait_feedback(names, lambda _: True, after=version)
+                    await self.wait_feedback(names, lambda _: True, after=version, target_mode=mode)
                 version = self.devices.version
-                velocities = []
+                velocities = {}
                 for name in names:
-                    request = execution.inputs[name]
-                    limits_for_axis = limits[name]
-                    speed = pv_velocity(request, self.devices.axes[name], limits_for_axis,
-                                        self.pv_speed)
-                    velocities.append(speed)
-                    self.pv_status[name] = {
-                        'lower': limits_for_axis.lower, 'upper': limits_for_axis.upper,
-                        'requested': request * self.pv_speed, 'commanded': speed,
-                    }
+                    requested = execution.inputs[name] * self.pv_speed
+                    speed = requested
+                    status = {'requested': requested}
+                    if mode == 'DT':
+                        limit = limits[name]
+                        speed = pv_velocity(execution.inputs[name], self.devices.axis_feedback['virtual'][name],
+                                            limit, self.pv_speed)
+                        status.update(lower=limit.lower, upper=limit.upper)
+                    velocities[name] = speed
+                    self.pv_status[name] = status | {'commanded': speed}
                 if velocities != previous:
-                    async with asyncio.timeout(0.5):
-                        await self.devices.axis_group('move_vel', names, velocities=velocities)
+                    await self.devices.command_axis_group(
+                        'move_vel', targets, velocities=[velocities[target.name] for target in targets],
+                        timeout=self.jog_ack_timeout,
+                    )
                     previous = velocities
         finally:
             self.pv_status = {}

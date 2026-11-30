@@ -31,14 +31,17 @@ class AxisGroupTest(unittest.IsolatedAsyncioTestCase):
         devices.motion.request.assert_awaited_once_with('system/axes/stop', axes=[4, 2, 5])
 
     async def test_pp_waits_for_every_selected_axis(self):
-        devices = Mock(set_modes=AsyncMock(), axis_group=AsyncMock())
+        devices = DeviceManager({'X1': 1, 'Y': 0, 'Z': 2})
+        devices.motion = Mock(request=AsyncMock())
         wait_for_feedback = AsyncMock()
         manual = ManualController(devices, wait_for_feedback, 0.5)
         await manual.execute(Execution('pp', 'HMI', axes=('X1', 'Z')),
                              {'positions': {'X1': 5, 'Z': 7}})
-        devices.axis_group.assert_awaited_once_with(
-            'move_abs', ('X1', 'Z'), positions=[5, 7], profile_velocity=5.0)
+        devices.motion.request.assert_awaited_with(
+            'system/axes/move_abs', axes=[1, 2], positions=[5, 7], profile_velocity=5.0)
         names, complete = wait_for_feedback.await_args.args
         self.assertEqual(names, ('X1', 'Z'))
-        self.assertFalse(complete({'X1': AxisState(5, 0, 0), 'Z': AxisState(7, 1, 0x100)}))
-        self.assertTrue(complete({'X1': AxisState(5, 0, 0), 'Z': AxisState(7, 0, 0)}))
+        self.assertFalse(complete({('virtual', 'X1'): AxisState(5, 0, 0),
+                                   ('virtual', 'Z'): AxisState(7, 1, 0x100)}))
+        self.assertTrue(complete({('virtual', 'X1'): AxisState(5, 0, 0),
+                                  ('virtual', 'Z'): AxisState(7, 0, 0)}))

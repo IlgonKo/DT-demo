@@ -122,9 +122,9 @@ flowchart TD
 
 | 품목 | 사양 | 수량 | 확정 범위 |
 |---|---|---|---|
-| Loader 실린더 | DGC-32-300-… | 1 | 상세 형번 TBD |
+| Loader 실린더 | DGC-32-300-… | 2 | Loader1·Loader2. 상세 형번 TBD |
 | Loader 밸브 | 실제 밸브 구성 TBD | 1식 | single valve / VTUX 표기 정리 후 선정 |
-| 양단 위치 센서 | 24 VDC DI | 2 | Unload(초기 끝단) / Load |
+| 양단 위치 센서 | 24 VDC DI | 4 | 실린더별 Unload(초기 끝단) / Load |
 | EtherCAT Remote I/O | CPX-E-EC 또는 CPX-AP-I-EC-M12 후보 | 1식 | 최종 모델·모듈 TBD |
 | DI | 최소 2점 | 모듈 수 TBD | 양단 센서 입력 |
 | DO | 밸브 구성에 따른 점수 | TBD | 밸브 출력 |
@@ -408,7 +408,7 @@ System Controller는 PDO 적용을 위해 서버를 재시작하는 동안 Init�
 
 Orchestrator 내부 명령과 Recipe는 논리 장치 이름을 사용한다. Device Manager가 실제·가상 장치 매핑을 관리하고, DT에서는 가상 장치로, Sync에서는 매핑된 실제·가상 장치 양쪽으로 운전 지령을 라우팅한다. 일반 운전 지령 전송 전에 Device Manager가 현재 모드와 해당 요청에 필요한 매핑을 모두 확인한다. 하나라도 누락되거나 유효하지 않으면 System Controller가 요청 전체를 거절하며 어느 대상에도 운전 지령을 보내지 않는다.
 
-M1은 시험 구성별 Device Manager 설정 파일 하나에 각 논리 장치의 실제·가상 대상 주소와 페어링을 함께 정의한다. 축은 Motion Server Axis Index, Loader는 I/O ID·슬롯·채널을 사용한다. 가상 전용 구성에서는 실제 대상을 생략할 수 있다.
+M1은 시험 구성별 Device Manager 설정 파일 하나에 각 논리 장치의 실제·가상 대상 주소와 페어링을 함께 정의한다. 축은 Motion Server Axis Index, Loader1·Loader2는 각각 I/O ID·슬롯·채널을 사용한다. 가상 전용 구성에서는 실제 대상을 생략할 수 있다. 수동 이동은 선택한 실린더를 대상으로 하고, 공통 Stop은 현재 모드에 속한 두 실린더 모두에 적용한다.
 
 전송한 Sync 운전 지령이 Motion Server에서 전체 거절되거나 일부 대상에만 접수되면 System Controller는 현재 실행을 중단하고 Sync 운전 대상 전체에 공통 Stop을 요청한 뒤 Fault로 전환한다. 확인된 거절 대상과 원인을 기록한다. 기존 Stop 판정 기준을 적용하고, 제한 시간까지 정지를 확인하지 못한 대상은 정지 미확인으로 표시한다.
 
@@ -593,7 +593,7 @@ Snapshot에는 시스템 상태와 운전 모드, 수동 조작 소스와 Motion
 | Auto Control | 저장 Recipe 선택, Start·Repeat, 현재 단계·경유점·Cycle 수, 실행 불가 사유 | Auto·Ready 및 실행 조건 확인. Repeat는 Ready에서만 변경 |
 | Manual Control | 축 위치·Servo·Homing·Fault, Servo 축별·전체, Jog, PP 축별·선택 축, 축별 Homing, Loader 조작·센서·출력 | HMI Control Source에서 일반 수동 조작. Pendant 선택 시 조작 비활성, 상태 표시 유지 |
 | Recipe | 새로 만들기·불러오기·저장·다른 이름 저장, P1~P10 표, 사용 포인트 수 설정, 티칭, 이동 조건, 변경·입력 오류 | 좌표·Dwell은 표, 축별 조건은 선택 행 상세. 편집은 Ready, 위치 등록은 Manual·Ready·정지 |
-| Device Setup · M1 | X1·Y·Z·Loader의 실제·가상 매핑, 피드백 유효 여부, 정지·Fault, Sync 전환 차단 대상과 사유 | 현재 적용된 Axis Index와 Loader I/O ID·슬롯·채널을 읽기 전용으로 표시한다. 매핑 변경은 시험별 설정 파일에서 관리한다. |
+| Device Setup · M1 | X1·Y·Z·Loader1·Loader2의 실제·가상 매핑, 피드백 유효 여부, 정지·Fault, Sync 전환 차단 대상과 사유 | 현재 적용된 Axis Index와 실린더별 I/O ID·슬롯·채널을 읽기 전용으로 표시한다. 매핑 변경은 시험별 설정 파일에서 관리한다. |
 | Device Setup · M2 | 양방향 Parameter Pairing, Parameter Save, PDO 구성, State Alignment, 작업 상태 | 적용 전 비교, 적용 후 읽기 확인, 별도 저장 결과 표시. 실행 조건은 9장 |
 | Diagnostics | 연결·EtherCAT·제어권, 실제·가상 축·I/O 비교, Fault 상세·복구 안내, 이벤트 이력 | 모든 상태에서 조회 가능 |
 

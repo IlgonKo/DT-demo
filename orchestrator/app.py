@@ -17,15 +17,21 @@ from orchestrator.interfaces.pendant.input import read_pendant
 
 @asynccontextmanager
 async def lifespan(app):
-    mapping = {name: int(os.environ.get(f'DT_{name}_AXIS', index))
-               for index, name in enumerate(AXES)}
     pv_speed = float(os.environ.get('DT_PV_SPEED_MM_S', '10'))
     if not math.isfinite(pv_speed) or pv_speed <= 0:
         raise ValueError('DT_PV_SPEED_MM_S must be positive and finite')
-    loader_config = os.environ.get('DT_LOADER_CONFIG')
-    loader_mapping = (LoaderMapping(**json.loads(Path(loader_config).read_text(encoding='utf-8')))
-                      if loader_config else None)
-    devices = DeviceManager(mapping, json.loads(os.environ.get('DT_PV_BOUNDS_MM', '{}')), loader_mapping)
+    command_timeout = float(os.environ.get('DT_MOTION_COMMAND_TIMEOUT', '2'))
+    device_config = os.environ.get('DT_DEVICE_CONFIG')
+    if device_config:
+        devices = DeviceManager.from_config(device_config, command_timeout=command_timeout)
+    else:
+        mapping = {name: int(os.environ.get(f'DT_{name}_AXIS', index))
+                   for index, name in enumerate(AXES)}
+        loader_config = os.environ.get('DT_LOADER_CONFIG')
+        loader_mapping = (LoaderMapping(**json.loads(Path(loader_config).read_text(encoding='utf-8')))
+                          if loader_config else None)
+        devices = DeviceManager(mapping, json.loads(os.environ.get('DT_PV_BOUNDS_MM', '{}')),
+                                loader_mapping, command_timeout=command_timeout)
     controller = SystemController(
         devices, stop_timeout=float(os.environ.get('DT_STOP_SECONDS', '2')), pv_speed=pv_speed
     )

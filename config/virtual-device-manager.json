@@ -1,0 +1,33 @@
+{
+  "axes": {
+    "X1": {"virtual": 0},
+    "Y": {"virtual": 1},
+    "Z": {"virtual": 2}
+  },
+  "loaders": {
+    "Loader1": {
+      "virtual": {
+        "io": "io0",
+        "input_slot": 1,
+        "output_slot": 2,
+        "initial_sensor": 0,
+        "opposite_sensor": 1,
+        "initial_output": 1,
+        "opposite_output": 0,
+        "endpoint_hold_verified": true
+      }
+    },
+    "Loader2": {
+      "virtual": {
+        "io": "io0",
+        "input_slot": 1,
+        "output_slot": 2,
+        "initial_sensor": 2,
+        "opposite_sensor": 3,
+        "initial_output": 3,
+        "opposite_output": 2,
+        "endpoint_hold_verified": true
+      }
+    }
+  }
+}
