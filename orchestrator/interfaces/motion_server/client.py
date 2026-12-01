@@ -18,6 +18,7 @@ class MotionServerInterface:
         self.feedback = feedback
         self.disconnected = disconnected
         self.writer = None
+        self.connection_generation = 0
         self.requests = {}
         self.ids = count(1)
 
@@ -33,6 +34,7 @@ class MotionServerInterface:
                     reader, self.writer = await asyncio.open_connection(
                         self.host, self.port, limit=1024 * 1024
                     )
+                    self.connection_generation += 1
                 await self.receive(reader)
             except (OSError, ValueError, TimeoutError) as error:
                 reason = str(error) or 'Motion Server 연결 시간 초과'

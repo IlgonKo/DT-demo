@@ -52,6 +52,26 @@ Soft ESC에서 Loader 모델과 구성 파일의 I/O 채널 연결을 확인한�
 
 HMI 하단의 **초기화**는 운전 지령을 취소하고 현재 모드에서 정지와 준비 상태를 확인한다. 초기화 준비 확인의 기본 제한은 5초이며 `DT_INIT_SECONDS`로 조정한다. Motion Server 통신 단절 후에는 DT/Sync 모드를 유지하므로 제어권 재획득, Fault 해제 또는 초기화, 필요한 Servo On을 거쳐 새 지령을 보낸다. [초기화·TCP 복구 검증](docs/validation/2026-11-30-m1-initialize-motion-reconnect.md)
 
+HMI와 Pendant 사이에서 조작 소스를 변경할 때 현재 운전 모드의 모든 대상 축에서 Servo Off를 확인한 뒤 새 소스를 적용한다. [Soft ESC 재기동·Servo On·X1 Jog·조작 소스 전환 검증](docs/validation/2026-12-01-m1-soft-esc-servo-source-switch.md)
+
+## M1 Omniverse 상태 송신과 수신 에뮬레이터
+
+프로젝트 루트의 별도 PowerShell에서 UDP 수신 에뮬레이터를 먼저 연다. 수신기는 패킷 종류별 최신 값, 개수, 평균 수신 간격과 형식 오류 수를 표시한다. `Ctrl+C`로 종료하거나 `--duration 10`처럼 계측 시간을 초 단위로 지정할 수 있다.
+
+```powershell
+.\.venv\Scripts\python.exe -m tools.omniverse_udp_emulator --port 15050
+```
+
+DT Demo를 실행할 PowerShell에 기존 Motion Server·Device Manager 설정과 아래 값을 지정한다. `DT_OMNIVERSE_HOST`와 `DT_OMNIVERSE_PORT`를 함께 설정하면 UDP 송신이 켜진다. `DT_OMNIVERSE_PERIOD_MS`의 기본값은 `50`이다. Omniverse가 준비되면 같은 설정에 실제 수신 IP와 포트를 사용한다.
+
+```powershell
+$env:DT_OMNIVERSE_HOST = '127.0.0.1'
+$env:DT_OMNIVERSE_PORT = '15050'
+.\.venv\Scripts\python.exe -m uvicorn orchestrator.app:app --host 127.0.0.1
+```
+
+이미 로컬 포트 8000을 사용 중이면 `--port 8001`을 붙여 별도 시험 인스턴스를 실행할 수 있다. 해당 HMI에서 Motion Server 제어권을 확보한 뒤 가상 축이나 Loader를 조작하고 에뮬레이터의 `joint_state`와 `loader_state` 값 변화를 확인한다. [Omniverse UDP 송신 검증](docs/validation/2026-11-30-m1-omniverse-udp.md)
+
 ## 기준 및 문서 관리
 
 현재 시스템 사양은 v3.0이며 기준일은 2026-11-30이다. 시스템 사양서는 합의 내용을 구현 요구사항으로 재구성한다. [Markdown 사양](docs/specifications/DT_Demo_System_Specification.md) · [Word 사양 v3](docs/specifications/Festo_DT_Demo_System_Specification_v3.docx)

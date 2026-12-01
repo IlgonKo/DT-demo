@@ -26,7 +26,7 @@ class SyncRoutingTest(unittest.IsolatedAsyncioTestCase):
     def feed(self, *, positions=None, statuswords=None, valid=True, authority=True):
         self.controller.receive_feedback({
             'process_data_valid': valid,
-            'server_health': {'initialized': True},
+            'server_health': {'initialized': True, 'runtime_state': 'normal'},
             'command_authority': {'owned_by_this_client': authority},
             'actual_positions': [0] * 6 if positions is None else positions,
             'actual_velocities': [0] * 6,
@@ -47,6 +47,45 @@ class SyncRoutingTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(CommandRejected, '실제 X1 필수 피드백'):
             self.controller.change_target_mode('Sync')
         self.assertEqual(self.controller.target_mode, 'DT')
+        self.devices.motion.request.assert_not_awaited()
+
+    async def test_source_change_waits_for_servo_off_on_both_sync_sides(self):
+        controller = self.controller
+        controller.change_target_mode('Sync')
+        controller.change_source('Pendant')
+        await self.wait_for_request('system/axes/disable')
+        self.devices.motion.request.assert_awaited_once_with('system/axes/disable', axes=[2, 0, 1, 5, 3, 4])
+        self.feed(statuswords=[0x23, 0x23, 0x23, 0x23, 0x23, 0x27])
+        await asyncio.sleep(0)
+        self.assertEqual(controller.source, 'HMI')
+        self.assertEqual(controller.state, 'Running')
+        self.feed(statuswords=[0x23] * 6)
+        await controller.task
+        self.assertEqual(controller.source, 'Pendant')
+        self.assertEqual(controller.state, 'Ready')
+
+    async def test_source_change_keeps_old_source_when_servo_off_fails(self):
+        controller = self.controller
+        self.feed(statuswords=[0x23] * 6)
+        controller.change_source('Pendant')
+        self.feed()
+        self.devices.motion.request.side_effect = MotionRejected('Servo Off 거절')
+        controller.change_source('HMI')
+        await controller.task
+        self.devices.motion.request.assert_awaited_once_with('system/axes/disable', axes=[2, 0, 1])
+        self.assertEqual(controller.source, 'Pendant')
+        self.assertEqual(controller.state, 'Fault')
+        self.assertIn('Servo Off 거절', controller.fault)
+
+    async def test_source_change_without_authority_requires_axes_already_off(self):
+        controller = self.controller
+        self.feed(authority=False)
+        with self.assertRaisesRegex(CommandRejected, '제어권이 필요합니다'):
+            controller.change_source('Pendant')
+        self.assertEqual(controller.source, 'HMI')
+        self.feed(statuswords=[0x23] * 6, authority=False)
+        controller.change_source('Pendant')
+        self.assertEqual(controller.source, 'Pendant')
         self.devices.motion.request.assert_not_awaited()
 
     async def test_pp_uses_same_targets_and_waits_for_both_sides(self):
@@ -82,7 +121,12 @@ class SyncRoutingTest(unittest.IsolatedAsyncioTestCase):
 
         self.devices.motion.request.side_effect = request
         self.controller.change_target_mode('Sync')
+        self.feed(statuswords=[0x23] * 6)
         self.controller.change_source('Pendant')
+        self.controller.dispatch('enable', 'Pendant', axes=('X1', 'Y', 'Z'))
+        await self.wait_for_request('system/axes/enable')
+        self.feed()
+        await self.controller.task
         self.controller.dispatch('pv', 'Pendant', inputs={'X1': 1, 'Y': -0.5, 'Z': 0})
         await self.wait_for_request('system/axes/move_vel')
         self.devices.motion.request.assert_awaited_with(
@@ -216,3 +260,57 @@ class SyncRoutingTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(controller.state, 'Fault')
         self.assertIn('초기화 실패', controller.fault)
         self.assertTrue(controller.stop_unconfirmed)
+
+    async def test_restart_checks_servo_off_for_unmapped_bus_axes(self):
+        self.feed(statuswords=[0x23] * 6 + [0x27])
+        self.assertEqual(self.controller.state, 'Ready')
+        with self.assertRaisesRegex(CommandRejected, 'Axis Index 6 Servo On'):
+            self.controller.dispatch('restart_server')
+        self.devices.motion.request.assert_not_awaited()
+
+    async def test_planned_restart_verifies_new_session_and_keeps_target_mode(self):
+        controller = self.controller
+        motion = self.devices.motion
+        motion.connection_generation = 1
+        bus = {'connected': True, 'wkc_ok': True, 'axis_count': 6, 'statuswords': [0x23] * 6}
+        async def request(command, **fields):
+            if command == 'system/bus/status':
+                return bus
+            if command == 'system/server/status':
+                return {'initialized': True, 'runtime_state': 'normal'}
+            return {}
+
+        motion.request.side_effect = request
+        self.feed(statuswords=[0x23] * 6)
+        controller.change_target_mode('Sync')
+        controller.dispatch('restart_server')
+        await self.wait_for_request('system/server/restart')
+        motion.connected = False
+        controller.disconnected('TCP 종료')
+        self.assertEqual(controller.state, 'Init')
+        with self.assertRaises(CommandRejected):
+            controller.dispatch('authority', enabled=True)
+        motion.connected = True
+        motion.connection_generation = 2
+        self.feed(statuswords=[0x23] * 6, authority=False)
+        await controller.task
+        self.assertEqual(controller.state, 'Ready')
+        self.assertEqual(controller.restart_status['phase'], 'complete')
+        self.assertEqual(controller.target_mode, 'Sync')
+        self.assertFalse(self.devices.authority)
+        self.assertEqual([call.args[0] for call in motion.request.await_args_list], [
+            'system/bus/status', 'system/server/restart', 'system/server/status', 'system/bus/status',
+        ])
+
+    async def test_planned_restart_with_no_new_connection_faults(self):
+        controller = self.controller
+        controller.restart_timeout = 0.03
+        self.devices.motion.connection_generation = 1
+        self.devices.motion.request.return_value = {
+            'connected': True, 'wkc_ok': True, 'axis_count': 6, 'statuswords': [0x23] * 6,
+        }
+        self.feed(statuswords=[0x23] * 6)
+        controller.dispatch('restart_server')
+        await controller.task
+        self.assertEqual(controller.state, 'Fault')
+        self.assertEqual(controller.restart_status['phase'], 'failed')

@@ -16,12 +16,17 @@ class CommandRejected(Exception):
 
 
 class SystemController:
-    def __init__(self, devices, stop_timeout=2.0, hold_timeout=0.5, pv_speed=10.0, init_timeout=5.0):
+    def __init__(self, devices, stop_timeout=2.0, hold_timeout=0.5, pv_speed=10.0,
+                 init_timeout=5.0, restart_timeout=15.0):
         if not math.isfinite(init_timeout) or init_timeout <= 0:
             raise ValueError('DT_INIT_SECONDS must be positive and finite')
         self.devices = devices
         self.stop_timeout = stop_timeout
         self.init_timeout = init_timeout
+        if not math.isfinite(restart_timeout) or restart_timeout <= 0:
+            raise ValueError('DT_RESTART_SECONDS must be positive and finite')
+        self.restart_timeout = restart_timeout
+        self.restart_status = None
         self.hold_timeout = hold_timeout
         self.manual = ManualController(devices, self.wait_feedback, hold_timeout, pv_speed)
         self.state = 'Init'
@@ -73,7 +78,7 @@ class SystemController:
     def receive_feedback(self, payload):
         self.devices.update(payload)
         self.signal_feedback()
-        if self.execution and self.execution.action == 'initialize':
+        if self.execution and self.execution.action in {'initialize', 'restart_server'}:
             return
         mode = self.target_mode
         loaders = self.devices.loader_targets(mode)
@@ -110,7 +115,7 @@ class SystemController:
     def disconnected(self, reason):
         self.devices.disconnect()
         self.signal_feedback()
-        if self.execution and self.execution.action == 'initialize':
+        if self.execution and self.execution.action in {'initialize', 'restart_server'}:
             return
         if self.state != 'Init':
             self.disconnected_execution()
@@ -149,7 +154,24 @@ class SystemController:
 
     def change_source(self, source):
         self.require_ready()
-        self.source = source
+        if source == self.source:
+            return
+        if not self.devices.motion.connected:
+            raise CommandRejected('Motion Server 연결이 필요합니다.')
+        mode = self.target_mode
+        issues = self.devices.mapping_issues(AXES, mode) + self.devices.feedback_issues(AXES, mode)
+        if issues:
+            raise CommandRejected(', '.join(dict.fromkeys(issues)))
+        states = self.devices.axis_states(AXES, mode)
+        if any(axis.moving or axis.fault for axis in states.values()):
+            raise CommandRejected('운전 대상 축의 정지와 정상 상태를 확인하세요.')
+        if all(not axis.enabled for axis in states.values()):
+            self.source = source
+            return
+        if not self.devices.authority:
+            raise CommandRejected('조작 소스 변경 전 Servo Off에 Motion Server 제어권이 필요합니다.')
+        self.state = 'Running'
+        self.start(Execution('disable', 'HMI', axes=AXES, target_mode=mode), {'next_source': source})
 
     def change_target_mode(self, mode):
         if mode not in SIDES:
@@ -182,6 +204,12 @@ class SystemController:
     def dispatch(self, action, source='HMI', axes=None, **data):
         if action == 'initialize':
             self.initialize(source)
+            return
+        if action == 'restart_server':
+            issues = self.restart_blockers()
+            if issues:
+                raise CommandRejected(', '.join(issues))
+            self.start(Execution(action, source, target_mode=self.target_mode), {})
             return
         if action == 'pp':
             axes = tuple(data['positions'])
@@ -265,6 +293,8 @@ class SystemController:
                                                  for side in SIDES[mode]))
 
     def initialize(self, source):
+        if self.execution and self.execution.action == 'restart_server':
+            raise CommandRejected('Motion Server 재시작이 진행 중입니다.')
         if self.execution and self.execution.action == 'initialize':
             return
         previous = self.cancel()
@@ -277,6 +307,8 @@ class SystemController:
                              target_mode=mode, loader_targets=loaders), {})
 
     def stop(self, source, action='stop', axes=AXES, common=True):
+        if self.execution and self.execution.action == 'restart_server':
+            raise CommandRejected('Motion Server 재시작이 진행 중입니다.')
         if not self.devices.motion.connected or (source != 'System' and not self.devices.authority):
             raise CommandRejected('정지 요청에 Motion Server 연결과 제어권이 필요합니다.')
         current = self.execution
@@ -324,6 +356,13 @@ class SystemController:
 
     async def execute(self, execution, data, deadline):
         action = execution.action
+        if action == 'restart_server':
+            try:
+                await self.run_server_restart(execution.target_mode)
+            finally:
+                if self.execution is execution:
+                    self.execution = None
+            return
         try:
             async with asyncio.timeout_at(deadline):
                 if action == 'initialize':
@@ -364,10 +403,76 @@ class SystemController:
                 for target in execution.loader_targets:
                     if self.loader_stops.get(target) == 'unconfirmed':
                         self.loader_stops[target] = 'confirmed'
+            if not self.fault and self.execution is execution and 'next_source' in data:
+                self.source = data['next_source']
             self.state = 'Fault' if self.fault else 'Ready'
         finally:
             if self.execution is execution:
                 self.execution = None
+
+    def restart_blockers(self):
+        if self.execution or self.state not in {'Ready', 'Fault'}:
+            return ['현재 작업이 끝난 뒤 재시작할 수 있습니다.']
+        if not self.devices.motion.connected:
+            return ['Motion Server 연결이 필요합니다.']
+        if not self.devices.authority:
+            return ['Motion Server 제어권을 먼저 획득하세요.']
+        return self.devices.restart_issues(servo_off=True)
+
+    async def service_request(self, command):
+        async with asyncio.timeout(self.devices.command_timeout):
+            return await self.devices.motion.request(command)
+
+    async def run_server_restart(self, mode):
+        motion = self.devices.motion
+        generation = motion.connection_generation
+        self.restart_status = {'phase': 'checking', 'detail': '전체 버스 축과 Loader의 정지 상태 확인'}
+        errors = (MotionRejected, OSError, RuntimeError, ValueError, TimeoutError)
+        try:
+            bus = await self.service_request('system/bus/status')
+            if motion.connection_generation != generation or not self.devices.authority:
+                raise RuntimeError('Motion Server 연결 또는 제어권이 변경됐습니다.')
+            issues = self.devices.restart_issues(bus, servo_off=True)
+            if issues:
+                raise RuntimeError(', '.join(issues))
+        except errors as error:
+            if not motion.connected or motion.connection_generation != generation:
+                self.state = 'Fault'
+                self.fault = 'Motion Server 연결 단절'
+            self.restart_status = {'phase': 'failed', 'detail': str(error) or '재시작 전 버스 확인 시간 초과'}
+            return
+
+        self.state = 'Init'
+        self.restart_status = {'phase': 'requesting', 'detail': 'Motion Server 재시작 요청 중'}
+        try:
+            async with asyncio.timeout(self.restart_timeout):
+                await self.service_request('system/server/restart')
+                self.restart_status = {'phase': 'reconnecting', 'detail': '서버 재연결 대기'}
+                await self.wait_feedback((), lambda _: motion.connected
+                                         and motion.connection_generation > generation
+                                         and self.devices.server_initialized
+                                         and self.devices.process_data_valid
+                                         and self.devices.server_runtime == 'normal')
+                self.restart_status = {'phase': 'verifying', 'detail': '서버·버스·장치 피드백 확인 중'}
+                server = await self.service_request('system/server/status')
+                bus = await self.service_request('system/bus/status')
+                if (server.get('initialized') is not True or server.get('runtime_state') != 'normal'
+                        or self.devices.authority):
+                    raise RuntimeError('새 연결의 서버 초기화 상태 또는 제어권을 확인하세요.')
+                issues = self.devices.restart_issues(bus)
+                issues += self.mode_readiness_issues(mode, confirm_loader_stop=True)
+                if issues:
+                    raise RuntimeError(', '.join(dict.fromkeys(issues)))
+        except errors as error:
+            self.fault = f'Motion Server 재시작 확인 실패 · {str(error) or "응답 또는 재연결 시간 초과"}'
+            self.state = 'Fault'
+            self.restart_status = {'phase': 'failed', 'detail': self.fault}
+            return
+
+        self.fault = None
+        self.stop_unconfirmed = []
+        self.state = 'Ready'
+        self.restart_status = {'phase': 'complete', 'detail': '정상 재연결 · 제어권 재획득 필요'}
 
     async def execute_stop(self, execution):
         execution.stop_after = self.devices.version
@@ -521,6 +626,16 @@ class SystemController:
             'loader': default.get('virtual'),
             'physical_loader': default.get('physical'),
             'device_setup': {'devices': self.devices.setup_devices(), 'sync_blockers': self.sync_blockers()},
+            'diagnostics': {
+                'server_initialized': self.devices.server_initialized,
+                'runtime_state': self.devices.server_runtime,
+                'servo_on_indices': [
+                    index for index, word in enumerate(self.devices.bus_statuswords)
+                    if type(word) is int and word & 0x006F == 0x0027
+                ],
+                'restart_blockers': self.restart_blockers(),
+                'restart': self.restart_status,
+            },
             'stop_unconfirmed': list(self.stop_unconfirmed),
             'pendant_mode': self.pendant_mode, 'pendant_axis': self.pendant_axis,
             'pendant_loader': self.pendant_loader,

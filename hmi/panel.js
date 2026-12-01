@@ -13,6 +13,10 @@ let lastServerNotice;
 let fresh = false;
 let hold;
 let renderedSetup;
+let renderedDiagnostics;
+let events = [];
+let renderedEvents;
+const pages = ['manual-control', 'device-setup', 'diagnostics'];
 
 for (const name of names) {
   const label = axisLabel(name);
@@ -76,17 +80,19 @@ async function send(action, fields = {}) {
 }
 
 function showPage() {
-  const setup = location.hash === '#device-setup';
-  if (setup) release();
-  find('manual-control').hidden = setup;
-  find('device-setup').hidden = !setup;
+  const requested = location.hash.slice(1);
+  const page = pages.includes(requested) ? requested : 'manual-control';
+  if (page !== 'manual-control') release();
+  for (const id of pages) find(id).hidden = id !== page;
   document.querySelectorAll('.views a').forEach((link) => {
-    if (link.hash === (setup ? '#device-setup' : '#manual-control')) {
+    if (link.hash === `#${page}`) {
       link.setAttribute('aria-current', 'page');
     } else {
       link.removeAttribute('aria-current');
     }
   });
+  render();
+  window.scrollTo(0, 0);
 }
 
 function endpointText(feedback) {
@@ -143,44 +149,78 @@ function renderLoaders(loaders, sync, allowed, ready) {
   }
 }
 
+function description(tag, value, className) {
+  const node = document.createElement(tag);
+  node.textContent = value;
+  if (className) node.className = className;
+  return node;
+}
+
+function showTone(node, value, tone) {
+  if (node.textContent !== value) node.textContent = value;
+  node.dataset.tone = tone;
+}
+
+function pill(value, tone) {
+  const node = description('span', value, 'state-pill');
+  node.dataset.tone = tone;
+  return node;
+}
+
+function renderReasons(id, reasons) {
+  const list = find(id);
+  const key = JSON.stringify(reasons);
+  if (list.dataset.reasons !== key) {
+    list.dataset.reasons = key;
+    list.replaceChildren(...reasons.map((reason) => description('li', reason)));
+  }
+  list.hidden = !reasons.length;
+}
+
+function feedbackCell(label) {
+  const cell = document.createElement('td');
+  cell.dataset.label = label;
+  cell.setAttribute('role', 'cell');
+  return cell;
+}
+
+function deviceRow(label, ...cells) {
+  const row = document.createElement('tr');
+  row.setAttribute('role', 'row');
+  const name = description('th', label);
+  name.scope = 'row';
+  name.setAttribute('role', 'rowheader');
+  row.append(name, ...cells);
+  return row;
+}
+
 function setupDeviceCell(device, side) {
   const target = device[side];
-  const mapping = target.mapping;
-  const cell = document.createElement('td');
-  cell.dataset.label = side === 'virtual' ? '가상 매핑' : '실제 매핑';
-  cell.setAttribute('role', 'cell');
-  const address = document.createElement('p');
-  address.className = 'setup-address';
+  const mapping = target?.mapping;
+  const cell = feedbackCell(side === 'virtual' ? '가상 매핑' : '실제 매핑');
   if (!mapping) {
-    address.textContent = '미등록';
-  } else if (device.kind === 'axis') {
-    address.textContent = `Axis Index ${mapping.axis_index}`;
+    cell.append(pill('미등록', 'muted'));
+    return cell;
+  }
+  if (device.kind === 'axis') {
+    cell.append(description('p', 'Axis Index ' + mapping.axis_index, 'mapping-name'));
   } else {
-    address.textContent = mapping.io;
-    for (const detail of [
-      `DI 슬롯 ${mapping.input_slot} · Unload ${mapping.initial_sensor} / Load ${mapping.opposite_sensor}`,
-      `DO 슬롯 ${mapping.output_slot} · Unload ${mapping.initial_output} / Load ${mapping.opposite_output}`,
-    ]) {
-      const line = document.createElement('p');
-      line.className = 'setup-address';
-      line.textContent = detail;
-      cell.append(line);
-    }
+    cell.append(
+      description('p', mapping.io, 'mapping-name'),
+      description('p', 'DI 슬롯 ' + mapping.input_slot + ' · Unload ' + mapping.initial_sensor + ' / Load ' + mapping.opposite_sensor, 'setup-address'),
+      description('p', 'DO 슬롯 ' + mapping.output_slot + ' · Unload ' + mapping.initial_output + ' / Load ' + mapping.opposite_output, 'setup-address'),
+    );
   }
-  cell.prepend(address);
-  if (mapping) {
-    const state = document.createElement('p');
-    state.className = 'setup-state';
-    if (target.feedback_valid) {
-      const motion = target.stopped ? '정지' : (device.kind === 'axis' ? '이동 중' : '정지 미확인');
-      state.textContent = `피드백 유효 · ${motion} · ${target.fault || 'Fault 없음'}`;
-      state.classList.add(target.fault ? 'attention' : 'valid');
-    } else {
-      state.textContent = '피드백 미확인';
-      state.classList.add('attention');
-    }
-    cell.append(state);
+  const state = document.createElement('div');
+  state.className = 'feedback-meta';
+  if (target.feedback_valid) {
+    const motion = target.stopped ? '정지' : (device.kind === 'axis' ? '이동 중' : '정지 미확인');
+    state.append(pill('피드백 유효', 'good'), pill(motion, target.stopped ? 'muted' : 'warning'));
+    if (target.fault) state.append(pill(target.fault, 'error'));
+  } else {
+    state.append(pill('피드백 미확인', 'warning'));
   }
+  cell.append(state);
   return cell;
 }
 
@@ -188,26 +228,153 @@ function renderDeviceSetup(setup, sync) {
   const key = JSON.stringify([setup, sync, fresh]);
   if (key === renderedSetup) return;
   renderedSetup = key;
-  const reasons = fresh ? (sync ? [] : setup.sync_blockers) : ['최신 상태 수신 필요'];
+  const reasons = !fresh ? ['최신 상태 수신 필요']
+    : !setup ? ['Device Setup 상태를 받지 못했습니다.']
+    : sync ? [] : setup.sync_blockers;
   find('setup-stale').hidden = fresh;
-  find('setup-sync-status').textContent = reasons.length ? 'Sync 전환 차단'
-    : sync ? 'Sync 적용 중' : 'Sync 전환 가능';
-  const list = find('setup-sync-reasons');
-  list.hidden = !reasons.length;
-  list.replaceChildren(...reasons.map((reason) => {
-    const item = document.createElement('li');
-    item.textContent = reason;
-    return item;
+  showTone(find('setup-sync-status'), reasons.length ? 'Sync 전환 차단'
+    : sync ? 'Sync 적용 중' : 'Sync 전환 가능', reasons.length ? 'warning' : 'good');
+  renderReasons('setup-sync-reasons', reasons);
+  const devices = setup?.devices ?? [];
+  find('setup-empty').hidden = devices.length > 0;
+  find('setup-devices').replaceChildren(...devices.map((device) =>
+    deviceRow(device.name, setupDeviceCell(device, 'physical'), setupDeviceCell(device, 'virtual'))));
+}
+
+function axisDiagnostic(label, axis) {
+  const cell = feedbackCell(label);
+  if (!axis) {
+    cell.append(description('span', '피드백 없음', 'empty-state'));
+    return cell;
+  }
+  const reading = document.createElement('div');
+  reading.className = 'feedback-reading';
+  reading.append(
+    description('p', axis.position.toFixed(3) + ' mm', 'position-value'),
+    description('p', axis.velocity.toFixed(3) + ' mm/s', 'velocity-value'),
+  );
+  const meta = document.createElement('div');
+  meta.className = 'feedback-meta';
+  meta.append(pill(axis.enabled ? 'Servo On' : 'Servo Off', axis.enabled ? 'good' : 'muted'),
+    pill(axis.moving ? '이동 중' : '정지', axis.moving ? 'warning' : 'muted'));
+  if (axis.statusword & 0x08) meta.append(pill('축 Fault', 'error'));
+  cell.append(reading, meta);
+  return cell;
+}
+
+function loaderDiagnostic(label, loader) {
+  const cell = feedbackCell(label);
+  const feedback = loader?.feedback;
+  if (!feedback) {
+    cell.append(description('span', '피드백 없음', 'empty-state'));
+    return cell;
+  }
+  const signal = (value) => value ? 'ON' : 'OFF';
+  const reading = document.createElement('div');
+  reading.className = 'feedback-reading';
+  reading.append(description('p', endpointText(feedback), feedback.conflicting ? 'attention' : 'mapping-name'));
+  const confirmation = stopLabels[loader.stop_confirmation];
+  if (confirmation) {
+    reading.append(pill('공통 Stop ' + confirmation,
+      loader.stop_confirmation === 'confirmed' ? 'good' : 'warning'));
+  }
+  cell.append(
+    reading,
+    description('p', 'DI · Unload ' + signal(feedback.initial_sensor) + ' / Load ' + signal(feedback.opposite_sensor), 'setup-address'),
+    description('p', 'DO · Unload ' + signal(feedback.initial_output) + ' / Load ' + signal(feedback.opposite_output), 'setup-address'),
+  );
+  return cell;
+}
+
+function renderDiagnostics(loaders) {
+  if (find('diagnostics').hidden) return;
+  const diagnostics = snapshot.diagnostics;
+  find('diagnostics-stale').hidden = fresh;
+  showTone(find('diagnostic-fault'), snapshot.fault || (!fresh ? '최신 상태 수신 필요' : 'Fault 없음'),
+    snapshot.fault ? 'error' : fresh ? 'good' : 'warning');
+  renderReasons('diagnostic-stop', (snapshot.stop_unconfirmed ?? []).map((name) => '정지 미확인 · ' + name));
+  const serverHealthy = diagnostics?.server_initialized && diagnostics.runtime_state === 'normal';
+  const serverStatus = !snapshot.connected ? '연결 끊김' : !diagnostics ? '미확인'
+    : !diagnostics.server_initialized ? '초기화 확인 중'
+    : serverHealthy ? '정상' : diagnostics.runtime_state || '운전 상태 미확인';
+  showTone(find('service-server'), serverStatus, fresh && serverHealthy && snapshot.connected ? 'good' : 'warning');
+  const busValid = fresh && snapshot.process_data_valid;
+  showTone(find('service-bus'), busValid ? '유효' : '미확인', busValid ? 'good' : 'warning');
+  const servoOn = diagnostics?.servo_on_indices;
+  showTone(find('service-servo'), !busValid || !servoOn ? '미확인'
+    : servoOn.length ? 'On · Axis ' + servoOn.join(', ') : '전체 Off',
+  !busValid || !servoOn || servoOn.length ? 'warning' : 'good');
+  const restart = diagnostics?.restart;
+  find('service-restart-state').hidden = !restart;
+  if (restart) showTone(find('service-restart-state'), restart.detail,
+    restart.phase === 'failed' ? 'error' : restart.phase === 'complete' ? 'good' : 'warning');
+  const issues = !fresh ? ['최신 HMI 상태 수신 필요']
+    : diagnostics?.restart_blockers ?? ['서비스 상태를 받지 못했습니다.'];
+  find('server-restart').disabled = issues.length !== 0;
+  renderReasons('service-restart-blocker', issues);
+  renderEvents();
+
+  const key = JSON.stringify([snapshot.physical, snapshot.virtual, loaders]);
+  if (key === renderedDiagnostics) return;
+  renderedDiagnostics = key;
+  find('diagnostics-axes-empty').hidden = names.some((name) => snapshot.virtual[name] || snapshot.physical[name]);
+  find('diagnostics-axes').replaceChildren(...names.map((name) => {
+    const physical = snapshot.physical[name];
+    const virtual = snapshot.virtual[name];
+    const difference = feedbackCell('위치 차이 (실제 − 가상)');
+    const delta = physical && virtual ? (physical.position - virtual.position).toFixed(3) + ' mm' : '—';
+    difference.append(description('span', delta, 'position-delta'));
+    return deviceRow(name, axisDiagnostic('실제', physical), axisDiagnostic('가상', virtual), difference);
   }));
-  find('setup-devices').replaceChildren(...setup.devices.map((device) => {
-    const row = document.createElement('tr');
-    row.setAttribute('role', 'row');
-    const name = document.createElement('th');
-    name.scope = 'row';
-    name.setAttribute('role', 'rowheader');
-    name.textContent = device.name;
-    row.append(name, setupDeviceCell(device, 'virtual'), setupDeviceCell(device, 'physical'));
-    return row;
+  const loaderEntries = Object.entries(loaders);
+  find('diagnostics-loaders-empty').hidden = loaderEntries.some(([, loader]) =>
+    loader.physical?.feedback || loader.virtual?.feedback);
+  find('diagnostics-loaders').replaceChildren(...loaderEntries.map(([name, loader]) =>
+    deviceRow(name, loaderDiagnostic('실제', loader.physical), loaderDiagnostic('가상', loader.virtual))));
+}
+
+function recordEvent(title, detail) {
+  events = [{time: Date.now(), title, detail}, ...events].slice(0, 6);
+}
+
+function observeSnapshot(previous, next) {
+  if (!previous || !fresh) recordEvent(previous ? 'HMI 상태 갱신 재개' : 'HMI 상태 수신 시작');
+  if (previous?.connected !== next.connected) {
+    recordEvent(next.connected ? 'Motion Server 연결' : 'Motion Server 단절');
+  }
+  if (previous && previous.authority !== next.authority) {
+    recordEvent(next.authority ? '제어권 획득' : '제어권 해제');
+  }
+  if (next.fault !== previous?.fault) {
+    if (next.fault) recordEvent('Fault 발생', next.fault);
+    else if (previous?.fault) recordEvent('Fault 해제');
+  }
+  if (next.activity === 'initialize' && previous?.activity !== 'initialize') {
+    recordEvent('초기화 시작');
+  } else if (previous?.activity === 'initialize' && next.activity !== 'initialize') {
+    recordEvent('초기화 종료', next.fault || next.notice);
+  }
+  const restart = next.diagnostics?.restart;
+  if (restart && restart.phase !== previous?.diagnostics?.restart?.phase) {
+    recordEvent('Motion Server 재시작', restart.detail);
+  }
+}
+
+function renderEvents() {
+  if (renderedEvents === events) return;
+  renderedEvents = events;
+  const list = find('diagnostic-events');
+  list.hidden = !events.length;
+  find('diagnostic-events-empty').hidden = Boolean(events.length);
+  list.replaceChildren(...events.map(({time, title, detail}) => {
+    const item = document.createElement('li');
+    const timestamp = description('time', receivedTime.format(time));
+    timestamp.dateTime = new Date(time).toISOString();
+    const event = document.createElement('div');
+    event.append(description('strong', title));
+    if (detail) event.append(description('p', detail));
+    item.append(timestamp, event);
+    return item;
   }));
 }
 
@@ -217,18 +384,23 @@ function render() {
   const sync = snapshot.target_mode === 'Sync';
   const ready = fresh && snapshot.connected && snapshot.state === 'Ready' && !snapshot.activity;
   const allowed = ready && hmi && snapshot.authority;
-  find('connection').textContent = !fresh
-    ? `상태 갱신 중단 · 마지막 값 · ${receivedTime.format(lastReceivedAt)} 수신`
-    : snapshot.connected ? 'Motion Server 연결' : 'Motion Server 연결 끊김';
+  showTone(find('connection'), snapshot.connected ? '연결' : '단절', fresh && snapshot.connected ? 'good' : 'warning');
+  showTone(find('hmi-stream'), fresh ? '정상' : '중단 · ' + receivedTime.format(lastReceivedAt), fresh ? 'good' : 'warning');
   find('state').textContent = snapshot.state;
+  find('state').dataset.state = snapshot.state;
+  find('operation-mode').textContent = snapshot.operation_mode;
   find('target-summary').textContent = sync ? 'Sync · 실제·가상 장치' : 'DT · 가상 장치';
-  find('target-mode').value = snapshot.target_mode;
-  find('target-mode').disabled = !ready;
+  for (const button of document.querySelectorAll('[data-target-mode]')) {
+    button.disabled = !ready;
+    button.setAttribute('aria-pressed', String(button.dataset.targetMode === snapshot.target_mode));
+  }
   find('axis-heading').textContent = sync ? '실제·가상 축' : '가상 축';
-  find('source').textContent = snapshot.source;
   find('authority').textContent = snapshot.authority ? '보유' : '없음';
-  find('pendant').textContent = snapshot.pendant_connected ? '연결' : '연결 안 됨';
-  find('fault').textContent = snapshot.fault || '';
+  showTone(find('pendant'), snapshot.pendant_connected ? '연결' : '연결 안 됨',
+    fresh && snapshot.pendant_connected ? 'good' : 'warning');
+  showTone(find('fault'), snapshot.fault || '', 'error');
+  find('system-summary').hidden = fresh && Boolean(snapshot.fault);
+  showTone(find('system-summary'), fresh ? 'Fault 없음' : '상태 갱신 중단', fresh ? 'good' : 'warning');
   if (snapshot.notice && snapshot.notice !== lastServerNotice) {
     find('notice').textContent = snapshot.notice;
   }
@@ -265,10 +437,9 @@ function render() {
     Loader: {virtual: snapshot.loader, physical: snapshot.physical_loader},
   } : {});
   renderLoaders(loaders, sync, allowed, ready);
-  if (snapshot.device_setup) {
+  renderDiagnostics(loaders);
+  if (!find('device-setup').hidden) {
     renderDeviceSetup(snapshot.device_setup, sync);
-  } else {
-    find('setup-sync-status').textContent = 'Device Setup 상태를 받지 못했습니다.';
   }
   const selection = selectedTargets();
   find('pp').disabled = !allowed || !selection.length ||
@@ -276,12 +447,17 @@ function render() {
       || (sync && !snapshot.physical[name]?.enabled) || !Number.isFinite(position));
   find('enable-all').disabled = !allowed ||
     names.some((name) => !snapshot.virtual[name] || (sync && !snapshot.physical[name]));
-  for (const button of document.querySelectorAll('[data-source]')) button.disabled = !ready;
+  for (const button of document.querySelectorAll('[data-source]')) {
+    button.disabled = !ready;
+    button.setAttribute('aria-pressed', String(button.dataset.source === snapshot.source));
+  }
   const changeAuthority = fresh && snapshot.connected && !snapshot.activity &&
     ['Ready', 'Fault'].includes(snapshot.state);
   find('claim').disabled = !changeAuthority || snapshot.authority;
   find('release').disabled = !changeAuthority || !snapshot.authority;
-  find('initialize').disabled = !fresh || snapshot.activity === 'initialize';
+  find('claim').hidden = snapshot.authority;
+  find('release').hidden = !snapshot.authority;
+  find('initialize').disabled = !fresh || ['initialize', 'restart_server'].includes(snapshot.activity);
   find('recover').disabled = !fresh || snapshot.state !== 'Fault' || Boolean(snapshot.activity);
 }
 
@@ -293,7 +469,9 @@ function selectedTargets() {
 function connect() {
   const socket = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/state');
   socket.onmessage = ({data}) => {
-    snapshot = JSON.parse(data);
+    const next = JSON.parse(data);
+    observeSnapshot(snapshot, next);
+    snapshot = next;
     lastFrame = performance.now();
     lastReceivedAt = Date.now();
     fresh = true;
@@ -303,11 +481,17 @@ function connect() {
     render();
   };
   socket.onclose = () => {
-    fresh = false;
-    release();
-    render();
+    interruptStateUpdates();
     setTimeout(connect, 500);
   };
+}
+
+function interruptStateUpdates() {
+  if (!fresh) return;
+  fresh = false;
+  recordEvent('HMI 상태 갱신 중단');
+  release();
+  render();
 }
 
 async function startJog(name, direction) {
@@ -354,10 +538,19 @@ find('disable').onclick = () => send('disable', {axes: names});
 find('stop').onclick = () => { release(); send('stop'); };
 find('initialize').onclick = () => send('initialize');
 find('recover').onclick = () => send('recover');
-find('target-mode').onchange = (event) => {
-  send('target_mode', {target_mode: event.target.value});
-  render();
+const restartDialog = find('restart-dialog');
+find('server-restart').onclick = () => {
+  restartDialog.returnValue = '';
+  restartDialog.showModal();
 };
+restartDialog.addEventListener('close', () => {
+  if (restartDialog.returnValue === 'restart' && fresh && !find('server-restart').disabled) {
+    send('restart_server');
+  }
+});
+for (const button of document.querySelectorAll('[data-target-mode]')) {
+  button.onclick = () => send('target_mode', {target_mode: button.dataset.targetMode});
+}
 find('pendant-mode').onchange = (event) => send('pendant_setup', {pendant_mode: event.target.value});
 find('pendant-axis').onchange = (event) => send('pendant_setup', {pendant_axis: event.target.value});
 find('pendant-loader').onchange = (event) => send('pendant_setup', {pendant_loader: event.target.value});
@@ -367,9 +560,7 @@ find('move').onsubmit = (event) => {
 };
 setInterval(() => {
   if (fresh && performance.now() - lastFrame >= snapshot.period_ms * snapshot.missed_frames) {
-    fresh = false;
-    release();
-    render();
+    interruptStateUpdates();
   }
 }, 50);
 showPage();

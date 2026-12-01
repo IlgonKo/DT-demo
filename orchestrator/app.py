@@ -12,6 +12,7 @@ from orchestrator.core.system_controller import SystemController
 from orchestrator.devices.device_manager import AXES, DeviceManager, LoaderMapping
 from orchestrator.interfaces.hmi.api import router
 from orchestrator.interfaces.motion_server.client import MotionServerInterface
+from orchestrator.interfaces.omniverse.publisher import OmniverseInterface
 from orchestrator.interfaces.pendant.input import read_pendant
 
 
@@ -35,6 +36,7 @@ async def lifespan(app):
     controller = SystemController(
         devices, stop_timeout=float(os.environ.get('DT_STOP_SECONDS', '2')), pv_speed=pv_speed,
         init_timeout=float(os.environ.get('DT_INIT_SECONDS', '5')),
+        restart_timeout=float(os.environ.get('DT_RESTART_SECONDS', '15')),
     )
     devices.motion = MotionServerInterface(
         os.environ['DT_MOTION_HOST'],
@@ -44,8 +46,17 @@ async def lifespan(app):
         controller.disconnected,
     )
     app.state.controller = controller
+    omniverse_host = os.environ.get('DT_OMNIVERSE_HOST')
+    omniverse_port = os.environ.get('DT_OMNIVERSE_PORT')
+    if bool(omniverse_host) != bool(omniverse_port):
+        raise ValueError('DT_OMNIVERSE_HOST and DT_OMNIVERSE_PORT must be set together')
+    omniverse = (OmniverseInterface(devices, omniverse_host, int(omniverse_port),
+                                   float(os.environ.get('DT_OMNIVERSE_PERIOD_MS', '50')))
+                 if omniverse_host else None)
     tasks = [asyncio.create_task(devices.motion.run()),
              asyncio.create_task(controller.monitor_hold())]
+    if omniverse:
+        tasks.append(asyncio.create_task(omniverse.run()))
     if os.environ.get('DT_PENDANT') == '1':
         tasks.append(asyncio.create_task(read_pendant(controller)))
     try:

@@ -14,7 +14,7 @@ router = APIRouter()
 
 class Command(BaseModel):
     action: Literal['authority', 'enable', 'disable', 'home', 'pp', 'jog', 'loader',
-                    'stop', 'initialize', 'recover', 'source', 'pendant_setup', 'target_mode']
+                    'stop', 'initialize', 'recover', 'source', 'pendant_setup', 'target_mode', 'restart_server']
     enabled: bool | None = None
     direction: Literal['positive', 'negative'] | None = None
     loader_direction: Literal['initial', 'opposite'] | None = None

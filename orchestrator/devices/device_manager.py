@@ -3,6 +3,7 @@ import json
 import math
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from time import time_ns
 from types import MappingProxyType
 
 from orchestrator.interfaces.motion_server.client import MotionRejected
@@ -198,10 +199,15 @@ class DeviceManager:
 
     def clear_feedback(self):
         self.process_data_valid = False
+        self.feedback_received_ns = None
+        self.server_initialized = False
+        self.server_runtime = None
+        self.bus_statuswords = ()
         self.axis_feedback = MappingProxyType({side: MappingProxyType({}) for side in SIDES['Sync']})
         self.loaders = MappingProxyType({})
 
     def update(self, feedback):
+        received_ns = time_ns()
         self.version += 1
         self.authority = object_field(feedback, 'command_authority').get('owned_by_this_client') is True
         health = object_field(feedback, 'server_health')
@@ -211,11 +217,15 @@ class DeviceManager:
             if health.get('diagnostic_level') == 'fault' else None
         )
         self.clear_feedback()
-        if feedback.get('process_data_valid') is not True or health.get('initialized') is not True:
+        self.server_initialized = health.get('initialized') is True
+        self.server_runtime = health.get('runtime_state')
+        if feedback.get('process_data_valid') is not True or not self.server_initialized:
             return
         self.process_data_valid = True
+        self.feedback_received_ns = received_ns
         arrays = [sequence_field(feedback, name) for name in
                   ('actual_positions', 'actual_velocities', 'statuswords')]
+        self.bus_statuswords = tuple(arrays[2])
         by_side = {}
         for side, mapping in self.axis_mapping.items():
             axes = {}
@@ -307,6 +317,30 @@ class DeviceManager:
         return loader.outputs_off or (
             not require_outputs_off and loader.at_commanded_endpoint(loader.endpoint)
         )
+
+    def restart_issues(self, bus=None, *, servo_off=False):
+        if not self.process_data_valid:
+            return ['유효한 버스 피드백이 필요합니다.']
+        words = self.bus_statuswords
+        if bus is not None:
+            words = sequence_field(bus, 'statuswords')
+            if (bus.get('connected') is not True or bus.get('wkc_ok') is not True
+                    or bus.get('axis_count') != len(words) or len(words) != len(self.bus_statuswords)):
+                return ['정상 EtherCAT 버스와 전체 축 피드백을 확인하세요.']
+        if not words or any(type(word) is not int or not 0 <= word <= 0xFFFF for word in words):
+            return ['전체 버스 축의 유효한 Statusword가 필요합니다.']
+        issues = []
+        for index, word in enumerate(words):
+            axis = AxisState(0, 0, word)
+            if axis.moving:
+                issues.append(f'Axis Index {index} 정지 미확인')
+            if servo_off and axis.enabled:
+                issues.append(f'Axis Index {index} Servo On')
+            if not servo_off and axis.fault:
+                issues.append(f'Axis Index {index} Fault')
+        issues.extend(f'{target_label(*target)} 정지 미확인' for target in self.loader_mappings
+                      if not self.loader_stopped(target, require_outputs_off=servo_off))
+        return issues
 
     async def command_loader(self, direction=None, *, target=None):
         target = ('virtual', self.default_loader) if target is None else target

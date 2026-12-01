@@ -1,0 +1,76 @@
+import asyncio
+import json
+import logging
+import math
+import socket
+from ipaddress import ip_address
+
+from orchestrator.devices.device_manager import AXES
+
+
+logger = logging.getLogger(__name__)
+
+
+class OmniverseInterface:
+    def __init__(self, devices, host, port, period_ms=50):
+        address = ip_address(host)
+        if not 1 <= port <= 65535:
+            raise ValueError('DT_OMNIVERSE_PORT must be between 1 and 65535')
+        if not math.isfinite(period_ms) or period_ms <= 0:
+            raise ValueError('DT_OMNIVERSE_PERIOD_MS must be positive and finite')
+        self.devices = devices
+        self.destination = (str(address), port)
+        self.family = socket.AF_INET6 if address.version == 6 else socket.AF_INET
+        self.period = period_ms / 1000
+        self.axes = tuple(name for name in AXES if name in devices.axis_mapping['virtual'])
+        self.loaders = tuple(target for target in devices.loader_targets('DT')
+                             if target in devices.loader_mappings)
+
+    def datagrams(self):
+        received_ns = self.devices.feedback_received_ns
+        if received_ns is None:
+            return []
+        sec, nanosec = divmod(received_ns, 1_000_000_000)
+        header = {'stamp': {'sec': sec, 'nanosec': nanosec}, 'frame_id': ''}
+        axes = self.devices.axis_feedback['virtual']
+        loaders = [self.devices.loaders.get(target) for target in self.loaders]
+        messages = []
+        if self.axes and all(name in axes for name in self.axes):
+            messages.append({'type': 'joint_state', 'data': {
+                'header': header, 'name': self.axes,
+                'position': [axes[name].position / 1000 for name in self.axes],
+                'velocity': [], 'effort': [],
+            }})
+        if loaders and all(loader is not None for loader in loaders):
+            messages.append({'type': 'loader_state', 'data': {
+                'header': header, 'name': [name for _, name in self.loaders],
+                'unload_sensor': [loader.initial_sensor for loader in loaders],
+                'load_sensor': [loader.opposite_sensor for loader in loaders],
+                'unload_valve': [loader.initial_output for loader in loaders],
+                'load_valve': [loader.opposite_output for loader in loaders],
+            }})
+        return [json.dumps(message, ensure_ascii=False, allow_nan=False).encode('utf-8')
+                for message in messages]
+
+    async def run(self):
+        loop = asyncio.get_running_loop()
+        deadline = loop.time()
+        send_failed = False
+        with socket.socket(self.family, socket.SOCK_DGRAM) as sender:
+            sender.setblocking(False)
+            while True:
+                for datagram in self.datagrams():
+                    try:
+                        await loop.sock_sendto(sender, datagram, self.destination)
+                    except OSError as error:
+                        if not send_failed:
+                            logger.warning('Omniverse UDP send failed: %s', error)
+                        send_failed = True
+                        break
+                else:
+                    send_failed = False
+                deadline += self.period
+                now = loop.time()
+                if deadline <= now:
+                    deadline = now + self.period
+                await asyncio.sleep(deadline - now)
