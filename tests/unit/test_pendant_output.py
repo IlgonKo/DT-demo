@@ -1,0 +1,104 @@
+import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock, call
+
+from orchestrator.devices.device_manager import DeviceManager
+from orchestrator.interfaces.pendant.output import OutputIntent, PendantOutput, output_intent
+
+
+class PendantOutputIntentTest(unittest.TestCase):
+    def setUp(self):
+        self.devices = DeviceManager({'X': 3, 'Y': 4, 'Z': 5}, physical_mapping={'X': 0, 'Y': 1, 'Z': 2})
+        self.devices.motion = SimpleNamespace(connected=True)
+        self.controller = SimpleNamespace(devices=self.devices, target_mode='DT', state='Ready', execution=None)
+
+    def feed(self, *, physical_x=0x27, virtual_x=0x27, valid=True, level='normal', authority=True):
+        self.devices.update({
+            'process_data_valid': valid,
+            'server_health': {'initialized': True, 'diagnostic_level': level},
+            'command_authority': {'owned_by_this_client': authority},
+            'actual_positions': [0.0] * 6,
+            'actual_velocities': [0.0] * 6,
+            'statuswords': [physical_x, 0x23, 0x23, virtual_x, 0x23, 0x23],
+        })
+
+    def test_output_priority_and_dt_sync_axis_scope(self):
+        self.feed(physical_x=0x127)
+        self.assertEqual(output_intent(self.controller), OutputIntent('authority', False, False))
+        self.feed(physical_x=0x123, virtual_x=0x23)
+        self.assertEqual(output_intent(self.controller), OutputIntent('authority', False, False))
+
+        self.controller.target_mode = 'Sync'
+        self.assertEqual(output_intent(self.controller), OutputIntent('moving', False, True))
+        self.controller.execution = SimpleNamespace(action='home')
+        self.assertEqual(output_intent(self.controller), OutputIntent('homing', False, True))
+        self.feed(physical_x=0x127, level='alarm')
+        self.assertEqual(output_intent(self.controller), OutputIntent('warning', False, True))
+        self.feed(physical_x=0x1A7)
+        self.assertEqual(output_intent(self.controller), OutputIntent('warning', False, True))
+        self.feed(physical_x=0x127, virtual_x=0x08, level='alarm')
+        self.assertEqual(output_intent(self.controller), OutputIntent('fault', True, True))
+
+    def test_system_fault_uses_red_without_axis_alarm_and_invalid_feedback_stops_motion_vibration(self):
+        self.feed(authority=False)
+        self.assertEqual(output_intent(self.controller), OutputIntent('connected', False, False))
+        self.controller.state = 'Fault'
+        self.assertEqual(output_intent(self.controller), OutputIntent('fault', False, False))
+        self.feed(virtual_x=0x127, valid=False)
+        self.devices.motion.connected = False
+        self.assertEqual(output_intent(self.controller), OutputIntent('fault'))
+
+
+class PendantOutputTest(unittest.TestCase):
+    def setUp(self):
+        self.device = Mock()
+        self.output = PendantOutput({})
+
+    def test_one_axis_alarm_pulse_and_return_to_latest_motion(self):
+        self.output.update(self.device, OutputIntent('authority', False, False), 0)
+        self.device.set_led.assert_called_once_with((0, 63, 63))
+        self.output.update(self.device, OutputIntent('moving', False, True), 0.1)
+        self.output.update(self.device, OutputIntent('moving', False, True), 0.2)
+        self.device.rumble.assert_called_once_with(0.05, 0.10, 0)
+        self.output.update(self.device, OutputIntent('fault', True, True), 0.3)
+        self.device.set_led.assert_called_with((89, 0, 0))
+        self.output.update(self.device, OutputIntent('fault', True, True), 0.6)
+        self.device.set_led.assert_called_with((0, 0, 0))
+        self.output.update(self.device, OutputIntent('fault', True, True), 2.4)
+        self.output.update(self.device, OutputIntent('fault', True, False), 2.5)
+        self.assertEqual(self.device.rumble.call_args_list, [
+            call(0.05, 0.10, 0), call(0.80, 1.00, 2000), call(0.05, 0.10, 0),
+        ])
+        self.device.stop_rumble.assert_called_once_with()
+
+    def test_feedback_loss_stops_rumble_and_does_not_replay_latched_fault(self):
+        self.output.update(self.device, OutputIntent('authority', False, False), 0)
+        self.output.update(self.device, OutputIntent('fault', True, False), 0.1)
+        self.output.update(self.device, OutputIntent('fault'), 0.2)
+        self.device.stop_rumble.assert_called_once_with()
+        self.output.clear(self.device)
+        new_device = Mock()
+        self.output.update(new_device, OutputIntent('fault', True, False), 0.3)
+        new_device.set_led.assert_called_once_with((89, 0, 0))
+        new_device.rumble.assert_not_called()
+
+    def test_led_failure_does_not_block_rumble_or_shutdown(self):
+        self.device.set_led.side_effect = RuntimeError('LED failed')
+        with self.assertLogs('orchestrator.interfaces.pendant.output', 'WARNING') as logs:
+            self.output.update(self.device, OutputIntent('moving', False, True), 0.1)
+            self.output.clear(self.device)
+        self.assertEqual(len(logs.output), 1)
+        self.device.rumble.assert_called_once_with(0.05, 0.10, 0)
+        self.device.stop_rumble.assert_called_once_with()
+        self.device.set_led.assert_called_with((0, 0, 0))
+
+    def test_config_accepts_overrides_and_rejects_invalid_values(self):
+        output = PendantOutput({
+            'lightbar': {'brightness': 0.5, 'states': {'authority': {'color': '#008080'}}},
+            'haptics': {'enabled': False},
+        })
+        output.update(self.device, OutputIntent('authority', False, True), 0)
+        self.device.set_led.assert_called_once_with((0, 64, 64))
+        self.device.rumble.assert_not_called()
+        with self.assertRaisesRegex(ValueError, 'brightness'):
+            PendantOutput({'lightbar': {'brightness': 1.1}})

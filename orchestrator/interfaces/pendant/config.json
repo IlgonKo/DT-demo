@@ -27,5 +27,22 @@
     "x": true,
     "y": false,
     "z": true
+  },
+  "haptics": {
+    "enabled": true,
+    "motion": {"low_frequency": 0.05, "high_frequency": 0.1},
+    "alarm": {"low_frequency": 0.8, "high_frequency": 1.0, "duration_ms": 2000}
+  },
+  "lightbar": {
+    "enabled": true,
+    "brightness": 0.35,
+    "states": {
+      "fault": {"color": "#FF0000", "blink_period_ms": 500},
+      "warning": {"color": "#FFB400", "blink_period_ms": 1000},
+      "homing": {"color": "#A03CFF", "blink_period_ms": 1000},
+      "moving": {"color": "#0091DC", "blink_period_ms": 0},
+      "authority": {"color": "#00B4B4", "blink_period_ms": 0},
+      "connected": {"color": "#0050FF", "blink_period_ms": 0}
+    }
   }
 }

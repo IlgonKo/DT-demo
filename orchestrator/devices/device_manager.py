@@ -216,6 +216,7 @@ class DeviceManager:
         self.feedback_received_ns = None
         self.server_initialized = False
         self.server_runtime = None
+        self.server_warning = False
         self.bus_statuswords = ()
         self.axis_feedback = MappingProxyType({side: MappingProxyType({}) for side in SIDES['Sync']})
         self.loaders = MappingProxyType({})
@@ -233,6 +234,7 @@ class DeviceManager:
         self.clear_feedback()
         self.server_initialized = health.get('initialized') is True
         self.server_runtime = health.get('runtime_state')
+        self.server_warning = health.get('diagnostic_level') == 'alarm'
         if feedback.get('process_data_valid') is not True or not self.server_initialized:
             return
         self.process_data_valid = True

@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
 
 from orchestrator.interfaces.pendant.input import PendantInput, read_pendant
+from orchestrator.interfaces.pendant.output import OutputIntent
 
 
 class PendantMappingTest(unittest.TestCase):
@@ -17,10 +18,12 @@ class PendantMappingTest(unittest.TestCase):
         reader.joystick = SimpleNamespace(
             get_axis={0: 0.4, 1: -0.8, 3: -0.5, 4: 0.7}.__getitem__,
             get_button=lambda index: index in {2, 15},
+            set_led=Mock(return_value=True),
         )
         self.assertEqual(reader.poll(), ((0.8, 0.4, 0.5), 0.4, True, {'fault_reset', 'mode_toggle'}))
 
 
+@patch('orchestrator.interfaces.pendant.input.output_intent', new=lambda _: OutputIntent())
 class PendantReconnectTest(unittest.IsolatedAsyncioTestCase):
     async def test_loader_buttons_work_with_l2_held_and_sticks_neutral(self):
         neutral = (0.0, 0.0, 0.0)

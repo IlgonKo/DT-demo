@@ -3,10 +3,12 @@ import json
 import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from time import monotonic
 from uuid import uuid4
 
 from orchestrator.core.system_controller import CommandRejected
 from orchestrator.devices.device_manager import AXES
+from orchestrator.interfaces.pendant.output import OutputIntent, PendantOutput, output_intent
 
 
 class PendantInput:
@@ -14,6 +16,8 @@ class PendantInput:
         default_config = Path(__file__).with_name('config.json')
         config = json.loads(Path(os.environ.get('DT_PENDANT_CONFIG', default_config))
                             .read_text(encoding='utf-8'))
+        self.output = PendantOutput(config)
+        self.output_intent = OutputIntent()
         profiles = json.loads(default_config.with_name('device_profiles.json').read_text(encoding='utf-8'))
         mapping = profiles['profiles'][config['device']['profile']]['mapping']
         actions = config['actions']
@@ -51,6 +55,8 @@ class PendantInput:
     def open(self):
         os.environ.setdefault('SDL_VIDEODRIVER', 'dummy')
         os.environ.setdefault('SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS', '1')
+        if self.output.lightbar_enabled or self.output.haptics_enabled:
+            os.environ.setdefault('SDL_JOYSTICK_HIDAPI_PS5_RUMBLE', '1')
         import pygame
 
         self.pygame = pygame
@@ -75,29 +81,38 @@ class PendantInput:
         removed = False
         for event in pygame.event.get():
             if event.type == pygame.JOYDEVICEREMOVED and event.instance_id == self.instance_id:
-                self.joystick = None
-                self.instance_id = None
+                self.detach()
                 removed = True
         if removed:
+            self.output.update(None, self.output_intent, monotonic())
             return None
         try:
             if self.joystick is None:
                 self.find_joystick()
             if self.joystick is None:
+                self.output.update(None, self.output_intent, monotonic())
                 return None
-            return (
+            sample = (
                 tuple(self.joystick.get_axis(index) * sign for index, sign in self.axes),
                 self.joystick.get_axis(self.jog[0]) * self.jog[1],
                 self.joystick.get_axis(self.trigger) > self.trigger_threshold,
                 {action for action, index in self.buttons.items() if self.joystick.get_button(index)},
             )
         except pygame.error:
-            self.joystick = None
-            self.instance_id = None
+            self.detach()
             return None
+        self.output.update(self.joystick, self.output_intent, monotonic())
+        return sample
+
+    def detach(self):
+        if self.joystick is not None:
+            self.output.clear(self.joystick)
+        self.joystick = None
+        self.instance_id = None
 
     def close(self):
         if hasattr(self, 'pygame'):
+            self.detach()
             self.pygame.quit()
 
 
@@ -121,6 +136,7 @@ async def read_pendant(controller):
     try:
         await loop.run_in_executor(worker, reader.open)
         while True:
+            reader.output_intent = output_intent(controller)
             sample = await loop.run_in_executor(worker, reader.poll)
             controller.pendant_connected = sample is not None
             if sample is None:

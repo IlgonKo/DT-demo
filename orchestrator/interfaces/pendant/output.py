@@ -1,0 +1,166 @@
+import logging
+import re
+from dataclasses import dataclass
+
+from orchestrator.devices.device_manager import AXES
+
+
+LOG = logging.getLogger(__name__)
+LIGHT_STATES = {
+    'fault': ('#FF0000', 500),
+    'warning': ('#FFB400', 1000),
+    'homing': ('#A03CFF', 1000),
+    'moving': ('#0091DC', 0),
+    'authority': ('#00B4B4', 0),
+    'connected': ('#0050FF', 0),
+    'off': ('#000000', 0),
+}
+
+
+@dataclass(frozen=True)
+class OutputIntent:
+    light: str = 'off'
+    axis_fault: bool | None = None
+    axis_moving: bool = False
+
+
+def output_intent(controller):
+    devices = controller.devices
+    connected = devices.motion.connected
+    states = {}
+    if connected and devices.process_data_valid:
+        states = {
+            (side, name): axis for (side, name), axis in devices.axis_states(AXES, controller.target_mode).items()
+            if name in devices.axis_mapping[side]
+        }
+    known_axes = [axis for axis in states.values() if axis is not None]
+    axis_fault = any(axis.fault for axis in known_axes)
+    moving = any(axis.moving for axis in known_axes)
+    if controller.state == 'Fault' or devices.server_fault or axis_fault:
+        light = 'fault'
+    elif connected and (devices.server_warning or any(axis.statusword & 0x0080 for axis in known_axes)):
+        light = 'warning'
+    elif connected and controller.execution and controller.execution.action == 'home':
+        light = 'homing'
+    elif moving:
+        light = 'moving'
+    elif connected and devices.authority:
+        light = 'authority'
+    elif connected:
+        light = 'connected'
+    else:
+        light = 'off'
+    # Unknown feedback does not count as an axis Fault clearing.
+    fault_known = axis_fault or bool(states and len(known_axes) == len(states))
+    return OutputIntent(light, axis_fault if fault_known else None, moving)
+
+
+def fraction(value, field):
+    if type(value) not in (int, float) or not 0 <= value <= 1:
+        raise ValueError(f'{field} must be between 0 and 1')
+    return value
+
+
+def enabled(settings, field):
+    value = settings.get('enabled', True)
+    if not isinstance(value, bool):
+        raise ValueError(f'{field}.enabled must be a boolean')
+    return value
+
+
+def rumble_strength(settings, name, low, high):
+    return (fraction(settings.get('low_frequency', low), f'haptics.{name}.low_frequency'),
+            fraction(settings.get('high_frequency', high), f'haptics.{name}.high_frequency'))
+
+
+class PendantOutput:
+    def __init__(self, config):
+        lightbar = config.get('lightbar', {})
+        haptics = config.get('haptics', {})
+        self.lightbar_enabled = enabled(lightbar, 'lightbar')
+        self.haptics_enabled = enabled(haptics, 'haptics')
+        brightness = fraction(lightbar.get('brightness', 0.35), 'lightbar.brightness')
+        states = lightbar.get('states', {})
+        if set(states) - LIGHT_STATES.keys():
+            raise ValueError('Unknown Pendant lightbar state')
+        self.lights = {}
+        for name, (default_color, default_period) in LIGHT_STATES.items():
+            setting = states.get(name, {})
+            color = setting.get('color', default_color)
+            period = setting.get('blink_period_ms', default_period)
+            if not isinstance(color, str) or not re.fullmatch(r'#[0-9a-fA-F]{6}', color):
+                raise ValueError(f'lightbar.states.{name}.color must use #RRGGBB')
+            if type(period) is not int or period < 0:
+                raise ValueError(f'lightbar.states.{name}.blink_period_ms must be a nonnegative integer')
+            rgb = tuple(round(int(color[index:index + 2], 16) * brightness) for index in (1, 3, 5))
+            self.lights[name] = rgb, period / 1000
+        self.motion_rumble = (*rumble_strength(haptics.get('motion', {}), 'motion', 0.05, 0.10), 0)
+        alarm = haptics.get('alarm', {})
+        duration = alarm.get('duration_ms', 2000)
+        if type(duration) is not int or duration <= 0:
+            raise ValueError('haptics.alarm.duration_ms must be a positive integer')
+        self.alarm_rumble = (*rumble_strength(alarm, 'alarm', 0.80, 1.00), duration)
+        self.previous_axis_fault = None
+        self.failed_methods = set()
+        self.light_state = None
+        self.light_since = 0.0
+        self.applied_color = None
+        self.rumble_mode = 'off'
+        self.alarm_until = 0.0
+
+    def update(self, joystick, intent, now):
+        if joystick is None or intent.axis_fault is None:
+            self.alarm_until = 0.0
+        elif intent.axis_fault and self.previous_axis_fault is False:
+            self.alarm_until = now + self.alarm_rumble[2] / 1000
+            self.rumble_mode = None
+        if intent.axis_fault is not None:
+            self.previous_axis_fault = intent.axis_fault
+        if joystick is None:
+            return
+        if self.lightbar_enabled:
+            self.update_light(joystick, intent.light, now)
+        if self.haptics_enabled:
+            self.update_rumble(joystick, intent.axis_moving, now)
+
+    def update_light(self, joystick, state, now):
+        if state != self.light_state:
+            self.light_state, self.light_since = state, now
+        color, period = self.lights[state]
+        if state == 'off' or (period and (now - self.light_since) % period >= period / 2):
+            color = (0, 0, 0)
+        if color != self.applied_color:
+            self.invoke(joystick, 'set_led', color)
+            self.applied_color = color
+
+    def update_rumble(self, joystick, moving, now):
+        mode = 'alarm' if now < self.alarm_until else 'motion' if moving else 'off'
+        if mode == self.rumble_mode:
+            return
+        if mode == 'off':
+            self.invoke(joystick, 'stop_rumble')
+        else:
+            effect = self.alarm_rumble if mode == 'alarm' else self.motion_rumble
+            self.invoke(joystick, 'rumble', *effect)
+        self.rumble_mode = mode
+
+    def clear(self, joystick):
+        if self.haptics_enabled:
+            self.invoke(joystick, 'stop_rumble')
+        if self.lightbar_enabled:
+            self.invoke(joystick, 'set_led', (0, 0, 0))
+        self.light_state = self.applied_color = None
+        self.alarm_until = 0.0
+        self.rumble_mode = 'off'
+        self.failed_methods.clear()
+
+    def invoke(self, joystick, method, *args):
+        try:
+            if getattr(joystick, method)(*args) is not False:
+                return
+            detail = 'unsupported by the connected controller'
+        except (AttributeError, OSError, RuntimeError, TypeError, ValueError, OverflowError) as error:
+            detail = str(error)
+        if method not in self.failed_methods:
+            LOG.warning('Pendant %s: %s', method, detail)
+            self.failed_methods.add(method)
