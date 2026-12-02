@@ -64,7 +64,12 @@
         <div class="actions"><h2>수동 운전</h2><span class="tag" id="target-summary">DT · 가상 장치</span></div>
         <div class="mode-controls">
           <label class="mode-field">Pendant 모드
-            <select id="pendant-mode" disabled><option value="Single">단축 Jog</option><option value="Multi">다축 PV</option></select>
+            <select id="pendant-mode" disabled>
+              <option value="Single">단축 Jog</option>
+              <option value="Multi">다축 PV</option>
+              <option value="Alignment">State Alignment</option>
+              <option value="ParameterSync">Parameter Sync</option>
+            </select>
           </label>
           <label class="mode-field">단축 대상
             <select id="pendant-axis" disabled><option>X</option><option>Y</option><option>Z</option></select>
@@ -206,6 +211,7 @@
           <p id="system-summary" class="signal">상태 수신 대기</p>
           <p id="fault" role="alert"></p>
           <p id="notice" role="status"></p>
+          <p id="pendant-status" role="status" hidden></p>
           <p id="pv" role="status" hidden></p>
         </div>
         <div class="actions common-actions">

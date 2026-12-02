@@ -118,7 +118,7 @@ class ManualController:
                                    timeout=self.jog_ack_timeout)
             await asyncio.Future()
         elif action == 'pv':
-            await self.run_pv(execution)
+            await self.run_pv(execution, data.get('pv_speed', self.pv_speed))
         elif action == 'recover':
             targets = self.devices.axis_targets(axes, mode)
             faulted = tuple(target for target in targets
@@ -127,7 +127,7 @@ class ManualController:
                 await self.devices.command_axis_group('fault_reset', faulted)
             await wait(lambda states: all(not axis.moving and not axis.fault for axis in states.values()))
 
-    async def run_pv(self, execution):
+    async def run_pv(self, execution, pv_speed):
         names = execution.axes
         mode = execution.target_mode
         targets = self.devices.axis_targets(names, mode)
@@ -146,13 +146,13 @@ class ManualController:
                 version = self.devices.version
                 velocities = {}
                 for name in names:
-                    requested = execution.inputs[name] * self.pv_speed
+                    requested = execution.inputs[name] * pv_speed
                     speed = requested
                     status = {'requested': requested}
                     if mode == 'DT':
                         limit = limits[name]
                         speed = pv_velocity(execution.inputs[name], self.devices.axis_feedback['virtual'][name],
-                                            limit, self.pv_speed)
+                                            limit, pv_speed)
                         status.update(lower=limit.lower, upper=limit.upper)
                     velocities[name] = speed
                     self.pv_status[name] = status | {'commanded': speed}

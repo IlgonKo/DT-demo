@@ -6,19 +6,26 @@ from pathlib import Path
 from time import monotonic
 from uuid import uuid4
 
-from orchestrator.core.system_controller import CommandRejected
+from orchestrator.core.system_controller import PENDANT_MODES, CommandRejected
 from orchestrator.devices.device_manager import AXES
 from orchestrator.interfaces.pendant.output import OutputIntent, PendantOutput, output_intent
 
 
+PARAMETER_APPLY_HOLD = 1.0
+SETUP_MODES = {'Alignment', 'ParameterSync'}
+
+
+def load_pendant_config():
+    default_config = Path(__file__).with_name('config.json')
+    return json.loads(Path(os.environ.get('DT_PENDANT_CONFIG', default_config)).read_text(encoding='utf-8'))
+
+
 class PendantInput:
-    def __init__(self):
-        default_config = Path(__file__).with_name('config.json')
-        config = json.loads(Path(os.environ.get('DT_PENDANT_CONFIG', default_config))
-                            .read_text(encoding='utf-8'))
+    def __init__(self, config=None):
+        config = load_pendant_config() if config is None else config
         self.output = PendantOutput(config)
         self.output_intent = OutputIntent()
-        profiles = json.loads(default_config.with_name('device_profiles.json').read_text(encoding='utf-8'))
+        profiles = json.loads(Path(__file__).with_name('device_profiles.json').read_text(encoding='utf-8'))
         mapping = profiles['profiles'][config['device']['profile']]['mapping']
         actions = config['actions']
         enable = actions['enable']
@@ -37,9 +44,10 @@ class PendantInput:
             'homing': 'HOME', 'stop': 'STOP',
             'loader_initial': 'LOADER_INITIAL', 'loader_opposite': 'LOADER_OPPOSITE',
         }
-        for name, env_key in [('fault_reset', 'FAULT_RESET'), ('mode_toggle', 'MODE_TOGGLE')]:
+        for name in ('fault_reset', 'mode_toggle', 'speed_up', 'speed_down',
+                     'select_left', 'select_right', 'parameter_direction'):
             if name in actions:
-                button_actions[name] = env_key
+                button_actions[name] = name.upper()
         self.buttons = {
             name: int(os.environ.get(f'DT_PENDANT_{env_key}', mapping['buttons'][actions[name]]))
             for name, env_key in button_actions.items()
@@ -116,8 +124,58 @@ class PendantInput:
             self.pygame.quit()
 
 
-async def read_pendant(controller):
-    reader = PendantInput()
+def button_step(buttons, pressed, increase, decrease):
+    if increase in pressed and decrease not in buttons:
+        return 1
+    if decrease in pressed and increase not in buttons:
+        return -1
+    return 0
+
+
+def request_setup(controller, action, axis=None, side=None):
+    try:
+        controller.configure_devices(action, axis, side, source='Pendant')
+    except CommandRejected as error:
+        controller.notice = str(error)
+
+
+def set_pendant(controller, **fields):
+    try:
+        controller.change_pendant(source='Pendant', **fields)
+    except CommandRejected as error:
+        controller.notice = str(error)
+
+
+def parameter_buttons(controller, buttons, pressed, started, now):
+    if buttons & {'select_left', 'select_right', 'parameter_direction'}:
+        axis_step = button_step(buttons, pressed, 'select_right', 'select_left')
+        fields = {}
+        if axis_step:
+            index = AXES.index(controller.pendant_parameter_axis)
+            fields['parameter_axis'] = AXES[(index + axis_step) % len(AXES)]
+        if 'parameter_direction' in pressed:
+            fields['parameter_side'] = 'virtual' if controller.pendant_parameter_side == 'physical' else 'physical'
+        if fields:
+            set_pendant(controller, **fields)
+        return None
+    if not controller.devices.authority:
+        if 'homing' in pressed:
+            controller.notice = 'Parameter Sync에 Motion Server 제어권이 필요합니다.'
+        return None
+    if 'homing' in pressed:
+        return now
+    if started is None:
+        return None
+    elapsed = now - started
+    if 'homing' in buttons and elapsed < PARAMETER_APPLY_HOLD:
+        return started
+    action = 'parameter_apply' if elapsed >= PARAMETER_APPLY_HOLD else 'parameter_compare'
+    request_setup(controller, action, controller.pendant_parameter_axis, controller.pendant_parameter_side)
+    return None
+
+
+async def read_pendant(controller, config=None):
+    reader = PendantInput(config)
     loop = asyncio.get_running_loop()
     # SDL device discovery and hotplug can block. Keep it off the TCP/lease loop.
     worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix='dt-pendant')
@@ -125,6 +183,7 @@ async def read_pendant(controller):
     previous_buttons = None
     hold = None
     selection = None
+    parameter_started = None
 
     def dispatch(action, **data):
         try:
@@ -141,9 +200,11 @@ async def read_pendant(controller):
             controller.pendant_connected = sample is not None
             if sample is None:
                 controller.input_lost('Pendant')
+                controller.pendant_input_neutral = False
                 active = armed = previous_trigger = False
                 hold = None
                 previous_buttons = None
+                parameter_started = None
             else:
                 sticks, jog, trigger, buttons = sample
                 pressed = buttons if previous_buttons is None else buttons - previous_buttons
@@ -154,11 +215,16 @@ async def read_pendant(controller):
                 if current != selection:
                     armed = False
                     selection = current
-                multi = current[0] == 'Multi'
+                    parameter_started = None
+                mode = current[0]
+                multi = mode == 'Multi'
+                setup_mode = mode in SETUP_MODES
                 axes = AXES if multi else (current[1],)
                 raw = sticks if multi else (jog,)
                 neutral = all(abs(value) < 0.2 for value in raw)
                 all_sticks_neutral = all(abs(value) < 0.2 for value in (*sticks, jog))
+                settled = all_sticks_neutral and not trigger and not previous_trigger
+                controller.pendant_input_neutral = settled
                 inputs = {name: scale_stick(value) for name, value in zip(axes, raw)}
                 if 'stop' in pressed:
                     dispatch('stop')
@@ -171,13 +237,21 @@ async def read_pendant(controller):
                         controller.input_lost('Pendant')
                     armed = False
                     hold = None
+                    parameter_started = None
                 elif not active or not armed:
-                    armed = neutral and not trigger and not buttons
-                elif 'mode_toggle' in pressed and not stop and not trigger and not previous_trigger and all_sticks_neutral:
-                    try:
-                        controller.change_pendant(mode='Single' if multi else 'Multi', source='Pendant')
-                    except CommandRejected:
-                        pass
+                    armed = (all_sticks_neutral if setup_mode else neutral) and not trigger and not buttons
+                elif 'mode_toggle' in pressed and not stop and settled:
+                    parameter_started = None
+                    next_mode = PENDANT_MODES[(PENDANT_MODES.index(mode) + 1) % len(PENDANT_MODES)]
+                    set_pendant(controller, mode=next_mode)
+                elif setup_mode:
+                    if stop or not settled or controller.state != 'Ready':
+                        parameter_started = None
+                    elif mode == 'ParameterSync':
+                        parameter_started = parameter_buttons(controller, buttons, pressed, parameter_started,
+                                                              monotonic())
+                    elif 'homing' in pressed:
+                        request_setup(controller, 'alignment')
                 else:
                     if trigger != previous_trigger and not stop:
                         dispatch('enable' if trigger else 'disable', axes=axes)
@@ -186,8 +260,13 @@ async def read_pendant(controller):
                     if not stop:
                         if 'homing' in pressed and not multi:
                             dispatch('home', axes=axes)
+                        if controller.state == 'Ready' and neutral:
+                            if multi and (step := button_step(buttons, pressed, 'speed_up', 'speed_down')):
+                                set_pendant(controller, speed_step=step)
+                            if step := button_step(buttons, pressed, 'select_right', 'select_left'):
+                                set_pendant(controller, loader='Loader1' if step < 0 else 'Loader2')
                         loader_buttons = buttons & {'loader_initial', 'loader_opposite'}
-                        if neutral and len(loader_buttons) == 1:
+                        if neutral and len(loader_buttons) == 1 and not pressed & {'select_left', 'select_right'}:
                             button = next(iter(loader_buttons))
                             if button in pressed:
                                 dispatch('loader', direction=button.removeprefix('loader_'))
@@ -212,6 +291,7 @@ async def read_pendant(controller):
     finally:
         controller.input_lost('Pendant')
         controller.pendant_connected = False
+        controller.pendant_input_neutral = False
         try:
             await loop.run_in_executor(worker, reader.close)
         finally:

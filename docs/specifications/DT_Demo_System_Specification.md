@@ -678,13 +678,13 @@ System Controller는 연결·제어권, 다른 작업의 종료, DT/Sync와 무�
 
 다축 PV의 속도 단계는 D-pad 위·아래를 기본으로 사용한다. 스틱 중립에서 새로 누를 때마다 한 단계씩 변경하며 L2를 누른 상태에서도 허용한다. 기본 단계는 5%, 10%, 25%, 50%, 100%이고 시작 배율은 10%다. 버튼 매핑·단계 목록·시작 배율은 Pendant 설정으로 변경할 수 있다. 100% 기준 속도는 `DT_PV_SPEED_MM_S`로 설정하며 기본값은 10 mm/s다. HMI는 선택 배율과 축당 최대 요청 속도를 표시한다.
 
-Loader 선택은 D-pad 왼쪽 Loader1, 오른쪽 Loader2를 기본으로 한다. 단축 Jog와 다축 PV에서 Ready 및 스틱 중립일 때 선택할 수 있으며 L2 상태와 관계없이 HMI의 Pendant Loader와 선택을 공유한다. 선택 후 L1 또는 R1을 새로 눌러 이동을 요청한다. D-pad 속도 단계와 Loader 선택은 구현 예정이다.
+Loader 선택은 D-pad 왼쪽 Loader1, 오른쪽 Loader2를 기본으로 한다. 단축 Jog와 다축 PV에서 Ready 및 스틱 중립일 때 선택할 수 있으며 L2 상태와 관계없이 HMI의 Pendant Loader와 선택을 공유한다. 선택 후 L1 또는 R1을 새로 눌러 이동을 요청한다.
 
 Pendant가 조작 소스인 Ready 상태에서 L2를 놓고 모든 조작 스틱을 중립에 두면 터치패드 클릭으로 단축 Jog → 다축 PV → State Alignment → Parameter Sync → 단축 Jog 순으로 전환한다. 단축 Jog에서 △는 선택 축 Homing이며, State Alignment에서 △는 기존 접수 조건에 따라 정렬을 요청한다.
 
-Parameter Sync에서는 D-pad 왼쪽·오른쪽으로 X·Y·Z 중 축을 선택하고 ×로 가상 → 실제와 실제 → 가상 방향을 전환한다. △를 짧게 눌러 비교하고 결과 확인 후 △를 길게 눌러 같은 축·방향의 비교 결과를 적용한다. HMI는 현재 Pendant 모드와 Parameter Sync의 선택 축·방향, 비교 결과 및 적용 상태를 표시한다. Parameter Save와 PDO 비교는 HMI Device Setup에서 별도로 수행한다.
+Parameter Sync에서는 D-pad 왼쪽·오른쪽으로 X·Y·Z 중 축을 순환하고 ×로 가상 → 실제와 실제 → 가상 방향을 전환한다. △를 짧게 눌러 비교하고 결과 확인 후 △를 1초 이상 눌러 같은 축·방향의 비교 결과를 적용한다. 축이나 방향을 변경한 뒤에는 새 비교가 필요하다. HMI는 현재 Pendant 모드와 Parameter Sync의 선택 축·방향, 비교 결과 및 적용 상태를 표시한다. Parameter Save와 PDO 비교는 HMI Device Setup에서 별도로 수행한다.
 
-State Alignment와 Parameter Sync 모드에서는 스틱 이동과 L2 Servo On을 차단한다. ○ 공통 Stop과 □ Fault Reset은 네 모드에서 공통으로 사용한다. Fault 상태에서 L2를 놓고 스틱을 중립에 둔 뒤 □를 새로 눌러 Fault Reset을 요청한다. 4모드 순환과 두 설정 모드의 Pendant 실행은 구현 예정이다. [Pendant 모드 사양](../design/orchestrator/modules/pendant-interface.md#pendant-4모드-순환)
+State Alignment와 Parameter Sync 모드에서는 스틱 이동과 L2 Servo On을 차단한다. ○ 공통 Stop과 □ Fault Reset은 네 모드에서 공통으로 사용한다. Fault 상태에서 L2를 놓고 스틱을 중립에 둔 뒤 □를 새로 눌러 Fault Reset을 요청한다. [Pendant 모드 사양](../design/orchestrator/modules/pendant-interface.md#pendant-4모드-순환)
 
 ### 13.3 LED·햅틱
 

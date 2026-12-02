@@ -5,6 +5,9 @@ const rows = new Map();
 const loaderCards = new Map();
 const endpoints = {initial: 'Unload', opposite: 'Load'};
 const stopLabels = {pending: '확인 중', confirmed: '확인됨', unconfirmed: '미확인'};
+const pendantModes = {Single: '단축 Jog', Multi: '다축 PV', Alignment: 'State Alignment', ParameterSync: 'Parameter Sync'};
+const copyDirections = {physical: '실제 → 가상', virtual: '가상 → 실제'};
+const speedFormat = new Intl.NumberFormat('ko-KR', {maximumFractionDigits: 4});
 let snapshot;
 let lastFrame = 0;
 let lastReceivedAt;
@@ -14,6 +17,7 @@ let hold;
 let renderedSetup;
 let renderedSetupOperation;
 let renderedDiagnostics;
+let pendantPair;
 let events = [];
 let renderedEvents;
 const pages = ['manual-control', 'device-setup', 'diagnostics'];
@@ -294,7 +298,9 @@ function renderSetupOperation(setup, ready) {
   const save = setup?.axis_blockers?.[axis]?.[saveSide];
   const alignment = setup?.alignment_blockers;
   const available = ready && snapshot.authority;
-  const matches = result?.axis === axis && result?.source_side === direction;
+  const preview = setup && Object.hasOwn(setup, 'parameter_preview')
+    ? setup.parameter_preview : result;
+  const matches = preview?.axis === axis && preview?.source_side === direction;
   find('parameter-compare').disabled = find('pdo-compare').disabled = !available || !pair || Boolean(pair.length);
   find('parameter-apply').disabled = find('parameter-compare').disabled ||
     operation?.action !== 'parameter_compare' || operation.phase !== 'complete' || !matches;
@@ -336,6 +342,41 @@ function renderSetupOperation(setup, ready) {
     output.append(setupTable(headings, Object.entries(parameterLabels).map(([key, label]) =>
       [label, result.source[key] + ' ' + result.units[key], result.target[key] + ' ' + result.units[key]])));
   }
+}
+
+function renderPendantStatus(ready) {
+  const mode = snapshot.pendant_mode;
+  const status = find('pendant-status');
+  find('pendant-mode').value = mode;
+  find('pendant-axis').value = snapshot.pendant_axis;
+  find('pendant-mode').disabled = !ready || (snapshot.source === 'Pendant' &&
+    snapshot.pendant_connected && snapshot.pendant_input_neutral === false);
+  find('pendant-axis').disabled = !ready || mode !== 'Single';
+  status.hidden = !snapshot.pendant_connected && snapshot.source !== 'Pendant';
+  const text = [pendantModes[mode]];
+  if (mode === 'Multi' && Number.isFinite(snapshot.pendant_pv_max_speed)) {
+    text.push(speedFormat.format(snapshot.pendant_pv_scale * 100) + '%',
+      '축당 최대 요청 ' + speedFormat.format(snapshot.pendant_pv_max_speed) + ' mm/s');
+  }
+  if (mode === 'ParameterSync') {
+    const axis = snapshot.pendant_parameter_axis;
+    const side = snapshot.pendant_parameter_side;
+    text.push(axis, copyDirections[side]);
+    const key = snapshot.source === 'Pendant' && axis && side ? axis + ':' + side : null;
+    if (key && key !== pendantPair) {
+      find('setup-axis').value = axis;
+      find('setup-direction').value = side;
+    }
+    pendantPair = key;
+  } else {
+    pendantPair = null;
+  }
+  const operation = snapshot.device_setup?.operation;
+  if ((mode === 'Alignment' && operation?.action === 'alignment') ||
+      (mode === 'ParameterSync' && ['parameter_compare', 'parameter_apply'].includes(operation?.action))) {
+    text.push(operation.detail);
+  }
+  status.textContent = text.filter(Boolean).join(' · ');
 }
 
 function axisDiagnostic(label, axis) {
@@ -502,10 +543,7 @@ function render() {
     find('notice').textContent = snapshot.notice;
   }
   lastServerNotice = snapshot.notice;
-  find('pendant-mode').value = snapshot.pendant_mode;
-  find('pendant-axis').value = snapshot.pendant_axis;
-  find('pendant-mode').disabled = !ready;
-  find('pendant-axis').disabled = !ready || snapshot.pendant_mode === 'Multi';
+  renderPendantStatus(ready);
   const entries = Object.entries(snapshot.pv);
   find('pv').hidden = !entries.length;
   find('pv').textContent = entries.map(([name, s]) =>
@@ -533,7 +571,7 @@ function render() {
   const loaders = snapshot.loaders ?? (snapshot.loader ? {
     Loader: {virtual: snapshot.loader, physical: snapshot.physical_loader},
   } : {});
-  renderLoaders(loaders, sync, allowed, ready);
+  renderLoaders(loaders, sync, allowed, ready && ['Single', 'Multi'].includes(snapshot.pendant_mode));
   renderDiagnostics(loaders);
   if (!find('device-setup').hidden) {
     renderDeviceSetup(snapshot.device_setup, sync);

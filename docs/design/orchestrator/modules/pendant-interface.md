@@ -24,13 +24,13 @@ Jog/PV 조작 중 Pendant 입력이 끊기면 해당 동작을 Orchestrator가 �
 
 ## DualSense 기본 키맵
 
-키맵은 확정한 Pendant 4모드의 조작을 한 장에 표시한다. 파랑은 현재 구현, 노랑은 구현 예정이다.
+키맵은 Pendant 4모드의 조작을 한 장에 표시한다.
 
-![현재 구현과 구현 예정 조작을 표시한 DT Demo DualSense 4모드 최종 키맵](../assets/dualsense-button-map.png)
+![DT Demo DualSense 4모드 키맵](../assets/dualsense-button-map.png)
 
 기본 다축 PV는 왼쪽 스틱 상하 X, 왼쪽 스틱 좌우 Y, 오른쪽 스틱 상하 Z다. `config.json`에서 `axes`와 `invert`로 다축 조작의 축과 방향, `jog`로 단축 Jog의 스틱 입력과 방향을 설정한다. 단축 Jog는 기본적으로 왼쪽 스틱 좌우로 HMI에서 선택한 축을 움직인다.
 
-Loader 선택의 기본 매핑은 D-pad 왼쪽 Loader1, 오른쪽 Loader2다. 단축 Jog와 다축 PV에서 동일하게 적용하며 Ready에서 조작 스틱이 중립이면 L2를 누른 상태에서도 선택할 수 있다. HMI의 Pendant Loader와 같은 선택 상태를 사용한다. 선택 뒤 L1 또는 R1을 새로 눌러 이동을 요청한다. 단축 대상 축은 HMI에서 선택한다. D-pad의 Loader 선택과 속도 단계는 구현 예정이다.
+Loader 선택의 기본 매핑은 D-pad 왼쪽 Loader1, 오른쪽 Loader2다. 단축 Jog와 다축 PV에서 동일하게 적용하며 Ready에서 조작 스틱이 중립이면 L2를 누른 상태에서도 선택할 수 있다. HMI의 Pendant Loader와 같은 선택 상태를 사용한다. 선택 뒤 L1 또는 R1을 새로 눌러 이동을 요청한다. 단축 대상 축은 HMI에서 선택한다.
 
 ## Pendant 4모드 순환
 
@@ -41,13 +41,13 @@ Loader 선택의 기본 매핑은 D-pad 왼쪽 Loader1, 오른쪽 Loader2다. �
 | 단축 Jog | 왼쪽 스틱 좌우로 선택 축 Jog, △로 선택 축 Homing |
 | 다축 PV | 스틱으로 X·Y·Z 조작, D-pad 위·아래로 PV 속도 단계 변경 |
 | State Alignment | △를 새로 누르면 정렬을 요청한다. 기존 State Alignment 접수 조건을 적용한다. |
-| Parameter Sync | D-pad 왼쪽·오른쪽으로 X·Y·Z 중 대상 축을 선택한다. ×를 누를 때마다 가상 → 실제와 실제 → 가상 방향을 전환한다. △를 짧게 눌러 비교하고 결과 확인 후 △를 길게 눌러 같은 축·방향의 비교 결과를 적용한다. |
+| Parameter Sync | D-pad 왼쪽·오른쪽으로 X·Y·Z 대상 축을 순환한다. ×를 누를 때마다 가상 → 실제와 실제 → 가상 방향을 전환한다. △를 짧게 눌러 비교하고 결과 확인 후 △를 1초 이상 눌러 같은 축·방향의 비교 결과를 적용한다. |
 
 State Alignment와 Parameter Sync 모드에서는 스틱 이동과 L2 Servo On을 차단한다. ○ 공통 Stop과 □ Fault Reset은 모든 Pendant 모드에서 공통으로 사용한다. □는 Fault 상태에서 L2를 놓고 조작 스틱을 중립에 둔 뒤 새로 누르면 HMI와 같은 Fault Reset을 요청한다.
 
 HMI에는 현재 Pendant 모드를 표시한다. Parameter Sync 모드에서는 선택한 축과 복사 방향을 항상 표시하고 비교 결과와 적용 상태를 확인할 수 있게 한다. Parameter Save와 PDO 비교는 HMI Device Setup의 별도 조작이다.
 
-4모드 순환과 State Alignment·Parameter Sync의 Pendant 실행은 구현 예정이다. 현재 실행은 HMI Device Setup에서 수행한다.
+State Alignment와 Parameter Sync는 HMI Device Setup에서도 요청할 수 있다. Pendant의 축이나 방향을 변경하면 이전 비교 결과의 적용 자격을 초기화한다.
 
 ## 다축 PV 속도 단계
 

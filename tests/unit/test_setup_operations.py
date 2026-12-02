@@ -117,6 +117,38 @@ class DeviceSetupTest(unittest.IsolatedAsyncioTestCase):
             'assignment': '0x1600', 'bits': 48, 'mapping': ['0x6040:00 (16 bit)', '0x607A:00 (32 bit)'],
         }])
 
+    async def test_pendant_parameter_apply_requires_preview_for_current_axis_and_direction(self):
+        self.controller.change_source('Pendant')
+        self.controller.pendant_connected = True
+        with self.assertRaisesRegex(CommandRejected, 'L2를 놓고'):
+            self.controller.change_pendant(mode='ParameterSync')
+        self.controller.pendant_input_neutral = True
+        self.controller.change_pendant(mode='ParameterSync', source='Pendant')
+        with self.assertRaisesRegex(CommandRejected, '수동 이동과 Servo On'):
+            self.controller.dispatch('enable', 'Pendant')
+        with self.assertRaisesRegex(CommandRejected, 'Pendant 모드'):
+            self.controller.configure_devices('alignment', source='Pendant')
+        with self.assertRaisesRegex(CommandRejected, '먼저 비교'):
+            self.controller.configure_devices('parameter_apply', 'X', 'physical', source='Pendant')
+
+        def compare(axis, side):
+            return {'axis': axis, 'source_side': side}
+
+        self.controller.setup.parameter_comparison = AsyncMock(side_effect=compare)
+        self.controller.setup.apply_parameters = AsyncMock()
+        self.controller.configure_devices('parameter_compare', 'X', 'physical', source='Pendant')
+        await self.controller.task
+        self.assertEqual(self.controller.snapshot()['device_setup']['parameter_preview'], compare('X', 'physical'))
+        self.controller.change_pendant(parameter_axis='Y', parameter_side='virtual', source='Pendant')
+        self.assertIsNone(self.controller.snapshot()['device_setup']['parameter_preview'])
+        with self.assertRaisesRegex(CommandRejected, '먼저 비교'):
+            self.controller.configure_devices('parameter_apply', 'Y', 'virtual', source='Pendant')
+        self.controller.configure_devices('parameter_compare', 'Y', 'virtual', source='Pendant')
+        await self.controller.task
+        self.controller.configure_devices('parameter_apply', 'Y', 'virtual', source='Pendant')
+        await self.controller.task
+        self.controller.setup.apply_parameters.assert_awaited_once_with(compare('Y', 'virtual'))
+
     async def test_alignment_enables_and_moves_only_virtual_axes(self):
         self.devices.motion.request.return_value = {'software_position_limits': [-50, 50]}
         self.feed(reference_sensors=(False, False), reference_coils=(True, False))

@@ -145,6 +145,10 @@ class SyncRoutingTest(unittest.IsolatedAsyncioTestCase):
         self.controller.change_target_mode('Sync')
         self.feed(statuswords=[0x23] * 6)
         self.controller.change_source('Pendant')
+        self.controller.change_pendant(mode='Multi', source='Pendant')
+        self.assertEqual(self.controller.snapshot()['pendant_pv_max_speed'], 1)
+        self.controller.change_pendant(speed_step=1, source='Pendant')
+        self.assertEqual(self.controller.snapshot()['pendant_pv_max_speed'], 2.5)
         self.controller.dispatch('enable', 'Pendant', axes=('X', 'Y', 'Z'))
         await self.wait_for_request('system/axes/enable')
         self.feed()
@@ -157,7 +161,7 @@ class SyncRoutingTest(unittest.IsolatedAsyncioTestCase):
         self.feed()
         await self.wait_for_request('system/axes/stop')
         self.devices.motion.request.assert_any_await(
-            'system/axes/move_vel', axes=[2, 0, 1, 5, 3, 4], velocities=[10, -5, 0, 10, -5, 0],
+            'system/axes/move_vel', axes=[2, 0, 1, 5, 3, 4], velocities=[2.5, -1.25, 0, 2.5, -1.25, 0],
         )
         self.feed()
         await self.controller.task

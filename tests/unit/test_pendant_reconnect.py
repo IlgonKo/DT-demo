@@ -1,7 +1,7 @@
 import asyncio
 import os
 import unittest
-from itertools import chain, repeat
+from itertools import chain, count, repeat
 from queue import Empty, Queue
 from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
@@ -17,10 +17,13 @@ class PendantMappingTest(unittest.TestCase):
         reader.pygame = SimpleNamespace(event=SimpleNamespace(get=lambda: []))
         reader.joystick = SimpleNamespace(
             get_axis={0: 0.4, 1: -0.8, 3: -0.5, 4: 0.7}.__getitem__,
-            get_button=lambda index: index in {2, 15},
+            get_button=lambda index: index in {0, 2, 11, 12, 13, 14, 15},
             set_led=Mock(return_value=True),
         )
-        self.assertEqual(reader.poll(), ((0.8, 0.4, 0.5), 0.4, True, {'fault_reset', 'mode_toggle'}))
+        self.assertEqual(reader.poll(), ((-0.8, 0.4, 0.5), 0.4, True, {
+            'parameter_direction', 'fault_reset', 'speed_up', 'speed_down', 'select_left', 'select_right',
+            'mode_toggle',
+        }))
 
 
 @patch('orchestrator.interfaces.pendant.input.output_intent', new=lambda _: OutputIntent())
@@ -157,13 +160,14 @@ class PendantReconnectTest(unittest.IsolatedAsyncioTestCase):
             neutral,
             ((0.6, 0.0, 0.0), 0.0, False, {'mode_toggle'}),
             neutral, toggle, toggle, neutral, neutral, toggle,
+            neutral, neutral, toggle, neutral, neutral, toggle,
         ], repeat(toggle))
         received = asyncio.Event()
         reader = Mock(poll=Mock(side_effect=lambda: next(samples)))
         controller = SimpleNamespace(
             source='Pendant', state='Ready', pendant_connected=False,
             pendant_mode='Single', pendant_axis='X',
-            devices=SimpleNamespace(motion=SimpleNamespace(connected=True)),
+            devices=SimpleNamespace(motion=SimpleNamespace(connected=True), authority=True),
             dispatch=Mock(), hold=Mock(), input_lost=Mock(),
         )
 
@@ -178,11 +182,100 @@ class PendantReconnectTest(unittest.IsolatedAsyncioTestCase):
             try:
                 await asyncio.wait_for(received.wait(), 2)
                 self.assertEqual(controller.change_pendant.call_args_list, [
-                    call(mode='Multi', source='Pendant'), call(mode='Single', source='Pendant'),
+                    call(mode='Multi', source='Pendant'), call(mode='Alignment', source='Pendant'),
+                    call(mode='ParameterSync', source='Pendant'), call(mode='Single', source='Pendant'),
                 ])
                 self.assertEqual(controller.dispatch.call_args_list, [
                     call('enable', 'Pendant', axes=('X',)), call('disable', 'Pendant', axes=('X',)),
                 ])
+            finally:
+                task.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await task
+
+    async def test_multi_dpad_changes_speed_and_selects_loader_on_fresh_neutral_input(self):
+        def sample(*buttons, sticks=(0.0, 0.0, 0.0)):
+            return sticks, 0.0, True, set(buttons)
+
+        neutral = ((0.0, 0.0, 0.0), 0.0, False, set())
+        samples = chain([
+            neutral, sample(), sample('speed_up', 'speed_down'), sample(),
+            sample('speed_up'), sample('speed_up'), sample(),
+            sample('speed_down', sticks=(0.25, 0.0, 0.0)), sample(),
+            sample('speed_down'), sample(), sample('select_right', 'loader_opposite'),
+            sample('loader_opposite'), sample(),
+        ], repeat(sample('loader_opposite')))
+        received = asyncio.Event()
+
+        def dispatch(action, _, **fields):
+            if action == 'loader':
+                received.set()
+
+        reader = Mock(poll=Mock(side_effect=lambda: next(samples)))
+        controller = SimpleNamespace(
+            source='Pendant', state='Ready', pendant_connected=False,
+            pendant_mode='Multi', pendant_axis='X',
+            devices=SimpleNamespace(motion=SimpleNamespace(connected=True)),
+            dispatch=Mock(side_effect=dispatch), hold=Mock(), input_lost=Mock(), change_pendant=Mock(),
+        )
+        with patch('orchestrator.interfaces.pendant.input.PendantInput', return_value=reader):
+            task = asyncio.create_task(read_pendant(controller))
+            try:
+                await asyncio.wait_for(received.wait(), 2)
+                self.assertEqual(controller.change_pendant.call_args_list, [
+                    call(speed_step=1, source='Pendant'), call(speed_step=-1, source='Pendant'),
+                    call(loader='Loader2', source='Pendant'),
+                ])
+                self.assertEqual(controller.dispatch.call_args_list, [
+                    call('enable', 'Pendant', axes=('X', 'Y', 'Z')), call('loader', 'Pendant', direction='opposite'),
+                ])
+            finally:
+                task.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await task
+
+    async def test_setup_buttons_only_request_settings_in_their_modes(self):
+        neutral = ((0.0, 0.0, 0.0), 0.0, False, set())
+        trigger = ((0.0, 0.0, 0.0), 0.0, True, set())
+        triangle = ((0.0, 0.0, 0.0), 0.0, False, {'homing'})
+        toggle = ((0.0, 0.0, 0.0), 0.0, False, {'mode_toggle'})
+        select = ((0.0, 0.0, 0.0), 0.0, False, {'select_right', 'parameter_direction'})
+        samples = chain([
+            neutral, trigger, neutral, neutral, triangle, triangle, neutral, toggle, neutral, neutral,
+            select, neutral, triangle, neutral, triangle, *repeat(triangle, 15),
+        ], repeat(neutral))
+        received = asyncio.Event()
+        controller = SimpleNamespace(
+            source='Pendant', state='Ready', pendant_connected=False,
+            pendant_mode='Alignment', pendant_axis='X',
+            pendant_parameter_axis='X', pendant_parameter_side='physical',
+            devices=SimpleNamespace(motion=SimpleNamespace(connected=True), authority=True),
+            dispatch=Mock(), hold=Mock(), input_lost=Mock(),
+        )
+
+        def set_pendant(*, source, **fields):
+            for key, value in fields.items():
+                setattr(controller, 'pendant_' + key, value)
+
+        def configure(action, axis, side, *, source):
+            if action == 'parameter_apply':
+                received.set()
+
+        controller.change_pendant = Mock(side_effect=set_pendant)
+        controller.configure_devices = Mock(side_effect=configure)
+        reader = Mock(poll=Mock(side_effect=lambda: next(samples)))
+        clock = count(step=0.1)
+        with (patch('orchestrator.interfaces.pendant.input.PendantInput', return_value=reader),
+              patch('orchestrator.interfaces.pendant.input.monotonic', side_effect=lambda: next(clock))):
+            task = asyncio.create_task(read_pendant(controller))
+            try:
+                await asyncio.wait_for(received.wait(), 2)
+                self.assertEqual(controller.configure_devices.call_args_list, [
+                    call('alignment', None, None, source='Pendant'),
+                    call('parameter_compare', 'Y', 'virtual', source='Pendant'),
+                    call('parameter_apply', 'Y', 'virtual', source='Pendant'),
+                ])
+                controller.dispatch.assert_not_called()
             finally:
                 task.cancel()
                 with self.assertRaises(asyncio.CancelledError):

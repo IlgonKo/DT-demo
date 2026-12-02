@@ -21,7 +21,7 @@ class Command(BaseModel):
     loader_name: str | None = Field(default=None, min_length=1, max_length=80)
     positions: dict[Axis, FiniteFloat] | None = None
     axes: list[Axis] | None = None
-    pendant_mode: Literal['Single', 'Multi'] | None = None
+    pendant_mode: Literal['Single', 'Multi', 'Alignment', 'ParameterSync'] | None = None
     pendant_axis: Axis | None = None
     pendant_loader: str | None = Field(default=None, min_length=1, max_length=80)
     source: Literal['HMI', 'Pendant'] | None = None

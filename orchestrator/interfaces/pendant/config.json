@@ -20,14 +20,21 @@
     "stop": "circle",
     "fault_reset": "square",
     "mode_toggle": "touchpad",
+    "speed_up": "dpad_up",
+    "speed_down": "dpad_down",
+    "select_left": "dpad_left",
+    "select_right": "dpad_right",
+    "parameter_direction": "cross",
     "loader_initial": "l1",
     "loader_opposite": "r1"
   },
   "invert": {
-    "x": true,
+    "x": false,
     "y": false,
     "z": true
   },
+  "speed_scales": [0.05, 0.1, 0.25, 0.5, 1.0],
+  "speed_scale_default": 0.1,
   "haptics": {
     "enabled": true,
     "motion": {"low_frequency": 0.05, "high_frequency": 0.1},

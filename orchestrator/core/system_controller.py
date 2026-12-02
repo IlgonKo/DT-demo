@@ -11,6 +11,7 @@ MOTION_ACTIONS = {'home', 'pp', 'jog', 'pv', 'loader'}
 AXIS_MOTION_ACTIONS = MOTION_ACTIONS - {'loader'}
 OPERATING_ACTIONS = MOTION_ACTIONS | {'enable', 'alignment'}
 SETUP_ACTIONS = {'parameter_compare', 'parameter_apply', 'parameter_save', 'pdo_compare', 'alignment'}
+PENDANT_MODES = ('Single', 'Multi', 'Alignment', 'ParameterSync')
 
 
 class CommandRejected(Exception):
@@ -19,7 +20,8 @@ class CommandRejected(Exception):
 
 class SystemController:
     def __init__(self, devices, stop_timeout=2.0, hold_timeout=0.5, pv_speed=10.0,
-                 init_timeout=5.0, restart_timeout=15.0):
+                 init_timeout=5.0, restart_timeout=15.0, speed_scales=(0.05, 0.1, 0.25, 0.5, 1.0),
+                 speed_scale_default=0.1):
         if not math.isfinite(init_timeout) or init_timeout <= 0:
             raise ValueError('DT_INIT_SECONDS must be positive and finite')
         self.devices = devices
@@ -40,6 +42,16 @@ class SystemController:
         self.pendant_mode = 'Single'
         self.pendant_axis = AXES[0]
         self.pendant_loader = devices.default_loader
+        self.pendant_parameter_axis = AXES[0]
+        self.pendant_parameter_side = 'physical'
+        self.pendant_input_neutral = False
+        if (not isinstance(speed_scales, (list, tuple)) or not speed_scales
+                or not all(type(scale) in (int, float) and 0 < scale <= 1 for scale in speed_scales)
+                or list(speed_scales) != sorted(set(speed_scales))
+                or type(speed_scale_default) not in (int, float) or speed_scale_default not in speed_scales):
+            raise ValueError('Pendant 속도 단계는 0보다 크고 1 이하인 오름차순 값이며 시작 배율을 포함해야 합니다.')
+        self.speed_scales = tuple(speed_scales)
+        self.speed_index = self.speed_scales.index(speed_scale_default)
         self.fault = None
         self.notice = None
         self.execution = None
@@ -212,27 +224,56 @@ class SystemController:
             raise CommandRejected(', '.join(dict.fromkeys(issues)))
         self.target_mode = mode
 
-    def change_pendant(self, mode=None, axis=None, loader=None, *, source='HMI'):
+    def change_pendant(self, mode=None, axis=None, loader=None, *, source='HMI',
+                       speed_step=None, parameter_axis=None, parameter_side=None):
         self.require_ready()
         if source == 'Pendant':
             if self.source != 'Pendant':
                 raise CommandRejected('Pendant가 조작 소스로 선택되어 있어야 합니다.')
-            issues = self.mode_readiness_issues(self.target_mode)
-            if issues:
-                raise CommandRejected(', '.join(issues))
+        if mode is not None and mode not in PENDANT_MODES:
+            raise CommandRejected('유효한 Pendant 모드를 선택하세요.')
+        if mode is not None and mode != self.pendant_mode:
+            if self.source == 'Pendant' and self.pendant_connected and not self.pendant_input_neutral:
+                raise CommandRejected('L2를 놓고 조작 스틱을 중립에 두세요.')
+            if source == 'Pendant':
+                issues = self.mode_readiness_issues(self.target_mode)
+                if issues:
+                    raise CommandRejected(', '.join(issues))
         if loader is not None and loader not in self.devices.loader_names:
             raise CommandRejected('유효한 Loader를 선택하세요.')
+        if speed_step is not None and (self.pendant_mode != 'Multi' or speed_step not in (-1, 1)):
+            raise CommandRejected('다축 PV에서 속도 단계를 변경할 수 있습니다.')
+        if parameter_axis is not None or parameter_side is not None:
+            if (self.pendant_mode != 'ParameterSync'
+                    or (parameter_axis is not None and parameter_axis not in AXES)
+                    or (parameter_side is not None and parameter_side not in SIDES['Sync'])):
+                raise CommandRejected('Parameter Sync의 대상 축과 복사 방향을 확인하세요.')
+            if parameter_axis is not None and parameter_axis != self.pendant_parameter_axis:
+                self.pendant_parameter_axis = parameter_axis
+                self.parameter_preview = None
+            if parameter_side is not None and parameter_side != self.pendant_parameter_side:
+                self.pendant_parameter_side = parameter_side
+                self.parameter_preview = None
         if mode is not None:
             self.pendant_mode = mode
         if axis is not None:
             self.pendant_axis = axis
         if loader is not None:
             self.pendant_loader = loader
+        if speed_step is not None:
+            self.speed_index = max(0, min(self.speed_index + speed_step, len(self.speed_scales) - 1))
 
     def configure_devices(self, action, axis=None, side=None, *, source='HMI'):
         self.require_ready()
         if not self.devices.motion.connected or not self.devices.authority:
             raise CommandRejected('Device Setup 작업에 Motion Server 연결과 제어권이 필요합니다.')
+        if source == 'Pendant':
+            allowed = ((self.pendant_mode == 'Alignment' and action == 'alignment')
+                       or (self.pendant_mode == 'ParameterSync'
+                           and action in {'parameter_compare', 'parameter_apply'}
+                           and (axis, side) == (self.pendant_parameter_axis, self.pendant_parameter_side)))
+            if self.source != 'Pendant' or not self.pendant_input_neutral or not allowed:
+                raise CommandRejected('Pendant 모드와 대상, L2 해제 및 스틱 중립을 확인하세요.')
         if action not in SETUP_ACTIONS or (action != 'alignment' and
                                           (axis not in AXES or side not in SIDES['Sync'])):
             raise CommandRejected('Device Setup 작업과 대상 축 또는 방향을 지정하세요.')
@@ -256,6 +297,9 @@ class SystemController:
         return (*loaders, reference) if reference and reference not in loaders else loaders
 
     def dispatch(self, action, source='HMI', axes=None, **data):
+        if (source == 'Pendant' and self.pendant_mode in {'Alignment', 'ParameterSync'}
+                and action in MOTION_ACTIONS | {'enable'}):
+            raise CommandRejected('현재 Pendant 모드에서는 수동 이동과 Servo On이 차단됩니다.')
         if action == 'initialize':
             self.initialize(source)
             return
@@ -328,8 +372,10 @@ class SystemController:
             for target in loaders:
                 self.loader_stops.pop(target, None)
         inputs = data.get('inputs', {})
-        if action == 'pv' and (source != 'Pendant' or not valid_pv_inputs(inputs, axes)):
-            raise CommandRejected('올바른 Pendant PV 입력이 필요합니다.')
+        if action == 'pv':
+            if source != 'Pendant' or not valid_pv_inputs(inputs, axes):
+                raise CommandRejected('올바른 Pendant PV 입력이 필요합니다.')
+            data['pv_speed'] = self.manual.pv_speed * self.speed_scales[self.speed_index]
         execution = Execution(action, source, hold=data.get('hold'), axes=axes,
                               jog_axis=axes[0] if action == 'jog' else None, inputs=inputs,
                               target_mode=mode, loader_targets=loaders)
@@ -761,6 +807,7 @@ class SystemController:
             'authority': self.devices.authority, 'fault': self.fault,
             'notice': self.notice, 'activity': self.execution.action if self.execution else None,
             'pendant_connected': self.pendant_connected,
+            'pendant_input_neutral': self.pendant_input_neutral,
             'process_data_valid': self.devices.process_data_valid,
             'virtual': axes_snapshot('virtual'),
             'physical': axes_snapshot('physical') if self.devices.axis_mapping['physical'] else {},
@@ -770,6 +817,8 @@ class SystemController:
             'device_setup': {
                 'devices': self.devices.setup_devices(), 'sync_blockers': self.sync_blockers(),
                 'operation': self.setup_operation,
+                'parameter_preview': ({key: self.parameter_preview[key] for key in ('axis', 'source_side')}
+                                      if self.parameter_preview else None),
                 'alignment_blockers': self.setup.issues(None, alignment=True),
                 'axis_blockers': {name: {
                     'pair': self.setup.issues(name),
@@ -789,6 +838,10 @@ class SystemController:
             'stop_unconfirmed': list(self.stop_unconfirmed),
             'pendant_mode': self.pendant_mode, 'pendant_axis': self.pendant_axis,
             'pendant_loader': self.pendant_loader,
+            'pendant_parameter_axis': self.pendant_parameter_axis,
+            'pendant_parameter_side': self.pendant_parameter_side,
+            'pendant_pv_scale': self.speed_scales[self.speed_index],
+            'pendant_pv_max_speed': self.manual.pv_speed * self.speed_scales[self.speed_index],
             'pv': self.manual.pv_status,
             'auto': None,
         }
