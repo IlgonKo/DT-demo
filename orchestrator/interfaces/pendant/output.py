@@ -22,17 +22,24 @@ class OutputIntent:
     light: str = 'off'
     axis_fault: bool | None = None
     axis_moving: bool = False
+    loader_moving: bool = False
 
 
 def output_intent(controller):
     devices = controller.devices
     connected = devices.motion.connected
     states = {}
+    loader_moving = False
     if connected and devices.process_data_valid:
         states = {
             (side, name): axis for (side, name), axis in devices.axis_states(AXES, controller.target_mode).items()
             if name in devices.axis_mapping[side]
         }
+        loader_targets = controller.include_reference_loader(devices.loader_targets(controller.target_mode))
+        loader_moving = any(
+            (loader := devices.loaders.get(target)) is not None and not loader.conflicting and not loader.stopped
+            for target in loader_targets
+        )
     known_axes = [axis for axis in states.values() if axis is not None]
     axis_fault = any(axis.fault for axis in known_axes)
     moving = any(axis.moving for axis in known_axes)
@@ -52,7 +59,7 @@ def output_intent(controller):
         light = 'off'
     # Unknown feedback does not count as an axis Fault clearing.
     fault_known = axis_fault or bool(states and len(known_axes) == len(states))
-    return OutputIntent(light, axis_fault if fault_known else None, moving)
+    return OutputIntent(light, axis_fault if fault_known else None, moving, loader_moving)
 
 
 def fraction(value, field):
@@ -94,12 +101,15 @@ class PendantOutput:
                 raise ValueError(f'lightbar.states.{name}.blink_period_ms must be a nonnegative integer')
             rgb = tuple(round(int(color[index:index + 2], 16) * brightness) for index in (1, 3, 5))
             self.lights[name] = rgb, period / 1000
-        self.motion_rumble = (*rumble_strength(haptics.get('motion', {}), 'motion', 0.05, 0.10), 0)
         alarm = haptics.get('alarm', {})
         duration = alarm.get('duration_ms', 2000)
         if type(duration) is not int or duration <= 0:
             raise ValueError('haptics.alarm.duration_ms must be a positive integer')
-        self.alarm_rumble = (*rumble_strength(alarm, 'alarm', 0.80, 1.00), duration)
+        self.rumble_effects = {
+            'motion': (*rumble_strength(haptics.get('motion', {}), 'motion', 0.05, 0.10), 0),
+            'loader': (*rumble_strength(haptics.get('loader', {}), 'loader', 0.30, 0.40), 0),
+            'alarm': (*rumble_strength(alarm, 'alarm', 0.80, 1.00), duration),
+        }
         self.previous_axis_fault = None
         self.failed_methods = set()
         self.light_state = None
@@ -112,7 +122,7 @@ class PendantOutput:
         if joystick is None or intent.axis_fault is None:
             self.alarm_until = 0.0
         elif intent.axis_fault and self.previous_axis_fault is False:
-            self.alarm_until = now + self.alarm_rumble[2] / 1000
+            self.alarm_until = now + self.rumble_effects['alarm'][2] / 1000
             self.rumble_mode = None
         if intent.axis_fault is not None:
             self.previous_axis_fault = intent.axis_fault
@@ -121,7 +131,7 @@ class PendantOutput:
         if self.lightbar_enabled:
             self.update_light(joystick, intent.light, now)
         if self.haptics_enabled:
-            self.update_rumble(joystick, intent.axis_moving, now)
+            self.update_rumble(joystick, intent, now)
 
     def update_light(self, joystick, state, now):
         if state != self.light_state:
@@ -133,15 +143,21 @@ class PendantOutput:
             self.invoke(joystick, 'set_led', color)
             self.applied_color = color
 
-    def update_rumble(self, joystick, moving, now):
-        mode = 'alarm' if now < self.alarm_until else 'motion' if moving else 'off'
+    def update_rumble(self, joystick, intent, now):
+        if now < self.alarm_until:
+            mode = 'alarm'
+        elif intent.loader_moving:
+            mode = 'loader'
+        elif intent.axis_moving:
+            mode = 'motion'
+        else:
+            mode = 'off'
         if mode == self.rumble_mode:
             return
         if mode == 'off':
             self.invoke(joystick, 'stop_rumble')
         else:
-            effect = self.alarm_rumble if mode == 'alarm' else self.motion_rumble
-            self.invoke(joystick, 'rumble', *effect)
+            self.invoke(joystick, 'rumble', *self.rumble_effects[mode])
         self.rumble_mode = mode
 
     def clear(self, joystick):

@@ -44,7 +44,7 @@ $env:DT_DEVICE_CONFIG = 'config/virtual-device-manager.json'
 
 HMI에서 여러 축에 목표 위치를 입력하고 선택 축 PP를 실행할 수 있다. Pendant를 사용할 프로세스는 DualSense가 연결된 호스트에서 `DT_PENDANT=1`을 설정해 실행한다. 다축 PV의 기본 매핑은 왼쪽 스틱 상하 X, 왼쪽 스틱 좌우 Y, 오른쪽 스틱 상하 Z다. 단축 Jog는 HMI에서 선택한 축을 왼쪽 스틱 좌우로 조작한다. 축과 방향은 Pendant `config.json`의 `axes`, `invert`, `jog`에서 설정한다. SDL 인덱스는 `DT_PENDANT_STICK`(다축 X), `DT_PENDANT_Y`, `DT_PENDANT_Z`, `DT_PENDANT_TRIGGER`, `DT_PENDANT_HOME`, `DT_PENDANT_STOP`, `DT_PENDANT_FAULT_RESET`, `DT_PENDANT_MODE_TOGGLE`로 바꿀 수 있다. 스틱 중립과 L2 해제 상태에서 □는 Fault Reset, 터치패드 클릭은 단축 Jog와 다축 PV를 전환한다.
 
-DualSense LED·진동은 Pendant `config.json`의 `lightbar`와 `haptics`에서 설정한다. 제어권을 보유한 대기 상태는 청록색이며, 축 상태 피드백으로 이동·Fault 진동을 제어한다. Windows에서 출력 기능을 사용하면 SDL의 DualSense 출력 옵션을 기본으로 켠다. [LED·햅틱 사양](docs/design/orchestrator/modules/pendant-interface.md#led와-햅틱)
+DualSense LED·진동은 Pendant `config.json`의 `lightbar`와 `haptics`에서 설정한다. 제어권을 보유한 대기 상태는 청록색이다. 장치 피드백에서 축 이동은 약진동, Loader 이동은 중간 진동, 새 축 Fault는 강진동을 시작한다. Windows에서 출력 기능을 사용하면 SDL의 DualSense 출력 옵션을 기본으로 켠다. [LED·햅틱 사양](docs/design/orchestrator/modules/pendant-interface.md#led와-햅틱)
 
 Jog/PV 유지 입력이 500 ms 동안 도착하지 않으면 해당 동작에 Stop을 요청한다. Motion Server Heartbeat challenge 수신 대기 기본값은 500 ms다. 이 값은 서버의 ACK 제한과 별개이며 `DT_MOTION_HEARTBEAT_TIMEOUT`(초)으로 설정한다. 일반 장치 명령의 응답 제한은 `DT_MOTION_COMMAND_TIMEOUT`(기본 2초)이다. 상태 발행 기본값은 100 ms, 갱신 중단 판단 배수는 5다. `DT_HMI_PERIOD_MS`, `DT_HMI_MISSED_FRAMES`, `DT_STOP_SECONDS`를 환경 변수로 조정할 수 있다. PV 기본 최대 요청 속도는 축당 10 mm/s이며 `DT_PV_SPEED_MM_S`로 설정한다. DT의 거리 기반 제한에는 구성 파일의 `pv_bounds_mm`으로 작업 범위를 좁힐 수 있다. Sync PV는 사용자 설정에서 생성한 동일한 속도를 양쪽에 보낸다. 공통 Stop은 현재 모드에 속하는 세 축과 구성된 Loader 전체에 적용한다. [가상 3축 검증 기록](docs/validation/2026-11-27-virtual-xyz-manual.md) · [가상 X 검증 기록](docs/validation/2026-11-27-virtual-x1-manual.md)
 

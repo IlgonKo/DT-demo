@@ -362,6 +362,7 @@ flowchart TD
 | 2026-12-02 | HMI 일반 정지 상태와 Sync 전환은 유효한 피드백에서 두 DO가 모두 OFF이거나, DO 하나만 ON이고 같은 방향의 DI만 ON이면 정지로 판정. 양단 DI 또는 두 DO의 동시 ON은 신호 충돌. 공통 Stop 완료와 정지 미확인 Loader의 Fault Reset에는 두 DO OFF 조건 적용 |
 | 2026-12-02 | Pendant는 Ready·L2 해제·스틱 중립에서 터치패드 클릭으로 단축 Jog → 다축 PV → State Alignment → Parameter Sync 순환. State Alignment는 △ 실행. Parameter Sync는 D-pad 좌우로 축, ×로 복사 방향을 선택하고 △ 짧게 비교, 길게 적용. HMI에 모드·축·방향을 표시하며 ○ Stop과 □ Fault Reset은 공통. 확정 사양으로 기록하고 구현은 별도 진행 |
 | 2026-12-02 | Pendant LED는 제어권 보유 대기를 청록 점등으로 통합하고 Servo 상태는 HMI에 표시. 우선순위는 Fault → Warning → Homing → 축 이동 → 제어권 보유 → 연결. 밝기 35%, 약진동 5%/10%, 새 축 Fault 강진동 80%/100% 2초 1회가 기본값 |
+| 2026-12-02 | Pendant 햅틱에 Loader 이동 중간 진동 추가. 우선순위는 새 축 Fault 강 → Loader 이동 중간 → 축 이동 약이며 중간 기본 세기는 30%/40% |
 
 ## 8. 현재 작업 상태
 
@@ -1333,10 +1334,10 @@ HMI 수동 조작은 Single / Multi Axis 모드를 구분하지 않고 Jog / PP 
 | 연결됨·제어권 없음 | 파란색 | 없음 |
 
 - LED 우선순위는 Fault → Warning → Homing → 이동 → 제어권 보유 → 연결이다. Servo On/Off 상태는 HMI에서 확인한다.
-- 햅틱은 축 Fault와 축 이동 상태만 입력으로 사용한다. Orchestrator의 시스템 Fault·Warning, Init / Ready / Running / Fault 전이 또는 상위 작업 결과 자체로 진동을 발생시키지 않는다.
+- 햅틱 입력은 새 축 Fault, Loader 이동, 축 이동 순으로 우선한다. Loader 이동은 유효한 피드백에서 신호 충돌 없이 하나의 방향 DO만 ON이고 해당 끝단 DI가 OFF일 때 판정한다. 시스템 Fault·Warning과 상위 작업 결과의 원인 표시는 HMI에서 확인한다.
 - 이동 상태는 스틱 입력이나 명령 전송만으로 판단하지 않고 장치 Feedback을 기준으로 한다.
 - DT는 가상 장치, Sync는 실제·가상 대상 중 하나라도 이동하면 이동 상태로 표시한다.
-- 색상·밝기·점멸 주기·진동 강도·사용 여부는 설정파일로 관리한다. 밝기 기본값은 35%, 저주파·고주파 모터 기본값은 약진동 5%/10%, 강진동 80%/100% 2초다.
+- 색상·밝기·점멸 주기·진동 강도·사용 여부는 설정파일로 관리한다. 밝기 기본값은 35%, 저주파·고주파 모터 기본값은 약진동 5%/10%, Loader 중간 진동 30%/40%, 강진동 80%/100% 2초다.
 - LED·진동 출력 실패는 데모 운전에 영향을 주지 않는다.
 - 앞선 시스템 Fault·Warning의 햅틱 연계 제안은 채택하지 않는다. LED 표시 규칙은 유지한다.
 

@@ -2,17 +2,26 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, call
 
-from orchestrator.devices.device_manager import DeviceManager
+from orchestrator.core.system_controller import SystemController
+from orchestrator.devices.device_manager import DeviceManager, LoaderMapping
 from orchestrator.interfaces.pendant.output import OutputIntent, PendantOutput, output_intent
 
 
 class PendantOutputIntentTest(unittest.TestCase):
     def setUp(self):
-        self.devices = DeviceManager({'X': 3, 'Y': 4, 'Z': 5}, physical_mapping={'X': 0, 'Y': 1, 'Z': 2})
+        self.devices = DeviceManager(
+            {'X': 3, 'Y': 4, 'Z': 5}, physical_mapping={'X': 0, 'Y': 1, 'Z': 2},
+            loader_pairs={'Loader1': {
+                'physical': LoaderMapping('io0', 1, 2, 0, 1, 0, 1, True),
+                'virtual': LoaderMapping('io1', 1, 2, 0, 1, 0, 1, True),
+            }},
+        )
         self.devices.motion = SimpleNamespace(connected=True)
-        self.controller = SimpleNamespace(devices=self.devices, target_mode='DT', state='Ready', execution=None)
+        self.controller = SystemController(self.devices)
+        self.controller.state = 'Ready'
 
-    def feed(self, *, physical_x=0x27, virtual_x=0x27, valid=True, level='normal', authority=True):
+    def feed(self, *, physical_x=0x27, virtual_x=0x27, valid=True, level='normal', authority=True,
+             physical_loader=(True, False, False, False), virtual_loader=(True, False, False, False)):
         self.devices.update({
             'process_data_valid': valid,
             'server_health': {'initialized': True, 'diagnostic_level': level},
@@ -20,6 +29,11 @@ class PendantOutputIntentTest(unittest.TestCase):
             'actual_positions': [0.0] * 6,
             'actual_velocities': [0.0] * 6,
             'statuswords': [physical_x, 0x23, 0x23, virtual_x, 0x23, 0x23],
+            'io': {'devices': [
+                {'id': io, 'modules': [{'slot': 1, 'inputs': {'digital': values[:2]}},
+                                       {'slot': 2, 'outputs': {'digital': values[2:]}}]}
+                for io, values in [('io0', physical_loader), ('io1', virtual_loader)]
+            ]},
         })
 
     def test_output_priority_and_dt_sync_axis_scope(self):
@@ -47,6 +61,27 @@ class PendantOutputIntentTest(unittest.TestCase):
         self.feed(virtual_x=0x127, valid=False)
         self.devices.motion.connected = False
         self.assertEqual(output_intent(self.controller), OutputIntent('fault'))
+
+    def test_loader_motion_uses_valid_feedback_and_the_dt_sync_scope(self):
+        moving = (False, False, True, False)
+        self.feed(physical_loader=moving)
+        self.assertFalse(output_intent(self.controller).loader_moving)
+        self.controller.target_mode = 'Sync'
+        self.assertTrue(output_intent(self.controller).loader_moving)
+        self.controller.target_mode = 'DT'
+        self.controller.setup.reference_loader = ('physical', 'Loader1')
+        self.assertTrue(output_intent(self.controller).loader_moving)
+        self.controller.setup.reference_loader = None
+
+        self.feed(virtual_loader=(True, False, False, True))
+        self.assertEqual(output_intent(self.controller), OutputIntent('authority', False, False, True))
+        for idle_or_conflicting in ((False, True, False, True), (False, False, False, False),
+                                    (True, True, True, False), (False, False, True, True)):
+            with self.subTest(loader=idle_or_conflicting):
+                self.feed(virtual_loader=idle_or_conflicting)
+                self.assertFalse(output_intent(self.controller).loader_moving)
+        self.feed(virtual_loader=moving, valid=False)
+        self.assertFalse(output_intent(self.controller).loader_moving)
 
 
 class PendantOutputTest(unittest.TestCase):
@@ -81,6 +116,20 @@ class PendantOutputTest(unittest.TestCase):
         self.output.update(new_device, OutputIntent('fault', True, False), 0.3)
         new_device.set_led.assert_called_once_with((89, 0, 0))
         new_device.rumble.assert_not_called()
+
+    def test_loader_rumble_overrides_axes_and_resumes_after_axis_fault_pulse(self):
+        self.output.update(self.device, OutputIntent('moving', False, True), 0.1)
+        self.output.update(self.device, OutputIntent('moving', False, True, True), 0.2)
+        self.output.update(self.device, OutputIntent('moving', False, False, True), 0.3)
+        self.output.update(self.device, OutputIntent('fault', True, True, True), 0.4)
+        self.output.update(self.device, OutputIntent('fault', True, True, True), 2.5)
+        self.output.update(self.device, OutputIntent('moving', False, True), 2.6)
+        self.output.update(self.device, OutputIntent('authority', False, False), 2.7)
+        self.assertEqual(self.device.rumble.call_args_list, [
+            call(0.05, 0.10, 0), call(0.30, 0.40, 0), call(0.80, 1.00, 2000),
+            call(0.30, 0.40, 0), call(0.05, 0.10, 0),
+        ])
+        self.device.stop_rumble.assert_called_once_with()
 
     def test_led_failure_does_not_block_rumble_or_shutdown(self):
         self.device.set_led.side_effect = RuntimeError('LED failed')

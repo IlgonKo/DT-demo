@@ -24,9 +24,9 @@ Jog/PV 조작 중 Pendant 입력이 끊기면 해당 동작을 Orchestrator가 �
 
 ## DualSense 기본 키맵
 
-아래 그림은 현재 구현된 단축 Jog·다축 PV 전환과 계획된 D-pad 조작을 표시한다. 4모드 순환과 설정 버튼의 확정 사양은 다음 절에 기록한다.
+키맵은 확정한 Pendant 4모드의 조작을 한 장에 표시한다. 파랑은 현재 구현, 노랑은 구현 예정이다.
 
-![현재 구현과 D-pad 계획을 표시한 DT Demo DualSense 키맵](../assets/dualsense-button-map.png)
+![현재 구현과 구현 예정 조작을 표시한 DT Demo DualSense 4모드 최종 키맵](../assets/dualsense-button-map.png)
 
 기본 다축 PV는 왼쪽 스틱 상하 X, 왼쪽 스틱 좌우 Y, 오른쪽 스틱 상하 Z다. `config.json`에서 `axes`와 `invert`로 다축 조작의 축과 방향, `jog`로 단축 Jog의 스틱 입력과 방향을 설정한다. 단축 Jog는 기본적으로 왼쪽 스틱 좌우로 HMI에서 선택한 축을 움직인다.
 
@@ -68,6 +68,8 @@ HMI에는 현재 Pendant 모드를 표시한다. Parameter Sync 모드에서는 
 
 LED 우선순위는 표의 위에서 아래 순서다. 제어권 보유 대기는 Servo On/Off를 통합해 청록색으로 표시한다. 현재 Pendant 모드와 Servo 상태는 HMI에서 확인한다. 점멸 주기는 점등과 소등을 합한 시간이다.
 
-DT는 가상축, Sync는 실제·가상축의 유효한 이동 피드백을 사용한다. State Alignment 중 축 이동도 같은 기준을 따른다. 햅틱 입력은 축 Fault와 축 이동에 한정한다. 강진동이 끝나면 최신 이동 피드백에 따라 약진동 또는 정지로 전환한다.
+DT는 가상 장치, Sync는 실제·가상 장치의 유효한 이동 피드백을 사용한다. State Alignment 중 축 이동과 실제 기준 Loader의 초기 복귀에도 같은 기준을 적용한다. Loader는 신호 충돌이 없고 방향 DO 하나가 ON인 상태에서 해당 끝단 DI가 아직 OFF이면 이동으로 판정해 중간 세기로 진동한다. 목표 끝단을 감지하거나 두 DO가 OFF이면 중간 진동을 끝낸다.
 
-LED 밝기 기본값은 35%다. 저주파·고주파 모터의 약진동 기본 세기는 5%/10%, 강진동은 80%/100%다. 출력 사용 여부, 색상·밝기·점멸과 진동 세기·지속 시간은 Pendant 설정에서 관리한다. LED·햅틱 출력 실패 시 운전과 정지 처리는 계속한다. [시스템 사양 §13](../../../specifications/DT_Demo_System_Specification.md#13-pendant-기능-및-설정)
+햅틱 우선순위는 새 축 Fault 강진동 → Loader 이동 중간 진동 → 축 이동 약진동이다. 강진동이 끝나면 최신 피드백에 해당하는 세기로 돌아간다. Loader 이동 중 라이트바는 기존 상태 우선순위를 따른다.
+
+LED 밝기 기본값은 35%다. 저주파·고주파 모터의 기본 세기는 약진동 5%/10%, 중간 진동 30%/40%, 강진동 80%/100%다. 출력 사용 여부, 색상·밝기·점멸과 진동 세기·지속 시간은 Pendant 설정에서 관리한다. LED·햅틱 출력 실패 시 운전과 정지 처리는 계속한다. [시스템 사양 §13](../../../specifications/DT_Demo_System_Specification.md#13-pendant-기능-및-설정)
