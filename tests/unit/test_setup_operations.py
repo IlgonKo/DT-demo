@@ -1,4 +1,5 @@
 import asyncio
+import struct
 import unittest
 from unittest.mock import AsyncMock, Mock
 
@@ -49,10 +50,19 @@ class DeviceSetupTest(unittest.IsolatedAsyncioTestCase):
                           for call in self.devices.motion.request.await_args_list):
                 await asyncio.sleep(0.001)
 
-    async def test_parameter_apply_requires_preview_and_checks_target_readback(self):
+    def mock_parameter_devices(self):
+        def float32(value):
+            return struct.unpack('<f', struct.pack('<f', value))[0]
+
         records = {
-            0: {'profile_settings': [2, 3, 4, 0], 'software_position_limits': [-20, 20]},
-            3: {'profile_settings': [5, 6, 7, 0], 'software_position_limits': [-10, 10]},
+            0: {(0x607F, 0): 200, (0x2183, 12): float32(-0.2),
+                (0x6083, 0): 300, (0x6084, 0): 400, (0x607D, 1): -20000, (0x607D, 2): 20000,
+                (0x2186, 2): float32(0.010), (0x2186, 5): float32(0.020),
+                (0x60C5, 0): 2300, (0x60C6, 0): 2400, (0x6081, 0): 2},
+            3: {(0x607F, 0): 4294967295, (0x2183, 12): float32(-0.25),
+                (0x6083, 0): 780, (0x6084, 0): 700, (0x607D, 1): -10000, (0x607D, 2): 10000,
+                (0x2186, 2): float32(0.0156), (0x2186, 5): float32(0.0312),
+                (0x60C5, 0): 5300, (0x60C6, 0): 5400, (0x6081, 0): 5},
         }
         metadata = {
             'user_position_unit': 0x0100,
@@ -65,41 +75,118 @@ class DeviceSetupTest(unittest.IsolatedAsyncioTestCase):
         async def request(command, axis, **fields):
             axis_record = records[axis]
             if command == 'system/axis/status':
-                return {'profile_settings': [0, 0, 0, 0], 'software_position_limits': [0, 0],
-                        'motion_mode': 'pp', 'axis_metadata': metadata}
+                return {'motion_mode': 'pv' if axis == 0 else 'pp', 'axis_metadata': metadata}
             if command == 'system/axis/param_read':
                 index, subindex = fields['index'], fields['subindex']
-                if index == 0x607D:
-                    self.assertEqual(fields['data_type'], 'int32')
-                    return {'value': round(axis_record['software_position_limits'][subindex - 1] * 1000)}
-                self.assertEqual(fields['data_type'], 'uint32')
-                return {'value': round(axis_record['profile_settings'][(0x6081, 0x6083, 0x6084).index(index)])}
-            if command == 'system/axis/profile':
-                axis_record['profile_settings'] = [fields[field] for field in (
-                    'profile_velocity', 'profile_acceleration', 'profile_deceleration')] + [0]
-            if command == 'system/axis/software_position_limits':
-                axis_record['software_position_limits'] = [fields['negative_limit'], fields['positive_limit']]
+                self.assertNotEqual(index, 0x6081)
+                data_type = {0x607D: 'int32', 0x2183: 'float32', 0x2186: 'float32'}.get(index, 'uint32')
+                self.assertEqual(fields['data_type'], data_type)
+                if (index, subindex) not in axis_record:
+                    raise RuntimeError('SDO object does not exist')
+                return {'value': axis_record[index, subindex]}
+            if command == 'system/axis/motion_limits':
+                axis_record[0x607F, 0] = int(fields['positive_velocity_limit'] * 0.001 / 0.001)
+                axis_record[0x2183, 12] = float32(fields['negative_velocity_limit'] / 1000)
+                axis_record[0x60C5, 0] = int(fields['max_acceleration'])
+                axis_record[0x60C6, 0] = int(fields['max_deceleration'])
+            elif command == 'system/axis/profile':
+                self.assertEqual(set(fields), {'profile_acceleration', 'profile_deceleration'})
+                axis_record[0x6083, 0] = int(fields['profile_acceleration'] * 0.001 / 0.001)
+                axis_record[0x6084, 0] = int(fields['profile_deceleration'] * 0.001 / 0.001)
+            elif command == 'system/axis/software_position_limits':
+                axis_record[0x607D, 1] = round(fields['negative_limit'] * 1000)
+                axis_record[0x607D, 2] = round(fields['positive_limit'] * 1000)
+            elif command == 'system/axis/param_write':
+                self.assertEqual(fields['index'], 0x2186)
+                self.assertEqual(fields['data_type'], 'float32')
+                axis_record[fields['index'], fields['subindex']] = float32(fields['value'])
+            elif command == 'system/axis/param_save':
+                return {'axis': axis, 'result': {'status': 0, 'return_code': 0, 'return_value': 0}}
+            else:
+                self.fail(f'Unexpected Motion Server command: {command}')
             return {}
 
         self.devices.motion.request.side_effect = request
-        with self.assertRaises(CommandRejected):
-            self.controller.configure_devices('parameter_apply', 'X', 'physical')
+        return records
+
+    async def test_eight_parameter_sync_preserves_target_pp_speed_and_applies_in_pp_and_pv(self):
+        for side, source, target in (('physical', 3, 0), ('virtual', 0, 3)):
+            with self.subTest(source=side):
+                records = self.mock_parameter_devices()
+                source_before, target_before = records[source].copy(), records[target].copy()
+                with self.assertRaises(CommandRejected):
+                    self.controller.configure_devices('parameter_apply', 'X', side)
+                self.controller.configure_devices('parameter_compare', 'X', side)
+                await self.controller.task
+                preview = self.controller.setup_operation['result']
+                self.assertEqual(len(preview['source']), 8)
+                self.assertAlmostEqual(preview['source']['jog_low_velocity'], source_before[0x2186, 2] * 1000)
+                self.assertEqual(preview['issues'], [])
+                self.controller.configure_devices('parameter_apply', 'X', side)
+                await self.controller.task
+                self.assertEqual(self.controller.setup_operation['phase'], 'complete', self.controller.setup_operation)
+                self.assertEqual(records[source], source_before)
+                preserved = {(0x6081, 0), (0x60C5, 0), (0x60C6, 0)}
+                for key, value in records[target].items():
+                    self.assertEqual(value, target_before[key] if key in preserved else source_before[key])
+
+    async def test_missing_jog_parameter_keeps_comparison_values_and_blocks_all_writes(self):
+        records = self.mock_parameter_devices()
+        del records[0][0x2186, 5]
         self.controller.configure_devices('parameter_compare', 'X', 'physical')
         await self.controller.task
-        preview = self.controller.setup_operation['result']
-        self.assertEqual(preview['source']['profile_velocity'], 5)
-        self.assertEqual(preview['target']['profile_velocity'], 2)
-        self.assertAlmostEqual(preview['source']['negative_limit'], -10)
-        self.assertAlmostEqual(preview['target']['negative_limit'], -20)
+        operation = self.controller.setup_operation
+        self.assertEqual(operation['phase'], 'failed')
+        self.assertIn('가상 X Jog High 속도', operation['result']['issues'][0])
+        self.assertEqual(len(operation['result']['target']), 7)
+        self.assertIsNone(self.controller.parameter_preview)
+        self.assertEqual(self.controller.state, 'Ready')
+        with self.assertRaises(CommandRejected):
+            self.controller.configure_devices('parameter_apply', 'X', 'physical')
+        self.assertTrue(all(call.args[0] in {'system/axis/status', 'system/axis/param_read'}
+                            for call in self.devices.motion.request.await_args_list))
+
+    async def test_changed_values_after_preview_block_writes(self):
+        records = self.mock_parameter_devices()
+        self.controller.configure_devices('parameter_compare', 'X', 'physical')
+        await self.controller.task
+        records[3][0x6083, 0] += 1
         self.controller.configure_devices('parameter_apply', 'X', 'physical')
         await self.controller.task
-        self.assertEqual(records[0], records[3])
-        self.assertEqual(self.controller.setup_operation['phase'], 'complete')
-        self.devices.motion.request.assert_any_await(
-            'system/axis/profile', axis=0, profile_velocity=5, profile_acceleration=6, profile_deceleration=7)
+        self.assertEqual(self.controller.state, 'Ready')
+        self.assertIn('다시 비교', self.controller.setup_operation['detail'])
+        self.assertTrue(all(call.args[0] in {'system/axis/status', 'system/axis/param_read'}
+                            for call in self.devices.motion.request.await_args_list))
+
+    async def test_parameter_save_requires_confirmed_device_result(self):
+        self.mock_parameter_devices()
         self.controller.configure_devices('parameter_save', 'X', 'virtual')
         await self.controller.task
         self.devices.motion.request.assert_awaited_with('system/axis/param_save', axis=0)
+        self.assertEqual(self.controller.setup_operation['phase'], 'complete')
+        self.devices.motion.request.side_effect = None
+        self.devices.motion.request.return_value = {'axis': 0, 'result': {'status': 0, 'return_code': 15}}
+        self.controller.configure_devices('parameter_save', 'X', 'virtual')
+        await self.controller.task
+        self.assertEqual(self.controller.setup_operation['phase'], 'failed')
+
+    async def test_parameter_apply_reports_readback_mismatch(self):
+        records = self.mock_parameter_devices()
+        request = self.devices.motion.request.side_effect
+
+        async def ignore_jog_high(command, axis, **fields):
+            if command == 'system/axis/param_write' and fields.get('subindex') == 5:
+                return {}
+            return await request(command, axis, **fields)
+
+        self.devices.motion.request.side_effect = ignore_jog_high
+        self.controller.configure_devices('parameter_compare', 'X', 'physical')
+        await self.controller.task
+        self.controller.configure_devices('parameter_apply', 'X', 'physical')
+        await self.controller.task
+        self.assertNotEqual(records[0][0x2186, 5], records[3][0x2186, 5])
+        self.assertEqual(self.controller.state, 'Fault')
+        self.assertIn('적용 후 읽기 불일치: Jog High 속도', self.controller.setup_operation['detail'])
 
     async def test_pdo_comparison_reads_assignment_and_ordered_mapping(self):
         def read(command, axis, index, subindex, **fields):

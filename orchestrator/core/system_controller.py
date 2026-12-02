@@ -103,14 +103,14 @@ class SystemController:
         mode = 'Sync' if aligning else self.target_mode
         loaders = self.devices.loader_targets(mode)
         axes = self.devices.axis_states(AXES, mode)
-        faulted = [target_label(side, name) for (side, name), axis in axes.items() if axis and axis.fault]
+        faulted = self.devices.mapped_fault_axes(self.devices.drive_fault_indices())
         conflicts = [target_label(*target) for target in loaders
                      if (loader := self.devices.loaders.get(target)) and loader.conflicting]
         issues = self.devices.feedback_issues(AXES, mode, loaders)
         executing = self.execution and self.execution.action in OPERATING_ACTIONS
         fault = ', '.join(issues) if executing and issues else self.devices.server_fault
         if not fault and faulted:
-            fault = f'축 Fault: {", ".join(faulted)}'
+            fault = '축 Fault: ' + ', '.join(target_label(axis.side, axis.name) for axis in faulted)
         if not fault and aligning and any(axis and axis.moving for (side, _), axis in axes.items()
                                           if side == 'physical'):
             fault = 'State Alignment 중 실제 기준 축이 이동했습니다.'
@@ -341,17 +341,18 @@ class SystemController:
         elif action == 'recover':
             loaders = self.include_reference_loader(self.devices.loader_targets(mode))
         states = self.devices.axis_states(axes, mode)
-        if action != 'authority':
-            checked_loaders = () if action == 'recover' else loaders
-            issues = self.devices.mapping_issues(axes, mode, checked_loaders)
+        if action not in {'authority', 'recover'}:
+            issues = self.devices.mapping_issues(axes, mode, loaders)
             if not issues:
-                issues = self.devices.feedback_issues(axes, mode, checked_loaders)
+                issues = self.devices.feedback_issues(axes, mode, loaders)
             if issues:
                 raise CommandRejected(', '.join(issues))
         if action == 'recover':
             if self.state != 'Fault':
                 raise CommandRejected('Fault 상태에서 복구할 수 있습니다.')
-            if any(axis.fault for axis in states.values()) and not self.devices.authority:
+            if not self.devices.process_data_valid:
+                raise CommandRejected('Fault 해제에 유효한 장치 피드백이 필요합니다.')
+            if not self.devices.authority and self.devices.mapped_fault_axes(self.devices.drive_fault_indices()):
                 raise CommandRejected('축 Fault 해제에 제어권이 필요합니다.')
         elif action == 'authority':
             if self.state not in {'Ready', 'Fault'}:
@@ -468,19 +469,19 @@ class SystemController:
                     self.execution = None
             return
         try:
-            async with asyncio.timeout_at(deadline):
+            async with asyncio.timeout_at(None if action == 'recover' else deadline):
                 if action == 'initialize':
                     await self.run_initialization(execution)
                 elif action in {'stop', 'disable'}:
                     await self.execute_stop(execution)
+                elif action == 'recover':
+                    await self.run_recovery(execution, deadline)
                 else:
                     await self.execute_axes_or_manual(execution, data)
-                    if action == 'recover':
-                        self.confirm_recovery_readiness(execution)
         except asyncio.CancelledError:
             raise
         except MotionRejected as error:
-            self.notice = str(error)
+            self.notice = f'{self.notice} · {error}' if action == 'recover' and self.notice else str(error)
             if action in {'stop', 'disable'}:
                 self.record_stop_fault(execution, str(error))
             elif action in {'pp', 'pv', 'loader'} or (
@@ -536,6 +537,11 @@ class SystemController:
                 if action == 'parameter_compare':
                     progress('원본과 대상 파라미터 읽는 중')
                     result = await self.setup.parameter_comparison(name, side)
+                    if result.get('issues'):
+                        self.setup_operation = self.setup_operation | {
+                            'phase': 'failed', 'detail': '파라미터 비교 일부 미확인 · 적용 차단', 'result': result,
+                        }
+                        return
                     self.parameter_preview = result
                 elif action == 'parameter_apply':
                     progress('대상 적용 및 읽기 확인 중')
@@ -697,10 +703,78 @@ class SystemController:
         else:
             await self.manual.execute(execution, data)
 
+    async def run_recovery(self, execution, deadline):
+        def target_state(target):
+            return self.devices.axis_feedback[target.side].get(target.name)
+
+        def stopped_without_fault(axis):
+            return axis is not None and not axis.moving and not axis.fault
+
+        def axes_recovered(_):
+            operating = self.devices.axis_states(execution.axes, execution.target_mode)
+            return (self.devices.process_data_valid
+                    and all(stopped_without_fault(axis) for axis in operating.values() if axis is not None)
+                    and all(stopped_without_fault(target_state(target)) for target in selected))
+
+        targets = ()
+        remaining = None
+        after = None
+        try:
+            async with asyncio.timeout_at(deadline):
+                indices = await self.devices.read_drive_fault_indices()
+                targets = self.devices.mapped_fault_axes(indices)
+                if not self.devices.process_data_valid:
+                    raise RuntimeError('Fault 해제에 유효한 장치 피드백이 필요합니다.')
+                selected = tuple(target for target in targets if target_state(target) is not None)
+                if selected and not self.devices.authority:
+                    raise RuntimeError('축 Fault 해제에 제어권이 필요합니다.')
+                after = self.devices.version
+                if selected:
+                    await self.devices.command_axis_group('fault_reset', selected)
+                    after = self.devices.version
+                await self.wait_feedback((), axes_recovered, after=after, target_mode=execution.target_mode)
+                remaining = await self.devices.read_drive_fault_indices()
+                if remaining:
+                    mapped = {axis.index: target_label(axis.side, axis.name)
+                              for axis in self.devices.mapped_fault_axes(remaining)}
+                    unresolved = ', '.join(mapped.get(index, f'Axis Index {index}') for index in sorted(remaining))
+                    raise RuntimeError(f'축 Fault 해제 미확인: {unresolved}')
+                missing = [target_label(target.side, target.name) for target in targets
+                           if not stopped_without_fault(target_state(target))]
+                if missing:
+                    raise RuntimeError('축 Fault 해제 또는 정지 미확인: ' + ', '.join(missing))
+                self.confirm_recovery_readiness(execution)
+        except TimeoutError as error:
+            if after is not None and self.devices.version > after and self.devices.process_data_valid:
+                try:
+                    remaining = await self.devices.read_drive_fault_indices()
+                except (ConnectionError, MotionRejected, RuntimeError, TimeoutError, ValueError):
+                    pass
+            raise RuntimeError('Fault 해제 후 정지·준비 상태 확인 시간 초과') from error
+        finally:
+            if self.execution is execution and targets and after is not None:
+                fresh = self.devices.process_data_valid and self.devices.version > after
+                pending = self.devices.drive_fault_indices() if remaining is None else remaining
+                diagnostics_checked = remaining is not None or not self.devices.server_fault
+                cleared, unconfirmed = [], []
+                for target in targets:
+                    cleared_target = (fresh and diagnostics_checked and target.index not in pending
+                                      and stopped_without_fault(target_state(target)))
+                    (cleared if cleared_target else unconfirmed).append(target_label(target.side, target.name))
+                parts = []
+                if cleared:
+                    parts.append('Fault 해제 확인 ' + ', '.join(cleared))
+                if unconfirmed:
+                    parts.append('Fault 해제 미확인 ' + ', '.join(unconfirmed))
+                self.notice = ' · '.join(parts)
+
     def confirm_recovery_readiness(self, execution):
         mode, loaders = execution.target_mode, execution.loader_targets
-        issues = self.devices.mapping_issues((), mode, loaders)
-        issues += self.devices.feedback_issues((), mode, loaders)
+        issues = self.devices.mapping_issues(execution.axes, mode, loaders)
+        issues += self.devices.feedback_issues(execution.axes, mode, loaders)
+        issues.extend(f'{target_label(side, name)} 정지 또는 Fault 해제 미확인'
+                      for (side, name), axis in self.devices.axis_states(execution.axes, mode).items()
+                      if axis is not None and (axis.moving or axis.fault))
         if self.devices.server_fault:
             issues.append(self.devices.server_fault)
         unconfirmed = []
@@ -746,6 +820,9 @@ class SystemController:
         stop_issue = f'정지 요청 실패 ({detail}){target_detail}'
         self.fault = f'{self.fault} · {stop_issue}' if self.fault else stop_issue
         self.state = 'Fault'
+
+    def observe_pendant_pv_input(self, inputs):
+        self.manual.observe_pv_input(self.target_mode, inputs)
 
     def hold(self, source, key, pressed, inputs=None):
         execution = self.execution

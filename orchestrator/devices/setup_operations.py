@@ -1,19 +1,62 @@
 import math
+import struct
+from dataclasses import dataclass, field
 
 from orchestrator.devices.device_manager import AXES, AxisTarget, finite_number, target_label
+from orchestrator.interfaces.motion_server.client import MotionRejected
 
 
 PAIRING_OBJECTS = (
-    ('profile_velocity', 0x6081, 0, 'uint32', 'velocity'),
-    ('profile_acceleration', 0x6083, 0, 'uint32', 'acceleration'),
-    ('profile_deceleration', 0x6084, 0, 'uint32', 'deceleration'),
-    ('negative_limit', 0x607D, 1, 'int32', 'position'),
-    ('positive_limit', 0x607D, 2, 'int32', 'position'),
+    ('positive_velocity_limit', 0x607F, 0, 'uint32', 'velocity', '정방향 최고속도'),
+    ('negative_velocity_limit', 0x2183, 0x0C, 'float32', 'native_velocity', '역방향 최고속도'),
+    ('profile_acceleration', 0x6083, 0, 'uint32', 'acceleration', 'PP 가속도'),
+    ('profile_deceleration', 0x6084, 0, 'uint32', 'deceleration', 'PP 감속도'),
+    ('negative_limit', 0x607D, 1, 'int32', 'position', 'S/W 하한'),
+    ('positive_limit', 0x607D, 2, 'int32', 'position', 'S/W 상한'),
+    ('jog_low_velocity', 0x2186, 2, 'float32', 'native_velocity', 'Jog Low 속도'),
+    ('jog_high_velocity', 0x2186, 5, 'float32', 'native_velocity', 'Jog High 속도'),
 )
-PAIRING_FIELDS = tuple(field[0] for field in PAIRING_OBJECTS)
+VELOCITY_FIELDS = ('positive_velocity_limit', 'negative_velocity_limit')
+PROFILE_FIELDS = ('profile_acceleration', 'profile_deceleration')
+POSITION_FIELDS = ('negative_limit', 'positive_limit')
+UINT32_MAX = (1 << 32) - 1
 # Convert drive user units to the millimetres or degrees used by the Motion Server API.
 DRIVE_UNITS_PER_API_UNIT = {0x0100: 0.001, 0x1000: math.pi / 180, 0x4100: 1.0, 0xB400: 1 / 360}
 ALIGNMENT_TOLERANCE_MM = 0.02
+
+
+@dataclass
+class ParameterReadback:
+    values: dict = field(default_factory=dict)
+    units: dict = field(default_factory=dict)
+    scales: dict = field(default_factory=dict)
+    issues: list = field(default_factory=list)
+
+
+def encode_parameter(value, scale, data_type):
+    raw = value / scale
+    if data_type == 'float32':
+        try:
+            encoded = struct.unpack('<f', struct.pack('<f', raw))[0]
+        except OverflowError as error:
+            raise ValueError('대상 축 값 범위 초과') from error
+        tolerance = 1e-7
+    else:
+        if not math.isfinite(raw):
+            raise ValueError('대상 축 값 범위 초과')
+        encoded = round(raw)
+        lower, upper = (0, UINT32_MAX) if data_type == 'uint32' else (-(1 << 31), (1 << 31) - 1)
+        if not lower <= encoded <= upper:
+            raise ValueError('대상 축 값 범위 초과')
+        tolerance = 1e-12
+    if not math.isfinite(encoded) or not math.isclose(encoded * scale, value, rel_tol=tolerance):
+        raise ValueError('대상 축의 해상도로 값을 표현할 수 없습니다.')
+    return encoded
+
+
+def unsigned_command_value(raw, scale):
+    # The Motion Server truncates converted CiA 402 motion counts to integers.
+    return math.nextafter(math.nextafter(raw * scale, math.inf), math.inf) if raw else 0.0
 
 
 class DeviceSetupOperations:
@@ -59,66 +102,135 @@ class DeviceSetupOperations:
         if issues:
             raise RuntimeError(', '.join(issues))
 
+    async def read_parameter(self, target, index, subindex, data_type):
+        reply = await self.devices.axis_command(
+            'param_read', target, index=index, subindex=subindex, data_type=data_type)
+        value = reply.get('value')
+        if not finite_number(value) or (data_type != 'float32' and type(value) is not int):
+            raise ValueError('유효한 읽기 값이 없습니다.')
+        return value
+
     async def parameters(self, target):
-        status = await self.devices.axis_command('status', target)
+        result = ParameterReadback()
+        label = target_label(target.side, target.name)
+        try:
+            status = await self.devices.axis_command('status', target)
+        except (MotionRejected, RuntimeError, ValueError) as error:
+            result.issues.append(f'{label} 단위 정보 조회 실패: {error}')
+            return result
         metadata = status.get('axis_metadata') or {}
         factor = DRIVE_UNITS_PER_API_UNIT.get(metadata.get('user_position_unit'))
-        values, units = {}, []
-        label = target_label(target.side, target.name)
-        for field, index, subindex, data_type, kind in PAIRING_OBJECTS:
-            unit = metadata.get(f'{kind}_unit')
-            scale = metadata.get(f'{kind}_scale')
+        for key, index, subindex, data_type, kind, field_label in PAIRING_OBJECTS:
+            api_kind = 'velocity' if kind == 'native_velocity' else kind
+            unit = metadata.get(f'{api_kind}_unit')
+            scale = 1.0 if kind == 'native_velocity' else metadata.get(f'{kind}_scale')
             if factor is None or not isinstance(unit, str) or not unit or not finite_number(scale) or scale <= 0:
-                raise RuntimeError(f'{label} {field} 단위 확인 실패')
-            # Status can contain cached PP settings that differ from the drive's current values.
-            reply = await self.devices.axis_command(
-                'param_read', target, index=index, subindex=subindex, data_type=data_type)
-            value = reply.get('value')
-            if type(value) is not int:
-                raise RuntimeError(f'{label} 설정값 읽기 실패 (0x{index:04X}:{subindex:02X})')
-            values[field] = value * (max(scale, 1e-12) / factor)
-            units.append(unit)
-        return values, units, status.get('motion_mode')
+                result.issues.append(f'{label} {field_label} 단위 확인 실패')
+                continue
+            scale = max(scale, 1e-12) / factor
+            try:
+                raw = await self.read_parameter(target, index, subindex, data_type)
+                value = raw * scale
+                if not math.isfinite(value):
+                    raise ValueError('환산한 값이 유효하지 않습니다.')
+            except (MotionRejected, RuntimeError, ValueError) as error:
+                result.issues.append(f'{label} {field_label} 읽기 실패 (0x{index:04X}:{subindex:02X}): {error}')
+                continue
+            result.values[key] = value
+            result.units[key] = unit
+            result.scales[key] = scale
+        return result
 
     async def parameter_comparison(self, name, source_side):
         target_side = 'virtual' if source_side == 'physical' else 'physical'
         source, target = self.target(name, source_side), self.target(name, target_side)
-        source_values, units, _ = await self.parameters(source)
-        target_values, target_units, mode = await self.parameters(target)
-        if units != target_units:
-            raise RuntimeError('실제·가상 축의 파라미터 단위가 일치하지 않습니다.')
-        return {'axis': name, 'source_side': source_side, 'source': source_values, 'target': target_values,
-                'units': dict(zip(PAIRING_FIELDS, units)), 'target_mode': mode}
+        original, current = await self.parameters(source), await self.parameters(target)
+        issues = original.issues + current.issues
+        label = target_label(target_side, name)
+        for key, _, _, data_type, _, field_label in PAIRING_OBJECTS:
+            if key not in original.values or key not in current.values:
+                continue
+            if original.units[key] != current.units[key]:
+                issues.append(f'{label} {field_label}: 원본과 대상의 단위가 다릅니다.')
+                continue
+            try:
+                encode_parameter(original.values[key], current.scales[key], data_type)
+            except ValueError as error:
+                issues.append(f'{label} {field_label}: {error}')
+        lower, upper = (original.values.get(key) for key in POSITION_FIELDS)
+        if lower is not None and upper is not None and lower > upper:
+            issues.append(f'{target_label(source_side, name)} S/W 하한이 상한보다 높습니다.')
+        reverse_speed = original.values.get('negative_velocity_limit')
+        if reverse_speed is not None and reverse_speed > 0:
+            issues.append(f'{target_label(source_side, name)} 역방향 최고속도가 양수입니다.')
+        for key, field_label in (('jog_low_velocity', 'Jog Low 속도'), ('jog_high_velocity', 'Jog High 속도')):
+            if original.values.get(key, 0) < 0:
+                issues.append(f'{target_label(source_side, name)} {field_label}가 음수입니다.')
+        return {'axis': name, 'source_side': source_side, 'source': original.values, 'target': current.values,
+                'source_units': original.units, 'target_units': current.units, 'target_scales': current.scales,
+                'issues': issues}
 
     async def apply_parameters(self, comparison):
         name, side = comparison['axis'], comparison['source_side']
         current = await self.parameter_comparison(name, side)
+        if current['issues']:
+            raise ValueError(' · '.join(current['issues']))
         if current != comparison:
             raise ValueError('파라미터 값이 바뀌었습니다. 다시 비교한 뒤 적용하세요.')
         self.require_ready_targets(name)
         wanted, previous = current['source'], current['target']
+        scales = current['target_scales']
         target = self.target(name, 'virtual' if side == 'physical' else 'physical')
-        profile = {key: wanted[key] for key in PAIRING_FIELDS[:3]}
-        limits = {key: wanted[key] for key in PAIRING_FIELDS[3:]}
-        if (min(profile.values()) < 0 or limits['negative_limit'] > limits['positive_limit']):
-            raise ValueError('원본 프로파일 또는 S/W Limit 값이 유효하지 않습니다.')
-        profile_changed = any(previous[key] != value for key, value in profile.items())
-        if profile_changed and current['target_mode'] == 'pv':
-            raise ValueError('대상 축 PV 모드에서는 PP 프로파일 속도를 적용할 수 없습니다.')
-        if profile_changed:
-            await self.devices.axis_command('profile', target, **profile)
-        if any(previous[key] != value for key, value in limits.items()):
+        encoded = {key: encode_parameter(wanted[key], scales[key], data_type)
+                   for key, _, _, data_type, _, _ in PAIRING_OBJECTS}
+        changed = {key for key, raw in encoded.items() if raw * scales[key] != previous[key]}
+
+        writes = []
+        if changed.intersection(VELOCITY_FIELDS):
+            limits = {
+                'positive_velocity_limit': unsigned_command_value(
+                    encoded['positive_velocity_limit'], scales['positive_velocity_limit']),
+                'negative_velocity_limit': encoded['negative_velocity_limit'] * 1000 * scales['positive_velocity_limit'],
+            }
+            # The grouped Motion Server API rewrites these limits. Carry forward the target's live values.
+            for key, index, scale in (('max_acceleration', 0x60C5, scales['profile_acceleration']),
+                                      ('max_deceleration', 0x60C6, scales['profile_deceleration'])):
+                try:
+                    value = await self.read_parameter(target, index, 0, 'uint32')
+                except (MotionRejected, RuntimeError, ValueError) as error:
+                    raise ValueError(f'{target_label(target.side, name)} 기존 가감속 한계 확인 실패: {error}') from error
+                limits[key] = unsigned_command_value(value, scale)
+            writes.append(('motion_limits', limits))
+        if changed.intersection(PROFILE_FIELDS):
+            writes.append(('profile', {key: unsigned_command_value(encoded[key], scales[key])
+                                       for key in PROFILE_FIELDS}))
+        if changed.intersection(POSITION_FIELDS):
+            writes.append(('software_position_limits', {key: encoded[key] * scales[key] for key in POSITION_FIELDS}))
+        for key, index, subindex, data_type, _, _ in PAIRING_OBJECTS:
+            if key in changed and index == 0x2186:
+                writes.append(('param_write', dict(index=index, subindex=subindex, data_type=data_type,
+                                                   value=encoded[key])))
+        for command, fields in writes:
             self.require_ready_targets(name)
-            await self.devices.axis_command('software_position_limits', target, **limits)
-        verified, _, _ = await self.parameters(target)
-        if any(not math.isclose(verified[key], value, rel_tol=1e-9, abs_tol=1e-6)
-               for key, value in wanted.items()):
-            raise RuntimeError('대상 파라미터 읽기 결과가 원본 값과 일치하지 않습니다.')
-        return current | {'target': verified}
+            await self.devices.axis_command(command, target, **fields)
+        verified = await self.parameters(target)
+        if verified.issues:
+            raise RuntimeError(' · '.join(verified.issues))
+        mismatches = [field_label for key, _, _, _, _, field_label in PAIRING_OBJECTS
+                      if verified.units[key] != current['target_units'][key] or verified.scales[key] != scales[key]
+                      or verified.values[key] != encoded[key] * scales[key]]
+        if mismatches:
+            raise RuntimeError(f'{target_label(target.side, name)} 적용 후 읽기 불일치: {", ".join(mismatches)}')
+        return current | {'target': verified.values}
 
     async def save_parameters(self, name, side):
         self.require_ready_targets(name, side)
-        return await self.devices.axis_command('param_save', self.target(name, side))
+        reply = await self.devices.axis_command('param_save', self.target(name, side),
+                                                timeout=max(12, self.devices.command_timeout))
+        saved = reply.get('result')
+        if not isinstance(saved, dict) or saved.get('status') != 0 or saved.get('return_code') != 0:
+            raise RuntimeError(f'{target_label(side, name)} Parameter Save 완료 미확인: {saved}')
+        return reply
 
     async def pdo_mapping(self, target):
         async def read(index, subindex, bits):

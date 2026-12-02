@@ -33,7 +33,7 @@ Soft ESC 기반 패키지는 사용자 확인에 따라 완료로 기록한다. 
 | HMI 표시·상태 복구 | 구현·L2 검증 완료 | HMI 축 이름과 체크박스 배치를 정리하고 Loader의 현재 끝단과 공통 Stop 확인을 구분했다. WebSocket 갱신 중단·재연결, 마지막 값·수신 시각, 공통 Stop·전체 Servo Off, 이전 Jog 재개 방지를 검증했다. [HMI 검증](../validation/2026-11-27-hmi-state-reconnect.md) |
 | Device Manager M1 | 구현 및 가상 DT 검증 · 작업 트리 | X·Y·Z·Loader1·Loader2 매핑, DT/Sync 라우팅 및 피드백 처리 구현. 앞선 가상 장치 시험에서 PP·PV·단일 Loader·공통 Stop과 무효 피드백에 따른 Stop·Fault를 확인했다. 두 실린더의 개별 I/O 라우팅과 전체 Stop은 단위 시험에서 확인했다. 최신 단위 시험 20개 통과. |
 | Device Setup · 가상 조회 | 구현 및 Chrome 검증 · 2026-11-30 | Motion Server + Soft ESC의 가상 3축·실린더 2개에서 적용 주소와 유효 피드백을 확인했다. 실제 매핑 5개 누락을 표시하고 Sync 요청을 HTTP 409로 거절했다. 오케스트레이터 수신 단계의 피드백 주입으로 Loader2의 양단 센서 OFF와 필수 피드백 누락을 구분했다. 이 조회 시험 중 가상 장치에 운전 명령은 전송하지 않았다. |
-| Parameter Sync · M1 | 기본 비교·적용·저장 경로 구현, 8개 항목 범위 확정 · 2026-12-02 | 정방향·역방향 최고속도와 Jog Low·High 속도를 포함한 8개 항목을 PP/PV에 공통으로 적용한다. 실제·가상 X·Y·Z 전체의 양방향 적용과 읽기 검증, HMI의 별도 Parameter Save를 혼합 환경에서 확인한다. |
+| Parameter Sync · M1 | 8개 항목 비교·적용·읽기 검증 구현. 혼합 환경에서 실제·가상 X·Y·Z 8개 항목 양방향 비교 확인 · 2026-12-02 | 혼합 환경에서 X·Y·Z의 양방향 적용과 적용값 읽기 검증, HMI의 별도 Parameter Save를 확인한다. |
 | 초기화 · 연결 복구 | 구현 · 가상 DT 통합 및 Sync 단위 시험 완료 | HMI 초기화, 운전 중 TCP 단절·Fault, 연결 복구 시 모드 유지, 명시 제어권 재획득과 새 지령으로만 운전하는 흐름을 확인했다. 실장비 Sync 재연결 검증은 혼합 시험에 남아 있다. [검증 기록](../validation/2026-11-30-m1-initialize-motion-reconnect.md) |
 | 실장비 DT/Sync | 장비 일정 및 통합 시험 대기 | 같은 Motion Server에서 실제·가상 축과 Loader를 확인하고 DT의 실제 장치 비구동과 Sync 양쪽 이동·정지를 입증한다. |
 | Omniverse Follow | M1 · DT Demo 송신 구현 및 에뮬레이터 검증 완료 | Motion Server + Soft ESC에서 X·Y·Z와 Loader1·Loader2의 `joint_state`·`loader_state` 및 50 ms 기본 주기를 검증했다. 실제 Omniverse 수신과 USD 모델의 홈·방향·동작 추종은 통합 시험에서 확인한다. [검증 기록](../validation/2026-11-30-m1-omniverse-udp.md) |
@@ -264,6 +264,4 @@ M3 착수 전 P2-0 호환성 표, 단일 축 시험 시나리오, 역할 분담 
 
 ## 11. 기술 부채
 
-| ID | 상태 | 문제 | 완료 기준 |
-|---|---|---|---|
-| DT-TD-001 | 미착수 | 장치 설정 오류로 DT Demo 기동이 실패할 때 터미널에 전체 Traceback과 내부 코드 위치·절대 경로가 노출된다. | 잘못된 장치 설정으로 실행했을 때 운영 출력에는 오류 원인과 수정할 설정만 표시한다. 개발용 상세 진단은 별도 로그에서 조회할 수 있게 한다. |
+각 항목의 요약과 상태는 [TD 항목 목록](../TD/README.md)에서 관리한다. 목록에서 항목별 상세 기록과 완료 기준을 확인할 수 있다.

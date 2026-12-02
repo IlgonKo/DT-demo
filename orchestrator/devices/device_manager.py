@@ -280,6 +280,35 @@ class DeviceManager:
         return {(side, name): self.axis_feedback[side].get(name)
                 for side in SIDES[mode] for name in names}
 
+    def mapped_fault_axes(self, fault_indices):
+        return tuple(AxisTarget(side, name, index)
+                     for side, mapping in self.axis_mapping.items()
+                     for name, index in mapping.items() if index in fault_indices)
+
+    def drive_fault_indices(self):
+        return {index for index, word in enumerate(self.bus_statuswords)
+                if type(word) is int and 0 <= word <= 0xFFFF and word & 0x0008}
+
+    async def read_drive_fault_indices(self):
+        if not self.server_fault:
+            return self.drive_fault_indices()
+        async with asyncio.timeout(self.command_timeout):
+            report = await self.motion.request('system/server/status')
+        statuses = object_field(report, 'diagnostic_status').get('statuses')
+        if not isinstance(statuses, list):
+            raise RuntimeError('Motion Server 축 Fault 진단을 확인할 수 없습니다.')
+        latched = set()
+        for entry in statuses:
+            if not isinstance(entry, dict):
+                continue
+            definition = object_field(entry, 'definition')
+            source = object_field(entry, 'source')
+            index = source.get('index')
+            if (definition.get('code') == 'AXIS_DRIVE_FAULT' and definition.get('level') == 'fault'
+                    and source.get('type') == 'axis' and type(index) is int):
+                latched.add(index)
+        return self.drive_fault_indices() | latched
+
     def setup_devices(self):
         devices = []
         for name in AXES:
@@ -448,27 +477,43 @@ class DeviceManager:
         for target in targets:
             await self.axis_command('mode', target, mode=mode)
 
-    async def read_pv_limits(self, names):
+    async def read_pv_limits(self, names, side):
         async with asyncio.timeout(self.command_timeout):
             status = await self.motion.request('system/axes/status')
         limits = {}
         for name in names:
-            index = self.axis_mapping['virtual'][name]
             try:
+                index = self.axis_mapping[side][name]
                 metadata = status['axis_metadata'][index]
                 lower, upper = status['software_position_limits'][index * 2:index * 2 + 2]
-                max_velocity = status['motion_limits'][index * 4]
-                deceleration = status['profile_settings'][index * 4 + 2]
-                configured_lower, configured_upper = self.pv_bounds.get(name, (lower, upper))
-                values = (lower, upper, max_velocity, deceleration)
                 if (not metadata.get('pv_allowed') or metadata.get('velocity_unit') != 'mm/s'
-                        or not all(map(math.isfinite, values)) or min(max_velocity, deceleration) <= 0):
+                        or not all(map(finite_number, (lower, upper)))):
                     raise ValueError
-                lower, upper = max(lower, configured_lower), min(upper, configured_upper)
-                if lower >= upper:
+                if side == 'physical':
+                    # Motion Server status can omit profile settings on real drives in PV.
+                    scale = metadata.get('deceleration_scale')
+                    if metadata.get('user_position_unit') != 0x0100 or not finite_number(scale) or scale <= 0:
+                        raise ValueError
+                    reply = await self.axis_command('param_read', AxisTarget(side, name, index),
+                                                    index=0x6084, subindex=0, data_type='uint32')
+                    value = reply.get('value')
+                    if type(value) is not int or not 0 < value < 2**32:
+                        raise ValueError
+                    deceleration = value * (max(scale, 1e-12) / 0.001)
+                    # Sync sends one distance-limited setpoint to both drives. Each drive keeps its own speed limit.
+                    max_velocity = math.inf
+                else:
+                    max_velocity = status['motion_limits'][index * 4]
+                    deceleration = status['profile_settings'][index * 4 + 2]
+                    configured_lower, configured_upper = self.pv_bounds.get(name, (lower, upper))
+                    lower, upper = max(lower, configured_lower), min(upper, configured_upper)
+                    if not finite_number(max_velocity) or max_velocity <= 0:
+                        raise ValueError
+                if lower >= upper or not finite_number(deceleration) or deceleration <= 0:
                     raise ValueError
-            except (TypeError, ValueError, KeyError, IndexError) as exc:
-                raise RuntimeError(f'{name}의 유효한 PV 속도·위치 한계를 확인할 수 없습니다.') from exc
+            except (TypeError, ValueError, KeyError, IndexError, MotionRejected, RuntimeError) as exc:
+                reason = f' ({exc})' if isinstance(exc, (MotionRejected, RuntimeError)) else ''
+                raise RuntimeError(f'{target_label(side, name)} PV 위치 한계 또는 감속값 미확인{reason}') from exc
             limits[name] = AxisLimits(lower, upper, max_velocity, deceleration)
         return limits
 

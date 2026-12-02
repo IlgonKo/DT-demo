@@ -168,7 +168,7 @@ class PendantReconnectTest(unittest.IsolatedAsyncioTestCase):
             source='Pendant', state='Ready', pendant_connected=False,
             pendant_mode='Single', pendant_axis='X',
             devices=SimpleNamespace(motion=SimpleNamespace(connected=True), authority=True),
-            dispatch=Mock(), hold=Mock(), input_lost=Mock(),
+            dispatch=Mock(), hold=Mock(), input_lost=Mock(), observe_pendant_pv_input=Mock(),
         )
 
         def set_mode(*, mode, source):
@@ -271,6 +271,7 @@ class PendantReconnectTest(unittest.IsolatedAsyncioTestCase):
             pendant_mode='Multi', pendant_axis='X', pendant_loader='Loader1',
             devices=SimpleNamespace(motion=SimpleNamespace(connected=True), loader_names=('Loader1', 'Loader2')),
             dispatch=Mock(side_effect=dispatch), hold=Mock(), input_lost=Mock(), change_pendant=Mock(),
+            observe_pendant_pv_input=Mock(),
         )
 
         def change_pendant(*, source, loader=None, speed_step=None):
@@ -290,6 +291,7 @@ class PendantReconnectTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(controller.dispatch.call_args_list, [
                     call('enable', 'Pendant', axes=('X', 'Y', 'Z')), call('loader', 'Pendant', direction='opposite'),
                 ])
+                controller.observe_pendant_pv_input.assert_any_call({'X': 0.0, 'Y': 0.0, 'Z': 0.0})
             finally:
                 task.cancel()
                 with self.assertRaises(asyncio.CancelledError):

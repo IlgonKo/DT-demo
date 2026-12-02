@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, Mock
 from orchestrator.core.system_controller import CommandRejected, SystemController
 from orchestrator.devices.device_manager import DeviceManager
 from orchestrator.interfaces.motion_server.client import MotionRejected
+from orchestrator.operations.manual_controller import Execution
 
 
 class AxisConfigurationTest(unittest.TestCase):
@@ -45,10 +46,13 @@ class SyncRoutingTest(unittest.IsolatedAsyncioTestCase):
         if task:
             await asyncio.gather(task, return_exceptions=True)
 
-    def feed(self, *, positions=None, statuswords=None, valid=True, authority=True):
+    def feed(self, *, positions=None, statuswords=None, valid=True, authority=True, server_fault=None):
+        health = {'initialized': True, 'runtime_state': 'normal'}
+        if server_fault:
+            health |= {'diagnostic_level': 'fault', 'representative_diagnostic': {'title': server_fault}}
         self.controller.receive_feedback({
             'process_data_valid': valid,
-            'server_health': {'initialized': True, 'runtime_state': 'normal'},
+            'server_health': health,
             'command_authority': {'owned_by_this_client': authority},
             'actual_positions': [0] * 6 if positions is None else positions,
             'actual_velocities': [0] * 6,
@@ -60,6 +64,80 @@ class SyncRoutingTest(unittest.IsolatedAsyncioTestCase):
             while not any(call.args[0] == command
                           for call in self.devices.motion.request.await_args_list):
                 await asyncio.sleep(0.001)
+
+    async def test_dt_fault_reset_reaches_real_axis_and_preserves_dt_routing(self):
+        self.feed(statuswords=[0x23] * 5 + [0x08])
+        self.assertEqual(self.controller.state, 'Fault')
+        self.controller.dispatch('recover')
+        await self.wait_for_request('system/axes/fault_reset')
+        self.devices.motion.request.assert_awaited_once_with('system/axes/fault_reset', axes=[5])
+        self.assertFalse(self.controller.task.done())
+
+        self.feed(statuswords=[0x23] * 6)
+        await self.controller.task
+        self.assertEqual(self.controller.state, 'Ready')
+        self.assertEqual(self.controller.target_mode, 'DT')
+        self.assertIn('Fault 해제 확인 실제 X', self.controller.snapshot()['notice'])
+        self.controller.dispatch('enable', axes=('X',))
+        await self.wait_for_request('system/axes/enable')
+        self.devices.motion.request.assert_awaited_with('system/axes/enable', axes=[2])
+
+    async def test_sync_fault_reset_includes_axis_with_latched_diagnostic_and_resets_only_faulted_axes(self):
+        metadata = {'code': 'AXIS_DRIVE_FAULT', 'level': 'fault'}
+
+        async def reply(command, **fields):
+            if command == 'system/server/status':
+                return {'diagnostic_status': {'statuses': [
+                    {'definition': metadata, 'source': {'type': 'axis', 'index': 5}},
+                    {'definition': {'code': 'AXIS_DRIVE_WARNING', 'level': 'alarm'},
+                     'source': {'type': 'axis', 'index': 4}},
+                    {'definition': {'code': 'BUS_PROCESS_DATA_INCOMPLETE', 'level': 'fault'},
+                     'source': {'type': 'bus', 'index': 1}},
+                ]}}
+            return {}
+
+        self.devices.motion.request.side_effect = reply
+        self.controller.change_target_mode('Sync')
+        self.feed(statuswords=[0x08] + [0x23] * 5, server_fault='Axis drive fault')
+        self.controller.dispatch('recover')
+        await self.wait_for_request('system/axes/fault_reset')
+        self.devices.motion.request.assert_awaited_with('system/axes/fault_reset', axes=[0, 5])
+        self.feed(statuswords=[0x23] * 6)
+        await self.controller.task
+        self.assertEqual(self.controller.state, 'Ready')
+        self.assertEqual(self.controller.target_mode, 'Sync')
+        self.assertIn('Fault 해제 확인 가상 Y, 실제 X', self.controller.notice)
+
+    async def test_fault_reset_preserves_fault_and_distinguishes_a_partial_clear(self):
+        self.feed(statuswords=[0x08] + [0x23] * 4 + [0x08])
+        execution = Execution('recover', 'HMI', axes=('X', 'Y', 'Z'))
+        self.controller.execution = execution
+        deadline = asyncio.get_running_loop().time() + 0.2
+        self.controller.task = asyncio.create_task(self.controller.execute(execution, {}, deadline))
+        await self.wait_for_request('system/axes/fault_reset')
+        self.feed(statuswords=[0x23] * 5 + [0x08])
+        await self.controller.task
+        self.assertEqual(self.controller.state, 'Fault')
+        self.assertIn('Fault 해제 확인 가상 Y', self.controller.notice)
+        self.assertIn('Fault 해제 미확인 실제 X', self.controller.notice)
+
+    async def test_fault_reset_requires_authority_and_valid_feedback_for_the_target(self):
+        words = [0x23] * 5 + [0x08]
+        self.feed(statuswords=words, authority=False)
+        with self.assertRaisesRegex(CommandRejected, '제어권'):
+            self.controller.dispatch('recover')
+        self.feed(statuswords=words, valid=False)
+        with self.assertRaisesRegex(CommandRejected, '유효한 장치 피드백'):
+            self.controller.dispatch('recover')
+
+        self.feed(statuswords=words, positions=[0] * 5)
+        self.controller.dispatch('recover')
+        await asyncio.sleep(0)
+        self.feed(statuswords=words, positions=[0] * 5)
+        await self.controller.task
+        self.devices.motion.request.assert_not_awaited()
+        self.assertEqual(self.controller.state, 'Fault')
+        self.assertIn('Fault 해제 미확인 실제 X', self.controller.notice)
 
     async def test_sync_requires_fresh_stopped_feedback_for_each_side(self):
         self.feed(statuswords=[0x27] * 5 + [0x127])
@@ -166,6 +244,12 @@ class SyncRoutingTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_sync_pv_sends_the_same_requested_speed_and_stops_after_rejection(self):
         async def request(command, **fields):
+            if command == 'system/axes/status':
+                metadata = {'pv_allowed': True, 'velocity_unit': 'mm/s', 'user_position_unit': 0x0100,
+                            'deceleration_scale': 0.001}
+                return {'axis_metadata': [metadata] * 6, 'software_position_limits': [-100, 100] * 6}
+            if command == 'system/axis/param_read':
+                return {'value': 1000}
             if command == 'system/axes/move_vel' and any(fields['velocities']):
                 raise MotionRejected('axis 5 velocity limit exceeded')
             return {}

@@ -1,8 +1,7 @@
 import asyncio
-import math
 from dataclasses import dataclass, field
 
-from orchestrator.devices.device_manager import target_label
+from orchestrator.devices.device_manager import SIDES, target_label
 from orchestrator.interfaces.motion_server.client import MotionRejected
 
 
@@ -20,21 +19,63 @@ class Execution:
     stop_after: int | None = None
 
 
-def pv_velocity(request, state, limits, speed, reaction=0.25, margin=0.25):
-    if not request:
-        return 0.0
-    sign = math.copysign(1.0, request)
-    edge = limits.upper if sign > 0 else limits.lower
-    distance = max(0.0, (edge - state.position) * sign - margin)
-    # v*t + v²/(2*a) <= available travel.
-    deceleration = limits.deceleration
-    safe_speed = 2 * distance / (
-        math.sqrt(reaction**2 + 2 * distance / deceleration) + reaction
-    )
-    observed = max(0.0, sign * state.velocity)
-    if observed * reaction + observed**2 / (2 * deceleration) > distance:
-        return 0.0
-    return sign * min(abs(request) * speed, limits.max_velocity, safe_speed)
+PV_APPROACH_SPEED = 5.0
+PV_APPROACH_MARGIN = 5.0
+PV_STOP_MARGIN = 3.0
+PV_REACTION_SECONDS = 0.25
+
+
+def pv_braking_distance(speed, deceleration):
+    return speed * PV_REACTION_SECONDS + speed**2 / (2 * deceleration)
+
+
+@dataclass
+class PvAxisLimitState:
+    slow_direction: int = 0
+    stop_direction: int = 0
+    reversal_armed: bool = False
+    stop_feedback_version: int = -1
+
+    def observe_input(self, request, stopped):
+        if not stopped or request * self.stop_direction > 0:
+            self.reversal_armed = False
+        elif request == 0:
+            self.reversal_armed = True
+
+    def velocity(self, request, feedback, limits, previous, *, stopped):
+        if self.stop_direction:
+            if not stopped or not self.reversal_armed or request * self.stop_direction >= 0:
+                return 0.0
+            self.stop_direction = 0
+            self.reversal_armed = False
+        if not request:
+            return 0.0
+
+        direction = 1 if request > 0 else -1
+        if self.slow_direction != direction:
+            self.slow_direction = 0
+        edge = limits.upper if direction > 0 else limits.lower
+        distance = (edge - feedback.position) * direction
+        deceleration = limits.deceleration
+        actual = max(0.0, direction * feedback.velocity)
+        wanted = min(abs(request), limits.max_velocity)
+        slow = min(PV_APPROACH_SPEED, limits.max_velocity)
+        starting = direction * previous <= 0
+        stop_distance = pv_braking_distance(actual, deceleration)
+        if starting:
+            # A new command must have room to stop even if its first feedback still reports zero speed.
+            stop_distance = max(stop_distance, pv_braking_distance(min(wanted, slow), deceleration))
+        if distance <= stop_distance + PV_STOP_MARGIN:
+            self.stop_direction = direction
+            self.reversal_armed = False
+            return 0.0
+
+        speeding_up = wanted > direction * previous
+        approach_speed = max(actual, wanted) if speeding_up else actual
+        approach_distance = pv_braking_distance(approach_speed, deceleration) + pv_braking_distance(slow, deceleration)
+        if distance <= approach_distance + PV_APPROACH_MARGIN:
+            self.slow_direction = direction
+        return direction * (min(wanted, slow) if self.slow_direction else wanted)
 
 
 class ManualController:
@@ -44,6 +85,20 @@ class ManualController:
         self.jog_ack_timeout = jog_ack_timeout
         self.pv_speed = pv_speed
         self.pv_status = {}
+        self.pv_limit_states = {}
+
+    def pv_axis_stopped(self, mode, name):
+        return self.devices.process_data_valid and all(
+            (axis := self.devices.axis_feedback[side].get(name)) is not None and not axis.moving
+            for side in SIDES[mode]
+        )
+
+    def observe_pv_input(self, mode, inputs):
+        for name, request in inputs.items():
+            limit = self.pv_limit_states.get((mode, name))
+            if limit and limit.stop_direction:
+                stopped = self.devices.version > limit.stop_feedback_version and self.pv_axis_stopped(mode, name)
+                limit.observe_input(request, stopped)
 
     async def execute(self, execution, data):
         action = execution.action
@@ -119,20 +174,18 @@ class ManualController:
             await asyncio.Future()
         elif action == 'pv':
             await self.run_pv(execution, data.get('pv_speed', self.pv_speed))
-        elif action == 'recover':
-            targets = self.devices.axis_targets(axes, mode)
-            faulted = tuple(target for target in targets
-                            if self.devices.axis_feedback[target.side][target.name].fault)
-            if faulted:
-                await self.devices.command_axis_group('fault_reset', faulted)
-            await wait(lambda states: all(not axis.moving and not axis.fault for axis in states.values()))
 
     async def run_pv(self, execution, pv_speed):
         names = execution.axes
         mode = execution.target_mode
         targets = self.devices.axis_targets(names, mode)
+        reference_side = 'physical' if mode == 'Sync' else 'virtual'
         try:
-            limits = await self.devices.read_pv_limits(names) if mode == 'DT' else {}
+            limits = await self.devices.read_pv_limits(names, reference_side)
+            limit_states = {name: self.pv_limit_states.setdefault((mode, name), PvAxisLimitState())
+                            for name in names}
+            for limit_state in limit_states.values():
+                limit_state.slow_direction = 0
             await self.devices.set_modes(targets, 'pv')
             # A controlled PP stop can leave Halt set. Arm PV with neutral input before moving.
             await self.devices.command_axis_group(
@@ -146,16 +199,18 @@ class ManualController:
                 version = self.devices.version
                 velocities = {}
                 for name in names:
-                    requested = execution.inputs[name] * pv_speed
-                    speed = requested
-                    status = {'requested': requested}
-                    if mode == 'DT':
-                        limit = limits[name]
-                        speed = pv_velocity(execution.inputs[name], self.devices.axis_feedback['virtual'][name],
-                                            limit, pv_speed)
-                        status.update(lower=limit.lower, upper=limit.upper)
+                    request = execution.inputs[name] * pv_speed
+                    limit = limits[name]
+                    feedback = self.devices.axis_feedback[reference_side][name]
+                    limit_state = limit_states[name]
+                    previous_stop = limit_state.stop_direction
+                    speed = limit_state.velocity(request, feedback, limit, previous[name],
+                                                 stopped=self.pv_axis_stopped(mode, name))
+                    if limit_state.stop_direction and limit_state.stop_direction != previous_stop:
+                        limit_state.stop_feedback_version = version
                     velocities[name] = speed
-                    self.pv_status[name] = status | {'commanded': speed}
+                    self.pv_status[name] = {'requested': request, 'commanded': speed,
+                                            'lower': limit.lower, 'upper': limit.upper}
                 if velocities != previous:
                     await self.devices.command_axis_group(
                         'move_vel', targets, velocities=[velocities[target.name] for target in targets],

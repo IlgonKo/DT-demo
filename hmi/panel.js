@@ -269,8 +269,10 @@ const setupActions = {
 const setupGroups = ['alignment', 'parameter', 'pdo'];
 const setupFields = ['setup-axis', 'setup-direction', 'setup-save-side', 'setup-pdo-axis', 'setup-pdo-direction'];
 const parameterLabels = {
-  profile_velocity: 'PP 속도', profile_acceleration: 'PP 가속도', profile_deceleration: 'PP 감속도',
+  positive_velocity_limit: '정방향 최고속도', negative_velocity_limit: '역방향 최고속도',
+  profile_acceleration: 'PP 가속도', profile_deceleration: 'PP 감속도',
   negative_limit: 'S/W 하한', positive_limit: 'S/W 상한',
+  jog_low_velocity: 'Jog Low 속도', jog_high_velocity: 'Jog High 속도',
 };
 const sideLabels = {virtual: '가상', physical: '실제'};
 
@@ -365,8 +367,19 @@ function renderSetupOperation(setup, ready) {
     output.append(setupTable(headings, ['RxPDO', 'TxPDO'].map((name) =>
       [name, pdoEntries(result.source[name]), pdoEntries(result.target[name])])));
   } else {
+    const format = (side, key) => {
+      const value = result[side][key];
+      const unit = (result[`${side}_units`] ?? result.units)?.[key];
+      return Number.isFinite(value) && unit ? `${speedFormat.format(value)} ${unit}` : '—';
+    };
     output.append(setupTable(headings, Object.entries(parameterLabels).map(([key, label]) =>
-      [label, result.source[key] + ' ' + result.units[key], result.target[key] + ' ' + result.units[key]])));
+      [label, format('source', key), format('target', key)])));
+    if (result.issues?.length) {
+      const issues = document.createElement('ul');
+      issues.className = 'reason-list';
+      issues.append(...result.issues.map((reason) => description('li', reason)));
+      output.append(issues);
+    }
   }
 }
 
@@ -729,7 +742,8 @@ for (const [action, {button, group}] of Object.entries(setupActions)) {
       fields.side = find('setup-pdo-direction').value;
     }
     const confirmations = {
-      parameter_apply: fields.axis + ' 대상 축에 비교한 PP 파라미터와 S/W Limit을 적용할까요?',
+      parameter_apply: fields.axis + ' ' + (fields.side === 'physical' ? '가상' : '실제') +
+        ' 축에 비교한 파라미터 8개 항목을 적용할까요?',
       parameter_save: sideLabels[fields.side] + ' ' + fields.axis + '의 현재 파라미터를 영구 저장할까요?',
       alignment: '실제 위치를 기준으로 가상 축과 Loader를 정렬할까요? 끝단이 감지되지 않은 실제 Loader는 Unload로 복귀합니다.',
     };

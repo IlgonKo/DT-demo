@@ -14,6 +14,7 @@ Fieldbus 기반 Digital Twin 데모의 합의 내용, 시스템 사양 및 발�
 | [관계도](docs/diagrams) | 시스템·네트워크·상태 관계도의 Mermaid 원본과 PNG |
 | [DT Demo Overall 사양 및 모듈별 사양](docs/design/orchestrator/architecture.md) | 데모 범위, 상위 구조, 공통 운전 흐름과 모듈별 문서 |
 | [Orchestrator Implementation Plan](docs/planning/orchestrator-implementation-plan.md) | 12월 Milestone, 역할 분담 및 Acceptance Criteria 초안 |
+| [TD 항목 목록](docs/TD/README.md) | 기술 부채의 요약, 상태 및 상세 기록 |
 | [Repository 구성](docs/design/orchestrator/repository-strategy.md) | Repository 비교, 목표 구조 및 외부 버전 관리 방안 |
 
 ## 데모 범위
@@ -46,7 +47,9 @@ HMI에서 여러 축에 목표 위치를 입력하고 선택 축 PP를 실행할
 
 DualSense LED·진동은 Pendant `config.json`의 `lightbar`와 `haptics`에서 설정한다. 제어권을 보유한 대기 상태는 청록색이다. 장치 피드백에서 축 이동은 약진동, Loader 이동은 중간 진동, 새 축 Fault는 강진동을 시작한다. Windows에서 출력 기능을 사용하면 SDL의 DualSense 출력 옵션을 기본으로 켠다. [LED·햅틱 사양](docs/design/orchestrator/modules/pendant-interface.md#led와-햅틱)
 
-Jog/PV 유지 입력이 500 ms 동안 도착하지 않으면 해당 동작에 Stop을 요청한다. Motion Server Heartbeat challenge 수신 대기 기본값은 500 ms다. 이 값은 서버의 ACK 제한과 별개이며 `DT_MOTION_HEARTBEAT_TIMEOUT`(초)으로 설정한다. 일반 장치 명령의 응답 제한은 `DT_MOTION_COMMAND_TIMEOUT`(기본 2초)이다. 상태 발행 기본값은 100 ms, 갱신 중단 판단 배수는 5다. `DT_HMI_PERIOD_MS`, `DT_HMI_MISSED_FRAMES`, `DT_STOP_SECONDS`를 환경 변수로 조정할 수 있다. PV 100% 기준 속도는 축당 10 mm/s이며 `DT_PV_SPEED_MM_S`로 설정한다. 속도 단계와 시작 배율은 Pendant `config.json`의 `speed_scales`, `speed_scale_default`에서 설정한다. 기본 시작 배율은 10%다. DT의 거리 기반 제한에는 구성 파일의 `pv_bounds_mm`으로 작업 범위를 좁힐 수 있다. Sync PV는 사용자 설정에서 생성한 동일한 속도를 양쪽에 보낸다. 공통 Stop은 현재 모드에 속하는 세 축과 구성된 Loader 전체에 적용한다. [가상 3축 검증 기록](docs/validation/2026-11-27-virtual-xyz-manual.md) · [가상 X 검증 기록](docs/validation/2026-11-27-virtual-x1-manual.md)
+Jog/PV 유지 입력이 500 ms 동안 도착하지 않으면 해당 동작에 Stop을 요청한다. Motion Server Heartbeat challenge 수신 대기 기본값은 500 ms다. 이 값은 서버의 ACK 제한과 별개이며 `DT_MOTION_HEARTBEAT_TIMEOUT`(초)으로 설정한다. 일반 장치 명령의 응답 제한은 `DT_MOTION_COMMAND_TIMEOUT`(기본 2초)이다. 상태 발행 기본값은 100 ms, 갱신 중단 판단 배수는 5다. `DT_HMI_PERIOD_MS`, `DT_HMI_MISSED_FRAMES`, `DT_STOP_SECONDS`를 환경 변수로 조정할 수 있다. 공통 Stop은 현재 모드에 속하는 세 축과 구성된 Loader 전체에 적용한다.
+
+PV 100% 기준 속도는 축당 10 mm/s이며 `DT_PV_SPEED_MM_S`로 설정한다. 속도 단계와 시작 배율은 Pendant `config.json`의 `speed_scales`, `speed_scale_default`에서 설정한다. 기본 시작 배율은 10%다. DT는 가상축으로 거리 기반 제한을 계산하고 구성 파일의 `pv_bounds_mm`으로 작업 범위를 좁힐 수 있다. Sync는 실제축의 위치·속도, S/W Limit과 프로파일 감속값으로 거리 기반 제한을 계산해 실제·가상 축에 동일한 속도를 보낸다. [가상 3축 검증 기록](docs/validation/2026-11-27-virtual-xyz-manual.md) · [가상 X 검증 기록](docs/validation/2026-11-27-virtual-x1-manual.md)
 
 Soft ESC에서 Loader 모델과 구성 파일의 I/O 채널 연결을 확인한다. 기존 단일 Loader 구성은 `DT_DEVICE_CONFIG`를 비워 두고 `DT_X_AXIS`, `DT_Y_AXIS`, `DT_Z_AXIS`, `DT_LOADER_CONFIG`, `DT_PV_BOUNDS_MM` 환경 변수로 사용할 수 있다. 수동 화면에서 Loader1·Loader2 각각의 Unload/Load, 센서·밸브 출력과 정지 확인을 조작·조회한다. 단축 Jog와 다축 PV에서 DualSense의 D-pad 좌우로 Loader를 순환 선택하며 HMI의 **Pendant Loader**에 같은 선택이 표시된다. 스틱이 중립이면 L2를 누른 상태에서도 L1로 Unload, R1로 Load를 요청할 수 있다. ○(Circle)는 공통 Stop이다. 물리 SDL 입력은 `orchestrator/interfaces/pendant/device_profiles.json`, 동작 할당은 같은 폴더의 `config.json`을 사용한다. 필요하면 `DT_PENDANT_CONFIG`로 별도 동작 설정을 지정한다.
 

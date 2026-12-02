@@ -229,6 +229,8 @@ async def read_pendant(controller, config=None):
                 settled = all_sticks_neutral and not trigger and not previous_trigger
                 controller.pendant_input_neutral = settled
                 inputs = {name: scale_stick(value) for name, value in zip(axes, raw)}
+                if multi and selected and connected and not stop and controller.state not in {'Init', 'Fault'}:
+                    controller.observe_pendant_pv_input(inputs)
                 if 'stop' in pressed:
                     dispatch('stop')
                 elif ('fault_reset' in pressed and previous_buttons is not None and not stop

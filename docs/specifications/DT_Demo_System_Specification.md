@@ -312,7 +312,7 @@ HMI 또는 Pendant의 Jog/PV 조작 입력이 끊기면 Orchestrator가 해당 �
 
 - Manual의 Pendant L2 누름·해제는 Servo On/Off에 직접 연결한다. 단축 Jog는 선택 축, 다축 PV는 X·Y·Z가 대상이다. DT에서는 가상축, Sync에서는 실제·가상 축 쌍에 지령하고 피드백을 확인한다.
 - DT의 Pendant Multi Axis PV는 Orchestrator가 현재 위치와 S/W Limit까지의 거리 및 필요한 감속을 반영해 속도를 제한한다. 처리 순서는 스틱 입력 → 속도 벡터 → 거리 기반 제한 → Motion Server 지령이다.
-- Sync의 Pendant Multi Axis PV는 사용자가 설정한 조작 속도 범위에서 지령을 만들고 실제·가상 축에 같은 목표 속도를 보낸다. 각 장치의 기존 한계 보호를 적용한다. 장치의 설정 한계로 지령이 거절되면 실행 실패로 처리한다.
+- Sync의 Pendant Multi Axis PV는 실제축의 현재 위치·속도, S/W Limit, 프로파일 감속값으로 거리 기반 제한을 계산한다. 실제·가상 축 쌍에 같은 목표 속도를 보내며 각 장치의 기존 한계 보호를 적용한다. 실제축의 한계 또는 감속값을 확인할 수 없거나 장치가 지령을 거절하면 실행 실패로 처리한다.
 - 거리 기반 제한의 계산식·감속·지연·여유 거리·갱신 주기는 구현 및 시험에서 확정한다.
 
 현재 가상 시험의 PV 기본 최대 요청 속도는 축당 10 mm/s다. 거리 제한 검증에는 반응 시간 여유 0.25초와 위치 여유 0.25 mm를 사용했다. 현재 구현의 Jog/PV 입력 유지 한도는 500 ms다. [수동 제어 모듈 사양](../design/orchestrator/modules/manual-controller.md) · [수동 3축 검증](../validation/2026-11-27-virtual-xyz-manual.md)
@@ -737,7 +737,7 @@ Soft ESC 기반 패키지는 완료했고, 준비된 Motion Server + Soft ESC �
 |---|---|---|
 | TBD-01 | 장치 BOM | X2 Guide Axis·Z축 전체 형번, 모터 결합 부품, PC/NIC·Switch/AP·전원·케이블·배선·배관·장착 부품, 실제 Loader DO 배선과 사용 점수 |
 | TBD-02 | 공정 위치 | 갠트리 초기 좌표, 복귀 순서, 비간섭 범위, 실제 Loader의 Load/Unload 방향 및 I/O 채널 매핑 |
-| TBD-03 | PV 제한 | DT 거리 기반 제한의 감속·지연·여유 거리·계산식·갱신 주기 및 Sync 대상별 속도·위치 한계 보호 검증 |
+| TBD-03 | PV 제한 | DT 가상축과 Sync 실제축 기준 거리 제한의 감속·지연·여유 거리·갱신 주기 및 각 장치의 한계 보호 검증 |
 | TBD-04 | 완료·timeout | 위치 허용오차, PP 등 동작 완료 시 정지 판정, Loader 끝단 유지 회로·모델 검증 및 PP·Homing·Loader·초기화·명령 응답 시간 및 공통 Stop 기본값의 통합 시험 검증 |
 | TBD-05 | PDO 적용 | 새 PDO 구성을 Motion Server의 시작 설정에 반영하는 경로, 재연결 제한 시간, 장치별 지원 범위 및 실제·가상 장치의 재시작 후 통합 검증 |
 | TBD-06 | Digital Twin | USD·I/O 매핑, Loader 중간 표시, 데모 LAN의 UDP 운용 포트 및 Omniverse 수신 측의 순서 역전·유실 처리 |
