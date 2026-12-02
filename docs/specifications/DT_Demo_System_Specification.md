@@ -35,8 +35,8 @@
 
 | 단계 | 목표 | 통합 범위 |
 |---|---|---|
-| M1 | 2026-12-11 | HMI·Pendant DT/Sync 수동 운전, Device Setup 조회, Stop·Fault·초기화·복구, Omniverse 가상 축·Loader 동작 추종 |
-| M2 | 2026-12-30 | 티칭·Recipe, Auto·Repeat, Parameter Save·Parameter/PDO Pairing·State Alignment, Omniverse 충돌 검출·해소 JSON 정의와 통합 시험 |
+| M1 | 2026-12-11 | HMI·Pendant DT/Sync 수동 운전, Device Setup 조회, Parameter Sync·Parameter Save, Stop·Fault·초기화·복구, Omniverse 가상 축·Loader 동작 추종 |
+| M2 | 2026-12-30 | 티칭·Recipe, Auto·Repeat, PDO Pairing·State Alignment, Omniverse 충돌 검출·해소 JSON 정의와 통합 시험 |
 | M3 | 2027년 1월 말 | 기존 CMMT-AS FMU의 ovFMI 실행, Soft ESC 양방향 중계와 Time Gear 검증. §16 참조 |
 
 단계별 일정은 목표다. 실장비와 Omniverse 담당자의 시험 가능 일정은 통합 시 확인한다. [개발 계획](../planning/orchestrator-implementation-plan.md)
@@ -428,11 +428,13 @@ System Controller가 실행 요청을 심사하고, Device Manager가 접수된 
 | 대상 | Pairing된 실제·가상 장치 |
 | 방향 | 실제 → 가상 / 가상 → 실제 |
 | 조건 | 대상 장치 정지 |
-| Motion Parameters | PP 속도·가속도·감속도, S/W Limit |
+| Parameter Sync | 정방향·역방향 최고속도, PP 가속도·감속도, S/W Limit 하한·상한, Jog Low·High 속도. 축의 현재 PP/PV 모드와 관계없이 같은 8개 항목을 비교·적용한다. |
 | PDO Configuration | RxPDO·TxPDO Mapping 및 PDO Assignment |
 | 적용 전 | 원본 값과 대상 현재 값을 나란히 조회·표시 |
 | 적용 후 | 대상 장치 읽기 결과를 비교하고 성공·실패 및 원인 표시 |
 | 일반 파라미터 영구 저장 | Pairing은 적용과 읽기 검증까지 완료한다. 재시작 후에도 유지할 값은 HMI의 Parameter Save로 대상 축에 별도 저장하고 결과를 표시한다. 기존 API는 `system/axis/param_save`다. |
+
+PP 지령 속도는 개별 이동 지령에서 지정한다. M1 운전 구성의 실제·가상 X·Y·Z에서 Parameter Sync 8개 항목 모두의 읽기·쓰기와 적용 후 읽기 검증을 지원해야 한다. 쓰기 전에 선택 축의 원본·대상 값 및 대상의 적용·검증 가능 여부를 확인한다. 한 항목이라도 확인되지 않으면 해당 축의 적용 요청 전체를 차단하고, HMI에 조회 가능한 값과 차단된 축·항목·사유를 표시한다.
 
 이번 Festo 실제 장치와 가상 장치는 PDO 구성 변경을 지원하는 전제로 구현한다. PDO 항목·순서·비트 길이·크기·의미를 맞추되 Slave 주소나 프로세스 이미지 내 오프셋까지 같게 만들지 않는다. 일반 파라미터 적용과 EtherCAT 상태 전환·프로세스 이미지 갱신이 필요한 PDO 재구성 절차를 분리한다.
 
@@ -625,11 +627,11 @@ Snapshot에는 시스템 상태와 운전 모드, 수동 조작 소스와 Motion
 | Auto Control | 저장 Recipe 선택, Start·Repeat, 현재 단계·경유점·Cycle 수, 실행 불가 사유 | Auto·Ready 및 실행 조건 확인. Repeat는 Ready에서만 변경 |
 | Manual Control · M1 | 축 위치·Servo·Homing·Fault, Servo 축별·전체, Jog, PP 축별·선택 축, Homing, Loader별 Unload/Load·센서·출력·정지 확인 | Pendant 선택 시 HMI 일반 조작을 비활성화하고 상태 표시를 유지한다. Pendant Loader 선택은 L1/R1의 대상에 적용한다. |
 | Recipe | 새로 만들기·불러오기·저장·다른 이름 저장, P1~P10 표, 사용 포인트 수 설정, 티칭, 이동 조건, 변경·입력 오류 | 좌표·Dwell은 표, 축별 조건은 선택 행 상세. 편집은 Ready, 위치 등록은 Manual·Ready·정지 |
-| Device Setup · M1 | X·Y·Z·Loader1·Loader2의 실제·가상 매핑, 피드백 유효 여부, 정지·Fault, Sync 전환 차단 대상과 사유 | 현재 적용된 Axis Index와 실린더별 I/O ID·슬롯·채널을 읽기 전용으로 표시한다. 매핑 변경은 시험별 설정 파일에서 관리한다. |
-| Device Setup · M2 | 양방향 Parameter Pairing, Parameter Save, PDO 구성, State Alignment, 작업 상태 | 적용 전 비교, 적용 후 읽기 확인, 별도 저장 결과 표시. 실행 조건은 9장 |
+| Device Setup · M1 | X·Y·Z·Loader1·Loader2의 실제·가상 매핑, 피드백 유효 여부, 정지·Fault, Sync 전환 차단 대상과 사유, 양방향 Parameter Sync와 Parameter Save | 현재 적용된 Axis Index와 실린더별 I/O ID·슬롯·채널을 읽기 전용으로 표시한다. 매핑 변경은 시험별 설정 파일에서 관리한다. 파라미터 비교, 적용 후 읽기 확인, 적용 차단 사유와 별도 저장 결과를 표시한다. |
+| Device Setup · M2 | PDO 구성, State Alignment, 작업 상태 | 실행 조건과 결과 확인은 9장을 따른다. |
 | Diagnostics | 연결·EtherCAT·제어권, 실제·가상 축·I/O 비교, Fault 상세·복구 안내, 이벤트 이력과 Motion Server 재시작 | 조회는 모든 상태에서 가능하다. 재시작은 연결·제어권, 전체 버스 축 정지·Servo Off와 운전 Loader 정지를 확인한 뒤 실행한다. |
 
-M1은 고정 프레임, Manual, Device Setup 조회, Diagnostics를 제공한다. Auto 운전과 Recipe 작업 화면은 M2에 연결한다. 초기화와 Motion Server 재시작은 별도 작업이다. HMI가 최신 상태를 받는 동안 Motion Server 단절 상태에서 초기화를 요청할 수 있다. 통신 단절·Fault·초기화 시 HMI는 진행 중인 Jog 유지 입력을 해제한다.
+M1은 고정 프레임, Manual, Device Setup의 조회·Parameter Sync·Parameter Save, Diagnostics를 제공한다. Auto 운전과 Recipe 작업 화면은 M2에 연결한다. 초기화와 Motion Server 재시작은 별도 작업이다. HMI가 최신 상태를 받는 동안 Motion Server 단절 상태에서 초기화를 요청할 수 있다. 통신 단절·Fault·초기화 시 HMI는 진행 중인 Jog 유지 입력을 해제한다.
 
 ### 12.3 상태 표시 기준
 
@@ -718,7 +720,7 @@ LED 밝기 기본값은 35%다. 저주파·고주파 모터의 기본 세기는 
 | CHK-07 | Auto Repeat | Done에서만 다음 사이클, Stop/Fault/초기화 후 자동 반복 없음 |
 | CHK-08 | 초기화 | 모든 상태에서 요청 가능, 제한 시간 후 Init, 정지·준비 미확인 시 Ready 금지 |
 | CHK-09 | State Alignment | 가상 Servo On 후 일반 PP·I/O로 정렬. 원점·모델 상태 덮어쓰기 없음 |
-| CHK-10 | Pairing | 원본/대상 비교, 설정 적용, 대상 읽기 결과 확인 |
+| CHK-10 | M1 Parameter Sync | 실제·가상 축의 8개 항목 양방향 비교·적용·읽기 검증과 HMI Parameter Save 확인. 필수 항목 미확인 시 쓰기 전 적용 차단과 사유 표시 |
 | CHK-11 | M2 충돌 | 모드별 Stop/Fault 및 사용자 복구. 단순 Digital Twin 단절과 구분 |
 | CHK-12 | 표시·햅틱 | 마지막 수신값 표시, 시스템 상태로 햅틱 미발생, 축 Feedback 기반 피드백 |
 | CHK-13 | M1 Device Setup과 Sync 전환 | 실제·가상 매핑, 피드백 유효성, 정지·Fault와 Sync 전환 차단 대상·사유 확인 |

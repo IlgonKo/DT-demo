@@ -1,13 +1,13 @@
 # DT Demo — Orchestrator Implementation Plan
 
-**2026-11-30 · v0.10 · M1 Omniverse 동작 추종, M2 충돌 연동**
+**2026-12-02 · v0.11 · M1 Parameter Sync 범위와 완료 기준**
 관련 문서: [DT Demo Overall 및 모듈 사양](../design/orchestrator/architecture.md), [Soft ESC Gap Analysis](https://chatgpt.com/space/page_03103215e4088191bbc5aaf06940a026).
 
 ## 1. Milestones
 
-- **M1 · 2026-12-11 목표 · DT/Sync 수동 운전 및 Omniverse Follow.** HMI·Pendant, Device Setup 기본 화면, 실제·가상 라우팅, 축·Loader, Stop/Fault·복구를 검증한다. Omniverse에서는 수동 조작에 따른 가상 축과 Loader 동작 추종을 검증한다. 가상 DT 제어 시험부터 진행하며, Omniverse Follow와 실장비 DT/Sync 검증까지 통과하면 M1을 완료한다.
+- **M1 · 2026-12-11 목표 · DT/Sync 수동 운전 및 Omniverse Follow.** HMI·Pendant, Device Setup, 실제·가상 라우팅, 축·Loader, Stop/Fault·복구를 검증한다. Omniverse에서는 수동 조작에 따른 가상 축과 Loader 동작 추종을 검증한다. 실장비 DT/Sync, 실제·가상 축의 양방향 Parameter Sync와 별도 Parameter Save, Omniverse Follow까지 검증하면 M1을 완료한다.
 
-- **M2 · 2026-12-30 목표 · Full Operation Integration.** Recipe·티칭·Auto/Repeat, Parameter Save·Parameter/PDO Pairing·State Alignment를 통합한다. Omniverse 충돌 검출·해소의 UDP/JSON 형식을 정의하고 구현·검증한다. 12/24에 가상 DT Auto와 설정 기능을 중간 점검하고, 12/28~30에 실장비 Sync Auto, Omniverse Follow 회귀와 충돌 통합 시험을 목표로 한다.
+- **M2 · 2026-12-30 목표 · Full Operation Integration.** Recipe·티칭·Auto/Repeat, PDO Pairing·State Alignment를 통합한다. Omniverse 충돌 검출·해소의 UDP/JSON 형식을 정의하고 구현·검증한다. 12/24에 가상 DT Auto와 설정 기능을 중간 점검하고, 12/28~30에 실장비 Sync Auto, Omniverse Follow 회귀와 충돌 통합 시험을 목표로 한다.
 
 - **M3 · 2027년 1월 말 목표 · FMU/Time Gear 통합.** ovFMI로 기존 CMMT-AS FMU를 Omniverse에서 실행한다. Soft ESC가 실시간 제어 환경과 FMU 사이의 지령·피드백을 양방향 중계하는 경로에서 단일 축 PP, Stop/Fault 및 Time Gear를 검증한다. [M3 완료 기준](#96-m3-acceptance-criteria)
 
@@ -33,11 +33,12 @@ Soft ESC 기반 패키지는 사용자 확인에 따라 완료로 기록한다. 
 | HMI 표시·상태 복구 | 구현·L2 검증 완료 | HMI 축 이름과 체크박스 배치를 정리하고 Loader의 현재 끝단과 공통 Stop 확인을 구분했다. WebSocket 갱신 중단·재연결, 마지막 값·수신 시각, 공통 Stop·전체 Servo Off, 이전 Jog 재개 방지를 검증했다. [HMI 검증](../validation/2026-11-27-hmi-state-reconnect.md) |
 | Device Manager M1 | 구현 및 가상 DT 검증 · 작업 트리 | X·Y·Z·Loader1·Loader2 매핑, DT/Sync 라우팅 및 피드백 처리 구현. 앞선 가상 장치 시험에서 PP·PV·단일 Loader·공통 Stop과 무효 피드백에 따른 Stop·Fault를 확인했다. 두 실린더의 개별 I/O 라우팅과 전체 Stop은 단위 시험에서 확인했다. 최신 단위 시험 20개 통과. |
 | Device Setup · 가상 조회 | 구현 및 Chrome 검증 · 2026-11-30 | Motion Server + Soft ESC의 가상 3축·실린더 2개에서 적용 주소와 유효 피드백을 확인했다. 실제 매핑 5개 누락을 표시하고 Sync 요청을 HTTP 409로 거절했다. 오케스트레이터 수신 단계의 피드백 주입으로 Loader2의 양단 센서 OFF와 필수 피드백 누락을 구분했다. 이 조회 시험 중 가상 장치에 운전 명령은 전송하지 않았다. |
+| Parameter Sync · M1 | 기본 비교·적용·저장 경로 구현, 8개 항목 범위 확정 · 2026-12-02 | 정방향·역방향 최고속도와 Jog Low·High 속도를 포함한 8개 항목을 PP/PV에 공통으로 적용한다. 실제·가상 X·Y·Z 전체의 양방향 적용과 읽기 검증, HMI의 별도 Parameter Save를 혼합 환경에서 확인한다. |
 | 초기화 · 연결 복구 | 구현 · 가상 DT 통합 및 Sync 단위 시험 완료 | HMI 초기화, 운전 중 TCP 단절·Fault, 연결 복구 시 모드 유지, 명시 제어권 재획득과 새 지령으로만 운전하는 흐름을 확인했다. 실장비 Sync 재연결 검증은 혼합 시험에 남아 있다. [검증 기록](../validation/2026-11-30-m1-initialize-motion-reconnect.md) |
 | 실장비 DT/Sync | 장비 일정 및 통합 시험 대기 | 같은 Motion Server에서 실제·가상 축과 Loader를 확인하고 DT의 실제 장치 비구동과 Sync 양쪽 이동·정지를 입증한다. |
 | Omniverse Follow | M1 · DT Demo 송신 구현 및 에뮬레이터 검증 완료 | Motion Server + Soft ESC에서 X·Y·Z와 Loader1·Loader2의 `joint_state`·`loader_state` 및 50 ms 기본 주기를 검증했다. 실제 Omniverse 수신과 USD 모델의 홈·방향·동작 추종은 통합 시험에서 확인한다. [검증 기록](../validation/2026-11-30-m1-omniverse-udp.md) |
 | Omniverse Collision | M2 · 형식 정의와 구현 예정 | Omniverse에서 검출·해소를 구현하고 담당자와 충돌 UDP/JSON의 필드와 전달 방식을 정의한다. DT Demo에서 수신해 Stop·Fault와 해소 후 수동 복구를 검증한다. |
-| M2 자동 운전·설정 | 계획 | Recipe, Auto, Parameter/PDO Pairing, State Alignment를 구현하고 DT·Sync에서 검증한다. |
+| M2 자동 운전·설정 | 계획 | Recipe, Auto, PDO Pairing, State Alignment를 통합하고 DT·Sync에서 검증한다. |
 | M3 FMU 통합 | 계획 · 2027년 1월 말 목표 | ovFMI 실행 환경 확인 후 단일 축 FMU 통합, Soft ESC 양방향 중계, Time Gear 검증 순으로 진행한다. |
 
 이전 진행 기록의 참조 커밋은 Soft ESC `e8ad0b9`, Motion Server `eff4d12`다. 시험에 실제 사용한 버전 조합과 RF별 검증 결과는 DT Demo 통합 검증 기록에 남긴다.
@@ -50,9 +51,10 @@ Soft ESC 기반 패키지는 사용자 확인에 따라 완료로 기록한다. 
 | 12/1~4 | M1 Device Setup·복구 | 매핑과 피드백 조회, Sync 준비 상태·거절 사유, HMI 초기화·복구 경로 | Device Setup 가상 조회 완료, 초기화·복구 개발 목표 |
 | 12/7~9 | M1 가상 회귀 | HMI·Pendant, 전체 Stop, Motion Server 단절·재연결·수동 복구, 시험 기록 | 개발 환경에서 진행 |
 | M1 연동 기간 | Omniverse Follow | X 수신·추종 → Y·Z와 Loader1·Loader2 상태 표시·동작 추종 | Omniverse 담당자와 모델 매핑·실행 환경을 확인해 시험일 확정 |
+| M1 연동 기간 | Parameter Sync | 실제·가상 X·Y·Z의 8개 항목 양방향 비교·적용·읽기 검증과 HMI의 별도 Parameter Save 확인 | 혼합 환경에서 검증 |
 | 12/10~11 | M1 수동 시험 | 혼합 버스에서 실제·가상 X부터 시작해 X·Y·Z와 Loader까지 DT/Sync 비교 | 실장비 일정 확인 필요. 미확정 시 12/11 가상 시험 결과를 기록하고 혼합 시험 날짜를 별도로 확정 |
 | 12/14~18 | M2 Recipe·Auto | HMI 티칭·Recipe P1~P10, DT Auto 단일 사이클·Repeat | 목표 |
-| 12/16~24 | M2 설정 작업 | Parameter Save·Parameter/PDO Pairing·State Alignment | 개발 목표 |
+| 12/16~24 | M2 설정 작업 | PDO Pairing·State Alignment | 개발 목표 |
 | M2 연동 기간 | Omniverse Collision | 충돌 JSON 정의, 검출·해소 연동, Stop/Fault 및 수동 복구 | Omniverse 담당자와 구현·시험일 협의 |
 | 12/24 | M2 중간 점검 | 가상 DT Auto와 개별 설정 기능 확인, 실장비 자동 운전 준비 점검 | 중간 검증 목표 |
 | 12/28~30 | M2 전체 검증 | DT/Sync Auto, Manual·Omniverse Follow 회귀, Collision 통합 검증 | M1 수동 통합 결과와 M2 Omniverse 충돌 구현에 의존 |
@@ -79,11 +81,11 @@ Soft ESC 기반 패키지는 사용자 확인에 따라 완료로 기록한다. 
 | 가상 DT 수동 조작 | HMI·DualSense의 가상 PP·Jog/PV·Servo·Homing·Loader 및 입력 단절, WebSocket 복구를 시험했다. Device Manager 적용 후 PP·PV·단일 Loader·Stop을 재검증했다. | Device Setup 추가 후 HMI와 실제 DualSense 조작을 회귀 검증한다. 두 Loader 각각의 양방향 이동과 끝단 유지, 두 장치가 포함된 공통 Stop, PP 정지 후 새 PV 입력을 확인한다. |
 | Omniverse 수동 연동 | `joint_state`·`loader_state` UDP/JSON 형식과 가상 피드백 추종 책임을 정했다. | 수동 조작에 따른 X·Y·Z 및 두 Loader·밸브의 USD 표시와 동작 추종을 확인한다. |
 | 실제·가상 혼합 버스 | 가상 전용 구성에서 Sync 전환이 거절되는 것을 확인했다. 양쪽 지령은 단위 시험에서 확인했다. | 실제·가상 X·Y·Z·Loader가 함께 보이는 버스와 검증 가능한 축/채널 목록이 필요하다. DT의 명령 로그에는 가상 주소만 있고 실제 장치는 정지 상태여야 한다. Sync에서는 양쪽에 같은 지령이 전달되는지, 위치·속도·Loader 피드백이 독립적으로 표시되는지, 공통 Stop이 양쪽에 적용되는지 확인한다. |
-| 실장비 시험 준비 | 시험의 실제 축 상태, Loader 매핑·끝단 유지 회로 및 시험 가능 일정은 확인 전이다. | 시험 전에 실제 장치 주소·단위·방향, 축의 원점·위치·속도 제한, Loader의 Load/Unload 센서·밸브 및 끝단 유지 동작을 확인한다. 작은 이동 범위의 단축부터 시작해 다축·Loader로 확장한다. 위치와 파라미터는 기존 장치 도구로 수동 준비한다. |
+| 실장비 시험 준비 | 시험의 실제 축 상태, Loader 매핑·끝단 유지 회로 및 시험 가능 일정은 확인 전이다. | 시험 전에 실제 장치 주소·단위·방향, 축의 원점·위치·속도 제한, Loader의 Load/Unload 센서·밸브 및 끝단 유지 동작을 확인한다. 작은 이동 범위의 단축부터 시작해 다축·Loader로 확장한다. 초기 위치와 시험 기준값은 기존 장치 도구로 준비한다. |
 | Stop·Fault·재연결 | 피드백 유효값을 변형한 시험에서 전체 Stop·Fault를 확인했다. HMI WebSocket 단절과 Pendant 입력 단절도 각각 시험했다. | Motion Server TCP/Heartbeat 단절을 별도 시험한다. 가상 환경에서 서버의 축 정지·제어권 해제와 Loader 상태, Orchestrator의 Fault·모드 유지·명시 초기화/복구를 확인한다. 재연결 후 새 제어권과 새 입력으로만 운전한다. 혼합 환경에서는 실제·가상 양쪽 정지 피드백과 Loader 조건을 확인한다. |
 | 시험 환경 재현성 | Loader 모델 시간 불일치로 출력 변경과 센서 응답이 분리된 상태를 관찰했다. Soft ESC와 Motion Server 초기화 후 재시험을 통과했다. | 시험 전 정상 버스·유효 피드백·제어권·Servo 상태와 Loader 끝단을 확인한다. 배포 버전·매핑·시험 결과와 재초기화 시 상태를 기록하고 예정된 수동 시험 구간 동안 반복 조작을 확인한다. |
 
-M1 Device Setup은 조회를 기본으로 한다. 매핑 변경은 시험별 JSON에서 하고, 화면에는 현재 적용된 매핑을 보여 준다. 운영 중 매핑 편집·저장 화면의 필요성은 시험 구성 변경 빈도를 확인해 M2에서 검토한다.
+M1 Device Setup에서 현재 매핑을 조회하고 Parameter Sync·Parameter Save를 조작한다. 매핑 변경은 시험별 JSON에서 한다. 운영 중 매핑 편집·저장 화면의 필요성은 시험 구성 변경 빈도를 확인해 M2에서 검토한다.
 
 ### 4.2 완료 기준
 
@@ -96,6 +98,8 @@ M1 Device Setup은 조회를 기본으로 한다. 매핑 변경은 시험별 JSO
 - [ ] HMI/Pendant 선택 및 입력 처리. HMI HTTP 접수·거절과 WebSocket 전체 상태(기본 100 ms), 재연결과 갱신 중단 시 조작 정책
 
 - [ ] Device Setup에서 적용 매핑, 장치별 피드백 유효성·정지·Fault, Sync 전환 차단 대상과 사유를 확인한다. 가상 전용과 혼합 구성을 모두 검증한다.
+
+- [ ] 실제·가상 X·Y·Z에서 PP/PV 공통 8개 항목을 읽고 양방향으로 적용·읽기 검증한다. 대상은 정방향·역방향 최고속도, PP 가속도·감속도, S/W Limit 하한·상한, Jog Low·High 속도다. 필수 항목을 확인할 수 없는 시험에서는 쓰기 전 선택 축의 전체 적용이 차단되고 HMI에 사유가 표시되는지 확인한다. HMI의 별도 Parameter Save와 저장 결과를 확인한다.
 
 - [ ] 1920×1020 가로 HMI에서 고정 프레임과 Manual·Device Setup·Diagnostics 작업 화면을 확인한다. Diagnostics의 Motion Server 계획 재시작, 진행·결과 표시와 재연결 후 모드·제어권 정책을 검증한다.
 
@@ -111,7 +115,7 @@ M1 Device Setup은 조회를 기본으로 한다. 매핑 변경은 시험별 JSO
 
 - [ ] 수동 운전에서 Omniverse의 가상 X·Y·Z와 Loader1·Loader2 및 밸브 Follow를 확인한다. 상태 수신을 재개하면 최신 상태를 반영하는지 검증한다.
 
-초기 위치와 파라미터는 수동으로 준비한다. 가상 단독 시험, Omniverse 수동 연동과 혼합 시험 결과를 각각 기록하고 M1 완료 판정에 포함한다.
+가상 단독 시험, Omniverse 수동 연동, Parameter Sync와 혼합 운전 시험 결과를 기록하고 M1 완료 판정에 포함한다.
 
 ## 5. M2 Acceptance Criteria
 
@@ -120,8 +124,6 @@ M1 Device Setup은 조회를 기본으로 한다. 매핑 변경은 시험별 JSO
 - [ ] Cycle Preparation, PCB Loading, 저장된 사용 개수에 따른 경유점 이동, PCB Unloading
 
 - [ ] DT/Sync Auto, Repeat, Cycle Count, 모든 대상 도달/정지 및 센서 확인
-
-- [ ] PP 속도/가감속/SW Limit 양방향 Parameter Pairing 및 readback. HMI Parameter Save 별도 요청 및 저장 결과 확인
 
 - [ ] 버스 전체 축 정지·Servo Off 확인, PDO Mapping/Assignment 양방향 설정 및 Motion Server 재시작, 재연결 후 설정 일치·버스·피드백 검증. 계획된 재시작 중 Init과 HMI 진행 표시, 성공 시 Ready, 재연결 시간 초과·검증 실패 시 Fault
 
@@ -193,7 +195,7 @@ ICEops 등 타사 제품의 개발 주체·기능·공개 여부를 우리 구�
 |---|---|---|
 | 동작 계산 | Soft ESC 측 모델 실행. M1부터 Omniverse가 가상 상태 추종 | Omniverse에서 ovFMI로 기존 Drive FMU를 실행하고 PhysX와 계산·피드백 책임을 정의 |
 | 제어 경로 | Motion Server + Soft ESC + Orchestrator | 실시간 제어 환경(Motion Server/EtherCAT) ↔ Soft ESC ↔ Omniverse(ovFMI/FMU) |
-| 운전 기능 | M1 Manual, M2 Auto·Recipe·Pairing·Alignment | 같은 제어 경로의 단일 축 PP와 물리 상호작용 검증부터 시작 |
+| 운전 기능 | M1 Manual·Parameter Sync·Parameter Save, M2 Auto·Recipe·PDO Pairing·State Alignment | 같은 제어 경로의 단일 축 PP와 물리 상호작용 검증부터 시작 |
 | 시간 | 기존 실시간 운전 기준 유지 | 실시간 통신은 Wall-clock으로 유지하고 Time Gear로 모델 Simulation Time을 조절 |
 | 완료 판단 | M1 수동 DT/Sync와 M2 전체 데모 완료 기준 | 단일 축 지령·피드백, Stop/Fault, Time Gear의 재현 가능한 통합 시험 결과 |
 
@@ -258,6 +260,7 @@ M3 착수 전 P2-0 호환성 표, 단일 축 시험 시나리오, 역할 분담 
 | v0.8 | 2026-11-30 | Omniverse Follow·Collision을 M1 수동 통합 완료 기준에 포함. M2에서는 자동 운전 중 회귀 검증 |
 | v0.9 | 2026-11-30 | 가상 상태와 충돌 검출·해소의 양방향 UDP/JSON 전송 확정. 송신은 목적지 IP·포트, 수신은 로컬 포트 설정. 가상 축·Loader·충돌 상태의 `type`·`data` 패킷 형식 정의 |
 | v0.10 | 2026-11-30 | M1 Omniverse 완료 기준을 축·Loader 동작 추종으로 조정. 충돌 검출·해소, JSON 형식 정의와 구현·검증을 M2로 이동 |
+| v0.11 | 2026-12-02 | Parameter Sync·Parameter Save를 M1으로 분류하고 실제·가상 8개 항목의 전체 지원과 적용 전 차단 기준을 추가 |
 
 ## 11. 기술 부채
 

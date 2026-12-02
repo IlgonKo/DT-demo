@@ -37,7 +37,7 @@ Loader의 가상 신호 흐름은 가상 DO → Soft ESC의 밸브·실린더 �
 
 ## Parameter/PDO Pairing과 State Alignment
 
-System Controller가 명시적인 HMI·Pendant 요청의 Ready 상태와 Motion Server 제어권을 확인한 뒤 Device Manager에 실행을 맡긴다. DT·Sync 모두 가능하고 수동 조작 소스 선택과 무관하다. M2에서 정렬·파라미터·PDO 작업 조작을 HMI의 [Device Setup 화면](hmi-interface.md#화면과-조작)에 추가한다. 모드 전환만으로 실행하지 않는다.
+System Controller가 명시적인 HMI·Pendant 요청의 Ready 상태와 Motion Server 제어권을 확인한 뒤 Device Manager에 실행을 맡긴다. DT·Sync 모두 가능하고 수동 조작 소스 선택과 무관하다. [Device Setup](hmi-interface.md#화면과-조작)의 Parameter Sync·Parameter Save는 M1, PDO 구성·State Alignment 통합은 M2 범위다. 모드 전환만으로 실행하지 않는다.
 
 ### Parameter/PDO Pairing
 
@@ -47,8 +47,12 @@ System Controller가 명시적인 HMI·Pendant 요청의 Ready 상태와 Motion 
 
 | 구분 | 적용 항목 |
 |---|---|
-| Motion Parameters | PP 속도·가속도·감속도와 S/W Limit |
+| Parameter Sync | 정방향·역방향 최고속도, PP 가속도·감속도, S/W Limit 하한·상한, Jog Low·High 속도 |
 | PDO Configuration | RxPDO·TxPDO Mapping과 PDO Assignment |
+
+Parameter Sync는 축의 현재 PP/PV 모드와 관계없이 같은 8개 항목을 비교·적용한다. Motion Server의 정방향 최고속도는 `0x607F:00`, 역방향 최고속도는 `0x2183:0C`에 대응한다. PP 지령 속도는 개별 이동 지령에서 지정한다.
+
+M1에 사용하는 실제·가상 X·Y·Z는 8개 항목 전체의 읽기·쓰기와 적용 후 읽기 검증을 지원해야 한다. 선택 축의 원본·대상 값 및 대상의 적용·검증 가능 여부를 쓰기 전에 확인한다. 하나라도 확인되지 않으면 해당 축의 적용 요청 전체를 차단한다. 조회된 값과 차단된 축·항목·사유는 System Controller를 통해 HMI에 전달한다.
 
 PDO는 항목·순서·비트 길이·크기·의미를 맞추고, Slave 주소와 프로세스 이미지 오프셋은 장치별로 관리한다. 일반 SDO 파라미터 적용과 EtherCAT 상태 전환·프로세스 이미지 갱신이 필요한 PDO 재구성은 각각 검증한다.
 

@@ -81,6 +81,6 @@ Motion Server와 Soft ESC 소스는 DT-demo로 복제하지 않는다. 통합 �
 
 ## 5. Milestone 및 향후 분리 기준
 
-M1은 Manual Control과 Omniverse Follow 통합 시험을 진행한다. M2는 Auto Control, Parameter Pairing, State Alignment와 Omniverse Collision을 통합한다. 상세 일정과 Acceptance Criteria는 Implementation Plan을 따른다.
+M1은 Manual Control, Parameter Sync·Parameter Save 및 Omniverse Follow 통합 시험을 진행한다. M2는 Auto Control, PDO Pairing, State Alignment와 Omniverse Collision을 통합한다. 상세 일정과 Acceptance Criteria는 Implementation Plan을 따른다.
 
 Orchestrator가 여러 Demo 또는 고객 Application에서 공통으로 사용되고, 독립 릴리스·호환성 관리가 필요해지면 범용 Core를 별도 Repository로 분리하는 방안을 재검토한다. 현재는 Application 정책과 공통 기능의 모듈 경계를 유지하며 개발한다.
