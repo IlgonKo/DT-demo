@@ -63,7 +63,7 @@ System Controller의 승인에 따라 Device Manager가 절차를 실행하고, 
 1. 실제 기준 장치의 정지를 확인한 뒤 축 위치와 Loader 양단 센서를 읽는다. 실제 Loader는 HMI·Sync 전환과 같은 기준으로 정지를 판단한다. 두 DO가 모두 OFF이거나 DO 하나만 ON이고 같은 방향의 DI만 ON이면 정지로 판정한다.
 2. 실제 Loader의 양단 센서가 모두 OFF이면 초기 끝단 복귀를 요청하고 센서를 확인한다. 명시적 Alignment의 이 단계는 DT에서도 허용한다.
 3. 대상 가상축의 Servo를 Enable하고 실제 Enable 피드백을 확인한 뒤, 실제축 위치를 목표로 일반 PP 이동을 실행한다. 실제 Loader 상태에 맞춰 가상 Loader에 I/O 지령을 보낸다.
-4. 대상 가상축의 위치 도달·정지와 Loader 센서 일치를 확인해 완료를 판정한다. 완료 또는 실패와 실패 사유를 System Controller에 보고한다.
+4. 대상 가상축의 위치 도달·정지와 Loader 센서 일치를 확인한다. 조작 소스가 Pendant이면 Servo On인 가상축에 Off를 요청하고 가상축 전체의 Servo Off를 피드백으로 확인한 뒤 완료한다. 완료 또는 실패와 실패 사유를 System Controller에 보고한다.
 
 DT에서 실제 Loader 초기 복귀 중 공통 Stop을 받으면 복귀를 중단하고 실제 Loader의 Stop을 실행한다. 이 경우 정렬 작업을 실패로 종료해 사유를 보고하고, 실제 Loader의 정지 여부도 System Controller에 전달할 피드백에 포함한다.
 

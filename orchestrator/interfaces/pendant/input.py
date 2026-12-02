@@ -132,6 +132,10 @@ def button_step(buttons, pressed, increase, decrease):
     return 0
 
 
+def cycle_selection(choices, current, step):
+    return choices[(choices.index(current) + step) % len(choices)]
+
+
 def request_setup(controller, action, axis=None, side=None):
     try:
         controller.configure_devices(action, axis, side, source='Pendant')
@@ -151,8 +155,7 @@ def parameter_buttons(controller, buttons, pressed, started, now):
         axis_step = button_step(buttons, pressed, 'select_right', 'select_left')
         fields = {}
         if axis_step:
-            index = AXES.index(controller.pendant_parameter_axis)
-            fields['parameter_axis'] = AXES[(index + axis_step) % len(AXES)]
+            fields['parameter_axis'] = cycle_selection(AXES, controller.pendant_parameter_axis, axis_step)
         if 'parameter_direction' in pressed:
             fields['parameter_side'] = 'virtual' if controller.pendant_parameter_side == 'physical' else 'physical'
         if fields:
@@ -258,13 +261,23 @@ async def read_pendant(controller, config=None):
                         if not trigger:
                             hold = None
                     if not stop:
-                        if 'homing' in pressed and not multi:
+                        vertical_step = 0
+                        if controller.state == 'Ready' and neutral:
+                            vertical_step = button_step(buttons, pressed, 'speed_up', 'speed_down')
+                        if not multi and settled and vertical_step:
+                            set_pendant(controller, axis=cycle_selection(AXES, current[1], vertical_step))
+                            # The Pendant changed axes with L2 released and all sticks neutral.
+                            selection = (mode, controller.pendant_axis)
+                        elif 'homing' in pressed and not multi:
                             dispatch('home', axes=axes)
                         if controller.state == 'Ready' and neutral:
-                            if multi and (step := button_step(buttons, pressed, 'speed_up', 'speed_down')):
-                                set_pendant(controller, speed_step=step)
-                            if step := button_step(buttons, pressed, 'select_right', 'select_left'):
-                                set_pendant(controller, loader='Loader1' if step < 0 else 'Loader2')
+                            if multi and vertical_step:
+                                set_pendant(controller, speed_step=vertical_step)
+                            loader_step = button_step(buttons, pressed, 'select_right', 'select_left')
+                            if loader_step and len(controller.devices.loader_names) > 1:
+                                set_pendant(controller, loader=cycle_selection(
+                                    controller.devices.loader_names, controller.pendant_loader, loader_step,
+                                ))
                         loader_buttons = buttons & {'loader_initial', 'loader_opposite'}
                         if neutral and len(loader_buttons) == 1 and not pressed & {'select_left', 'select_right'}:
                             button = next(iter(loader_buttons))

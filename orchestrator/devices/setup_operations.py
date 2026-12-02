@@ -152,7 +152,7 @@ class DeviceSetupOperations:
                 'source': await self.pdo_mapping(self.target(name, side)),
                 'target': await self.pdo_mapping(self.target(name, target_side))}
 
-    async def align(self, progress):
+    async def align(self, progress, *, servo_off_after=False):
         self.require_ready_targets(None, alignment=True)
         targets = self.devices.axis_targets(AXES, 'DT')
         positions = {target.name: self.devices.axis_feedback['physical'][target.name].position
@@ -212,4 +212,12 @@ class DeviceSetupOperations:
                 and (sample.outputs_off or sample.at_commanded_endpoint(direction))
                 for name, direction in directions.items() for side in ('virtual', 'physical')),
             target_mode='Sync')
+        if servo_off_after:
+            enabled_targets = tuple(target for target in targets
+                                    if self.devices.axis_feedback['virtual'][target.name].enabled)
+            if enabled_targets:
+                progress('가상 축 Servo Off 확인')
+                await self.devices.command_axis_group('disable', enabled_targets)
+                await self.wait_feedback(AXES, lambda states: all(
+                    not axis.enabled and not axis.moving for axis in states.values()))
         return {'axis_positions': positions, 'loader_endpoints': directions}

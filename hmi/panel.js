@@ -527,7 +527,6 @@ function render() {
   find('state').textContent = snapshot.state;
   find('state').dataset.state = snapshot.state;
   find('operation-mode').textContent = snapshot.operation_mode;
-  find('target-summary').textContent = sync ? 'Sync · 실제·가상 장치' : 'DT · 가상 장치';
   for (const button of document.querySelectorAll('[data-target-mode]')) {
     button.disabled = !ready;
     button.setAttribute('aria-pressed', String(button.dataset.targetMode === snapshot.target_mode));

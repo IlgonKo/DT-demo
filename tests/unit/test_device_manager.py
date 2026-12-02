@@ -135,6 +135,35 @@ class SyncRoutingTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.controller.state, 'Fault')
         self.assertIn('실제 X 필수 피드백', self.controller.fault)
 
+    async def test_pendant_servo_routes_and_confirms_dt_virtual_axes_and_sync_pairs(self):
+        off = [0x23] * 6
+        self.feed(statuswords=off)
+        self.controller.change_source('Pendant')
+        for mode, pendant_mode, axes, indices in (
+            ('DT', 'Single', ('X',), [2]),
+            ('Sync', 'Single', ('X',), [2, 5]),
+            ('Sync', 'Multi', ('X', 'Y', 'Z'), [2, 0, 1, 5, 3, 4]),
+        ):
+            with self.subTest(mode=mode, pendant_mode=pendant_mode):
+                self.controller.change_target_mode(mode)
+                self.controller.change_pendant(mode=pendant_mode, source='Pendant')
+                self.devices.motion.request.reset_mock()
+                self.controller.dispatch('enable', 'Pendant', axes=axes)
+                await self.wait_for_request('system/axes/enable')
+                self.devices.motion.request.assert_awaited_once_with('system/axes/enable', axes=indices)
+                self.feed(statuswords=[0x27 if index in indices else 0x23 for index in range(6)])
+                await self.controller.task
+
+                self.controller.dispatch('disable', 'Pendant', axes=axes)
+                await self.wait_for_request('system/axes/disable')
+                self.devices.motion.request.assert_awaited_with('system/axes/disable', axes=indices)
+                self.feed(statuswords=[0x27 if index == indices[0] else 0x23 for index in range(6)])
+                await asyncio.sleep(0)
+                self.assertEqual(self.controller.state, 'Running')
+                self.feed(statuswords=off)
+                await self.controller.task
+                self.assertEqual(self.controller.state, 'Ready')
+
     async def test_sync_pv_sends_the_same_requested_speed_and_stops_after_rejection(self):
         async def request(command, **fields):
             if command == 'system/axes/move_vel' and any(fields['velocities']):

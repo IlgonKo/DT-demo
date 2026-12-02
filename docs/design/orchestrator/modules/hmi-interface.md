@@ -51,7 +51,7 @@ Diagnostics의 서비스 관리에는 Motion Server 재시작과 진행 상태�
 
 PDO 적용 중 Motion Server가 재시작하는 동안 Device Setup에 `PDO 적용 중 · Motion Server 재연결 대기`를 표시하고 일반 운전 조작을 비활성화한다. 재연결과 검증이 끝나면 작업 상태를 갱신하고 실패 시 사유를 표시한다.
 
-수동 화면에서 Loader1·Loader2의 Unload(초기 끝단)와 Load 버튼, 센서·밸브 출력, 현재 감지한 끝단과 공통 Stop 정지 확인을 각각 표시한다. Loader 이동 버튼은 HMI가 조작 소스이고 제어권과 유효한 Loader 피드백을 확보한 Ready 상태에서 활성화된다. Pendant Loader 선택을 통해 기존 L1/R1 버튼의 조작 대상을 지정한다.
+수동 화면에서 Loader1·Loader2의 Unload(초기 끝단)와 Load 버튼, 센서·밸브 출력, 현재 감지한 끝단과 공통 Stop 정지 확인을 각각 표시한다. Loader 이동 버튼은 HMI가 조작 소스이고 제어권과 유효한 Loader 피드백을 확보한 Ready 상태에서 활성화된다. **Pendant 설정**의 단축 대상과 Pendant Loader는 각각 DualSense와 같은 선택 상태를 사용한다. DualSense에서 대상을 순환 선택하면 HMI에 반영한다. [Pendant 기본 키맵](pendant-interface.md#dualsense-기본-키맵)
 
 HMI에 현재 Pendant 모드를 표시한다. Parameter Sync 모드에서는 선택 축과 복사 방향을 항상 표시하며 비교 결과와 적용 상태는 Device Setup에서 확인할 수 있게 한다. 조작 절차는 [Pendant 4모드 사양](pendant-interface.md#pendant-4모드-순환)을 따른다.
 

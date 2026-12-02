@@ -16,7 +16,7 @@ Edge #1에 연결된 DualSense의 연결 상태와 버튼·스틱·Trigger 입�
 | 모드 전환·설정 실행 | 4개 Pendant 모드 순환, State Alignment 실행, Parameter Sync의 축·방향 선택·비교·적용 |
 | 자동 운전 | HMI에서 선택한 Auto 모드·저장 Recipe의 Auto Start |
 
-일반 수동 조작에는 Manual 및 Pendant 선택이 필요하다. Auto Start는 HMI에 설정된 Auto 모드와 저장 Recipe를 사용한다. 공통 Stop·복구, 티칭, 설정 실행은 각 기능의 허용 조건을 적용한다. Trigger의 직접 Servo On/Off와 스틱에 따른 Jog/PV 실행은 [Manual Controller](manual-controller.md) 사양을 따른다.
+일반 수동 조작에는 Manual 및 Pendant 선택이 필요하다. Auto Start는 HMI에 설정된 Auto 모드와 저장 Recipe를 사용한다. 공통 Stop·복구, 티칭, 설정 실행은 각 기능의 허용 조건을 적용한다. L2는 단축 Jog의 선택 축과 다축 PV의 X·Y·Z에 Servo On/Off를 요청한다. DT에서는 가상축, Sync에서는 실제·가상 축 쌍에 적용한다. Servo와 Jog/PV 실행은 [Manual Controller](manual-controller.md) 사양을 따른다.
 
 DT Manual 기본 매핑에서 L1은 Loader Unload(초기 끝단), R1은 Load, ○(Circle)는 공통 Stop이다. 현재 모드의 조작 스틱이 중립이면 L2 입력과 관계없이 L1·R1을 새로 누를 때 한 번 실행되며 두 버튼을 동시에 누르면 Loader 지령을 발행하지 않는다. Pendant 연결 또는 소스 전환 후에는 중립 입력을 지나야 일반 조작을 받는다.
 
@@ -24,13 +24,13 @@ Jog/PV 조작 중 Pendant 입력이 끊기면 해당 동작을 Orchestrator가 �
 
 ## DualSense 기본 키맵
 
-키맵은 Pendant 4모드의 조작을 한 장에 표시한다.
+기본 다축 PV는 왼쪽 스틱 상하 X, 왼쪽 스틱 좌우 Y, 오른쪽 스틱 상하 Z다. `config.json`에서 `axes`와 `invert`로 다축 조작의 축과 방향, `jog`로 단축 Jog의 스틱 입력과 방향을 설정한다. 단축 Jog는 기본적으로 왼쪽 스틱 좌우로 선택한 축을 움직인다.
 
-![DT Demo DualSense 4모드 키맵](../assets/dualsense-button-map.png)
+단축 Jog에서 D-pad 위는 다음 축(X → Y → Z → X), 아래는 이전 축을 선택한다. Ready 상태에서 L2를 놓고 모든 조작 스틱이 중립일 때 새로 누를 때마다 한 단계씩 바뀐다. 선택한 축은 HMI의 **Pendant 설정 → 단축 대상**과 공유한다. 조작을 시작하려면 L2를 새로 누르고 스틱을 움직인다. D-pad 위·아래 버튼 설정은 다축 PV 속도 단계와 공유한다.
 
-기본 다축 PV는 왼쪽 스틱 상하 X, 왼쪽 스틱 좌우 Y, 오른쪽 스틱 상하 Z다. `config.json`에서 `axes`와 `invert`로 다축 조작의 축과 방향, `jog`로 단축 Jog의 스틱 입력과 방향을 설정한다. 단축 Jog는 기본적으로 왼쪽 스틱 좌우로 HMI에서 선택한 축을 움직인다.
+단축 Jog와 다축 PV에서 D-pad 왼쪽은 이전 Loader, 오른쪽은 다음 Loader를 구성 순서대로 순환 선택한다. Loader1·Loader2 두 대 구성에서는 어느 쪽을 새로 눌러도 다른 Loader로 전환된다. Ready에서 현재 모드의 조작 스틱이 중립이면 L2를 누른 상태에서도 선택할 수 있다. 선택한 Loader는 HMI의 **Pendant 설정 → Pendant Loader**와 공유한다. 이동을 요청하려면 선택 후 L1 또는 R1을 새로 누른다.
 
-Loader 선택의 기본 매핑은 D-pad 왼쪽 Loader1, 오른쪽 Loader2다. 단축 Jog와 다축 PV에서 동일하게 적용하며 Ready에서 조작 스틱이 중립이면 L2를 누른 상태에서도 선택할 수 있다. HMI의 Pendant Loader와 같은 선택 상태를 사용한다. 선택 뒤 L1 또는 R1을 새로 눌러 이동을 요청한다. 단축 대상 축은 HMI에서 선택한다.
+[DualSense 버튼 위치 그림](../assets/dualsense-button-map.png)은 축·Loader 순환 선택 추가 전 배치다.
 
 ## Pendant 4모드 순환
 
@@ -38,8 +38,8 @@ Loader 선택의 기본 매핑은 D-pad 왼쪽 Loader1, 오른쪽 Loader2다. �
 
 | 모드 | 기본 조작 |
 |---|---|
-| 단축 Jog | 왼쪽 스틱 좌우로 선택 축 Jog, △로 선택 축 Homing |
-| 다축 PV | 스틱으로 X·Y·Z 조작, D-pad 위·아래로 PV 속도 단계 변경 |
+| 단축 Jog | D-pad 위·아래로 축 순환, 왼쪽 스틱 좌우로 선택 축 Jog, △로 선택 축 Homing, D-pad 좌우로 Loader 순환 |
+| 다축 PV | 스틱으로 X·Y·Z 조작, D-pad 위·아래로 PV 속도 단계 변경, D-pad 좌우로 Loader 순환 |
 | State Alignment | △를 새로 누르면 정렬을 요청한다. 기존 State Alignment 접수 조건을 적용한다. |
 | Parameter Sync | D-pad 왼쪽·오른쪽으로 X·Y·Z 대상 축을 순환한다. ×를 누를 때마다 가상 → 실제와 실제 → 가상 방향을 전환한다. △를 짧게 눌러 비교하고 결과 확인 후 △를 1초 이상 눌러 같은 축·방향의 비교 결과를 적용한다. |
 

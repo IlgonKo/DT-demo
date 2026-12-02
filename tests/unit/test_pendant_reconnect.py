@@ -193,7 +193,58 @@ class PendantReconnectTest(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(asyncio.CancelledError):
                     await task
 
-    async def test_multi_dpad_changes_speed_and_selects_loader_on_fresh_neutral_input(self):
+    async def test_single_dpad_cycles_axis_and_loader_then_jogs_only_on_new_input(self):
+        def sample(*buttons, trigger=False, jog=0.0, sticks=(0.0, 0.0, 0.0)):
+            return sticks, jog, trigger, set(buttons)
+
+        neutral = sample()
+        samples = chain([
+            neutral,
+            sample('speed_up', trigger=True), sample('speed_up'), neutral,
+            sample('speed_down', sticks=(0.6, 0.0, 0.0)), neutral,
+            sample('speed_up', 'speed_down'), neutral,
+            sample('speed_down'), sample('speed_down'), neutral,
+            sample('speed_up'), neutral, sample('speed_up'), neutral,
+            sample('select_left'), sample('select_left'), neutral,
+            sample('select_right'), neutral,
+            sample('speed_up'), neutral, sample(trigger=True),
+        ], repeat(sample('speed_up', trigger=True, jog=0.8)))
+        received = asyncio.Event()
+        controller = SimpleNamespace(
+            source='Pendant', state='Ready', pendant_connected=False,
+            pendant_mode='Single', pendant_axis='X', pendant_loader='Loader1',
+            devices=SimpleNamespace(motion=SimpleNamespace(connected=True), loader_names=('Loader1', 'Loader2')),
+            dispatch=Mock(side_effect=lambda action, _, **fields: received.set() if action == 'jog' else None),
+            hold=Mock(), input_lost=Mock(),
+        )
+
+        def change_pendant(*, source, **fields):
+            for key, value in fields.items():
+                setattr(controller, 'pendant_' + key, value)
+
+        controller.change_pendant = Mock(side_effect=change_pendant)
+        reader = Mock(poll=Mock(side_effect=lambda: next(samples)))
+        with patch('orchestrator.interfaces.pendant.input.PendantInput', return_value=reader):
+            task = asyncio.create_task(read_pendant(controller))
+            try:
+                await asyncio.wait_for(received.wait(), 2)
+                self.assertEqual(controller.change_pendant.call_args_list, [
+                    call(axis='Z', source='Pendant'), call(axis='X', source='Pendant'),
+                    call(axis='Y', source='Pendant'), call(loader='Loader2', source='Pendant'),
+                    call(loader='Loader1', source='Pendant'), call(axis='Z', source='Pendant'),
+                ])
+                self.assertEqual(controller.dispatch.call_args_list[:-1], [
+                    call('enable', 'Pendant', axes=('X',)), call('disable', 'Pendant', axes=('X',)),
+                    call('enable', 'Pendant', axes=('Z',)),
+                ])
+                self.assertEqual(controller.dispatch.call_args.args, ('jog', 'Pendant'))
+                self.assertEqual(controller.dispatch.call_args.kwargs['axes'], ('Z',))
+            finally:
+                task.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await task
+
+    async def test_multi_dpad_changes_speed_and_cycles_loader_on_fresh_neutral_input(self):
         def sample(*buttons, sticks=(0.0, 0.0, 0.0)):
             return sticks, 0.0, True, set(buttons)
 
@@ -202,28 +253,38 @@ class PendantReconnectTest(unittest.IsolatedAsyncioTestCase):
             neutral, sample(), sample('speed_up', 'speed_down'), sample(),
             sample('speed_up'), sample('speed_up'), sample(),
             sample('speed_down', sticks=(0.25, 0.0, 0.0)), sample(),
-            sample('speed_down'), sample(), sample('select_right', 'loader_opposite'),
+            sample('speed_down'), sample(), sample('select_left', 'select_right'), sample(),
+            sample('select_right'), sample('select_right'), sample(),
+            sample('select_right'), sample(), sample('select_left', 'loader_opposite'),
             sample('loader_opposite'), sample(),
         ], repeat(sample('loader_opposite')))
         received = asyncio.Event()
 
         def dispatch(action, _, **fields):
             if action == 'loader':
+                self.assertEqual(controller.pendant_loader, 'Loader2')
                 received.set()
 
         reader = Mock(poll=Mock(side_effect=lambda: next(samples)))
         controller = SimpleNamespace(
             source='Pendant', state='Ready', pendant_connected=False,
-            pendant_mode='Multi', pendant_axis='X',
-            devices=SimpleNamespace(motion=SimpleNamespace(connected=True)),
+            pendant_mode='Multi', pendant_axis='X', pendant_loader='Loader1',
+            devices=SimpleNamespace(motion=SimpleNamespace(connected=True), loader_names=('Loader1', 'Loader2')),
             dispatch=Mock(side_effect=dispatch), hold=Mock(), input_lost=Mock(), change_pendant=Mock(),
         )
+
+        def change_pendant(*, source, loader=None, speed_step=None):
+            if loader is not None:
+                controller.pendant_loader = loader
+
+        controller.change_pendant.side_effect = change_pendant
         with patch('orchestrator.interfaces.pendant.input.PendantInput', return_value=reader):
             task = asyncio.create_task(read_pendant(controller))
             try:
                 await asyncio.wait_for(received.wait(), 2)
                 self.assertEqual(controller.change_pendant.call_args_list, [
                     call(speed_step=1, source='Pendant'), call(speed_step=-1, source='Pendant'),
+                    call(loader='Loader2', source='Pendant'), call(loader='Loader1', source='Pendant'),
                     call(loader='Loader2', source='Pendant'),
                 ])
                 self.assertEqual(controller.dispatch.call_args_list, [

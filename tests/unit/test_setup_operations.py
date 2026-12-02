@@ -170,6 +170,30 @@ class DeviceSetupTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(any(call.args[0] == 'system/io/output_write'
                              for call in self.devices.motion.request.await_args_list))
 
+    async def test_pendant_alignment_finishes_only_after_virtual_servo_off_feedback(self):
+        self.devices.motion.request.return_value = {'software_position_limits': [-50, 50]}
+        self.controller.change_source('Pendant')
+        self.controller.pendant_input_neutral = True
+        self.controller.change_pendant(mode='Alignment', source='Pendant')
+        self.controller.configure_devices('alignment', source='Pendant')
+
+        await self.wait_for_command('system/axes/enable', axes=[0])
+        self.feed(enabled=True)
+        await self.wait_for_command('system/axes/move_abs', axes=[0], positions=[10])
+        self.feed(virtual_x=10, enabled=True)
+        await asyncio.sleep(0.01)
+        self.feed(virtual_x=10, enabled=True)
+        await self.wait_for_command('system/axes/disable', axes=[0])
+        self.feed(virtual_x=10, enabled=True)
+        await asyncio.sleep(0)
+        self.assertEqual(self.controller.setup_operation['phase'], 'running')
+
+        self.feed(virtual_x=10, enabled=False)
+        await asyncio.wait_for(self.controller.task, 0.3)
+        self.assertEqual(self.controller.setup_operation['phase'], 'complete')
+        self.assertEqual(self.controller.state, 'Ready')
+        self.assertFalse(self.controller.snapshot()['virtual']['X']['enabled'])
+
     async def test_stop_includes_actual_loader_moved_during_dt_alignment(self):
         self.feed(reference_sensors=(False, False))
         self.devices.motion.request.return_value = {'software_position_limits': [-50, 50]}

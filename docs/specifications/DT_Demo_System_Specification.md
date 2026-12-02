@@ -310,7 +310,7 @@ Omniverse 충돌 검출·해소와 아래 처리 경로는 M2에서 통합한다
 
 HMI 또는 Pendant의 Jog/PV 조작 입력이 끊기면 Orchestrator가 해당 동작을 정지시킨다. 재연결 후에는 새 조작 입력으로만 동작을 시작한다.
 
-- Manual의 Pendant Trigger 누름·해제는 Enable(Servo On/Off)에 직접 연결한다. 해제 시 별도의 “정지 요청 → 정지 확인 → Servo Off” 절차를 추가하지 않는다.
+- Manual의 Pendant L2 누름·해제는 Servo On/Off에 직접 연결한다. 단축 Jog는 선택 축, 다축 PV는 X·Y·Z가 대상이다. DT에서는 가상축, Sync에서는 실제·가상 축 쌍에 지령하고 피드백을 확인한다.
 - DT의 Pendant Multi Axis PV는 Orchestrator가 현재 위치와 S/W Limit까지의 거리 및 필요한 감속을 반영해 속도를 제한한다. 처리 순서는 스틱 입력 → 속도 벡터 → 거리 기반 제한 → Motion Server 지령이다.
 - Sync의 Pendant Multi Axis PV는 사용자가 설정한 조작 속도 범위에서 지령을 만들고 실제·가상 축에 같은 목표 속도를 보낸다. 각 장치의 기존 한계 보호를 적용한다. 장치의 설정 한계로 지령이 거절되면 실행 실패로 처리한다.
 - 거리 기반 제한의 계산식·감속·지연·여유 거리·갱신 주기는 구현 및 시험에서 확정한다.
@@ -448,7 +448,7 @@ System Controller는 PDO 적용을 위해 서버를 재시작하는 동안 Init�
 | 2 | 실제 Loader 양단 센서 OFF이면 실제 Loader 초기 복귀 | 초기 끝단 센서 확인 |
 | 3 | 이동할 가상 축 Servo On 수행 | Enable 결과 확인 |
 | 4 | 실제 위치를 목표로 가상 축 일반 PP 실행, 실제 Loader 상태에 대응하는 가상 I/O 지령 | 대상 도달·정지·센서 일치 확인 |
-| 5 | 정렬 결과 표시 및 작업 완료 | 정렬 완료 조건 충족 |
+| 5 | Pendant가 조작 소스이면 가상축 Servo Off 요청 후 정렬 완료 | 가상축 Servo Off 피드백 확인. 정렬 결과 표시 |
 
 정렬 시작 시 실제 Loader는 일반 정지 기준을 적용한다. 두 DO가 모두 OFF이거나 DO 하나만 ON이고 같은 방향의 DI만 ON이면 정렬을 시작할 수 있다.
 
@@ -674,11 +674,11 @@ System Controller는 연결·제어권, 다른 작업의 종료, DT/Sync와 무�
 
 현재 DT Manual 기본 매핑은 L2 Servo Enable, L1 Unload, R1 Load, ○(Circle) 공통 Stop이다. 스틱이 중립이면 L2 입력과 관계없이 L1·R1의 새 버튼 입력 한 번으로 Loader를 조작한다. 두 버튼을 동시에 누르면 Loader 지령을 발행하지 않는다. Pendant 연결이나 소스 전환 후 중립을 지나야 일반 입력을 받는다. Jog/PV 조작 중 연결이 끊기면 정지시키고 복구 후에는 새 입력으로 움직인다.
 
-다축 PV 기본 매핑은 왼쪽 스틱 상하 X, 왼쪽 스틱 좌우 Y, 오른쪽 스틱 상하 Z다. 단축 Jog는 왼쪽 스틱 좌우로 HMI에서 선택한 축을 조작한다. 각 스틱 입력과 방향은 Pendant 설정으로 변경할 수 있다.
+다축 PV 기본 매핑은 왼쪽 스틱 상하 X, 왼쪽 스틱 좌우 Y, 오른쪽 스틱 상하 Z다. 단축 Jog는 왼쪽 스틱 좌우로 선택한 축을 조작한다. 각 스틱 입력과 방향은 Pendant 설정으로 변경할 수 있다. 단축 Jog에서 D-pad 위·아래를 새로 누를 때마다 X·Y·Z 중 다음·이전 축으로 순환한다. Ready에서 L2를 놓고 모든 조작 스틱이 중립일 때 선택할 수 있다. HMI의 **Pendant 설정 → 단축 대상**과 선택을 공유한다. 새 축을 움직이려면 L2를 새로 누르고 스틱을 움직인다.
 
 다축 PV의 속도 단계는 D-pad 위·아래를 기본으로 사용한다. 스틱 중립에서 새로 누를 때마다 한 단계씩 변경하며 L2를 누른 상태에서도 허용한다. 기본 단계는 5%, 10%, 25%, 50%, 100%이고 시작 배율은 10%다. 버튼 매핑·단계 목록·시작 배율은 Pendant 설정으로 변경할 수 있다. 100% 기준 속도는 `DT_PV_SPEED_MM_S`로 설정하며 기본값은 10 mm/s다. HMI는 선택 배율과 축당 최대 요청 속도를 표시한다.
 
-Loader 선택은 D-pad 왼쪽 Loader1, 오른쪽 Loader2를 기본으로 한다. 단축 Jog와 다축 PV에서 Ready 및 스틱 중립일 때 선택할 수 있으며 L2 상태와 관계없이 HMI의 Pendant Loader와 선택을 공유한다. 선택 후 L1 또는 R1을 새로 눌러 이동을 요청한다.
+단축 Jog와 다축 PV의 Loader 선택은 D-pad 왼쪽이 이전 Loader, 오른쪽이 다음 Loader로 구성 순서에 따라 순환한다. Loader1·Loader2 두 대 구성에서는 어느 방향을 눌러도 다른 Loader가 선택된다. Ready 및 조작 스틱 중립일 때 L2 상태와 관계없이 선택할 수 있고, HMI의 **Pendant 설정 → Pendant Loader**와 선택을 공유한다. 선택 후 L1 또는 R1을 새로 눌러 이동을 요청한다.
 
 Pendant가 조작 소스인 Ready 상태에서 L2를 놓고 모든 조작 스틱을 중립에 두면 터치패드 클릭으로 단축 Jog → 다축 PV → State Alignment → Parameter Sync → 단축 Jog 순으로 전환한다. 단축 Jog에서 △는 선택 축 Homing이며, State Alignment에서 △는 기존 접수 조건에 따라 정렬을 요청한다.
 

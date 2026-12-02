@@ -547,7 +547,7 @@ class SystemController:
                     progress('PDO Assignment와 Mapping 읽는 중')
                     result = await self.setup.compare_pdo(name, side)
                 else:
-                    result = await self.setup.align(progress)
+                    result = await self.setup.align(progress, servo_off_after=self.source == 'Pendant')
         except (ConnectionError, MotionRejected, ValueError, RuntimeError, TimeoutError) as error:
             detail = str(error) or '작업 확인 시간 초과'
             self.setup_operation = self.setup_operation | {'phase': 'failed', 'detail': detail}
