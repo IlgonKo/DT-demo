@@ -16,7 +16,7 @@
 |---|---|
 | 대상 공정 | Underfill dispensing 적용 맥락의 PCB Loading → Gantry Path Execution → PCB Unloading |
 | 실제 시연 | 액체 토출 없이 갠트리 이동 경로와 Loader 동작 시연 |
-| 구동 장치 | X1·Y·Z 구동축, X2 수동 Guide Axis, Loader1·Loader2 및 실린더별 양단 센서·밸브 I/O |
+| 구동 장치 | X·Y·Z 구동축, X2 수동 Guide Axis, Loader1·Loader2 및 실린더별 양단 센서·밸브 I/O |
 | 제어 | Manual / Auto, DT / Sync, HMI / Pendant 입력, Teaching·Recipe·Parameter Pairing·State Alignment |
 | 가상 장치 | Soft ESC의 EtherCAT Slave 인터페이스 및 장치 동작 모델 |
 | Digital Twin | M1 Omniverse 가상 장치 Follow, M2 충돌 검출·해소 피드백 |
@@ -138,18 +138,18 @@ Orchestrator와 HMI는 `DT-demo`에서 함께 관리한다. Motion Server(`motio
 
 | 축 | 기구 작업 기준 | 모터 및 품번 | 컨트롤러 및 품번 | 수량 |
 |---|---|---|---|---|
-| X1 | EGC-70-370-TB-KF-0H-GK (556813) | EMMT-AS-60-M-LS-RMB (5242207) | CMMT-AS-C4-3A-EC-S1 (5340820) | 기구·모터·드라이브 각 1 |
+| X | EGC-70-370-TB-KF-0H-GK (556813) | EMMT-AS-60-M-LS-RMB (5242207) | CMMT-AS-C4-3A-EC-S1 (5340820) | 기구·모터·드라이브 각 1 |
 | X2 | 부하 지지용 Guide Axis, 상세 TBD | 없음 | 없음 | 가이드 1 |
 | Y | EGC-80-300-TB-KF-0H-GK (556814) | EMMT-AS-60-M-LS-RMB (5242207) | CMMT-AS-C2-3A-EC-S1 (5340819) | 기구·모터·드라이브 각 1 |
 | Z | ELGD-BS-KF-80-300-0H-… (상세 TBD) | EMMT-AS-60-M-LS-RMB (5242207) | CMMT-AS-C2-3A-EC-S1 (5340819) | 기구·모터·드라이브 각 1 |
 
 | 실제 드라이브 | v2.3 IP 설정 | 서브넷 마스크 |
 |---|---|---|
-| X1 | `192.168.5.221/24` | `255.255.255.0` |
+| X | `192.168.5.221/24` | `255.255.255.0` |
 | Y | `192.168.5.222/24` | `255.255.255.0` |
 | Z | `192.168.5.223/24` | `255.255.255.0` |
 
-X1·Y·Z에 각각 가상 드라이브와 동작 모델을 대응시킨다. X2는 기구 관계에 따라 DT에서 표현하는 수동축이다. 발주용 Z축 전체 형번, X2 상세, 모터 결합 부품은 TBD-01에서 확정한다. DT Demo에서 축 지령의 대상은 Motion Server Axis Index로 식별한다.
+X·Y·Z에 각각 가상 드라이브와 동작 모델을 대응시킨다. X2는 기구 관계에 따라 DT에서 표현하는 수동축이다. 발주용 Z축 전체 형번, X2 상세, 모터 결합 부품은 TBD-01에서 확정한다. DT Demo에서 축 지령의 대상은 Motion Server Axis Index로 식별한다.
 
 ### 3.2 Loader 및 I/O
 
@@ -272,7 +272,7 @@ System Controller는 실행과 충돌하는 일반 명령을 즉시 거절하고
 
 1차 데모의 축 정지는 Stop 요청 이후 받은 유효한 피드백의 Statusword bit 8(B8)=0으로 즉시 판정한다. 실제·가상 축 모두에서 이동 중 B8=1과 정지 시 B8=0을 검증하고, 실제 속도는 진단·검증에 사용한다. 별도 정지 유지 시간은 두지 않으며 Ready 전환에는 Fault 해소가 필요하다.
 
-1차 데모에서 Loader 정지는 Stop 이후 받은 유효한 피드백에서 끝단 센서 하나만 ON이고, 해당 끝단을 유지하는 실제 밸브·공압 회로 또는 가상 모델 동작이 사전 검증된 경우에 확인한다. 양쪽 끝단 센서가 OFF이면 정지 미확인으로 처리한다. 제한 시간 내 정지를 확인하지 못하면 System Controller가 Fault로 전이하고 정지 미확인을 표시한다. 공압 회로의 고장 여부는 별도 진단으로 확인한다.
+일반 Loader 상태 표시와 Sync 전환에서는 유효한 피드백에서 두 밸브 DO가 모두 OFF이거나, DO 하나만 ON이고 같은 방향의 DI만 ON이면 정지로 판정한다. 양단 DI가 OFF이면 끝단 미감지로 표시하며, 양단 DI 동시 ON 또는 두 DO 동시 ON은 신호 충돌로 처리한다. 공통 Stop 완료는 요청 이후 새 피드백에서 두 DO가 모두 OFF이면 확인한다. 제한 시간 내 Load/Unload를 완료하지 못하면 System Controller가 Fault로 전환한다. Fault 해제 시 정지 미확인 Loader의 두 DO가 모두 OFF이고 다른 Fault 원인이 해소됐으면 Ready로 복귀한다.
 
 초기화 요청은 Running에서 정지 요청이 수행되지 않는 상황에도 가능하다. Init에서 현재 모드의 새 피드백으로 통신·매핑·필수 상태·정지 및 Fault 여부를 확인한다. 준비 확인 기본 제한은 5초이며 `DT_INIT_SECONDS`로 설정한다. 장치 Enable과 운전 재개는 새 요청으로 시작한다. Homing은 필요한 개별 동작의 실행 조건으로 확인한다.
 
@@ -296,7 +296,7 @@ Omniverse 충돌 검출·해소와 아래 처리 경로는 M2에서 통합한다
 
 | ID | 기능 | 입력·처리 | 완료·정지 |
 |---|---|---|---|
-| MAN-01 | Pendant Single Axis | 선택한 X1·Y·Z 중 한 축에 Jog 지령 | 중립 시 Jog 정지 |
+| MAN-01 | Pendant Single Axis | 선택한 X·Y·Z 중 한 축에 Jog 지령 | 중립 시 Jog 정지 |
 | MAN-02 | Pendant Multi Axis | 스틱 입력으로 축별 PV 속도 벡터 생성 | 중립 시 정지 요청. Enable 해제는 직접 Servo Off |
 | MAN-03 | HMI Jog | 축별 - / + 버튼과 Jog 속도 | 누르는 동안 이동, 놓으면 정지 요청 |
 | MAN-04 | HMI Positioning | 축별 목표 위치 및 PP 조건. 축별 실행 또는 선택 축 함께 실행 | 대상 축의 도달·정지 확인. 보간·동시 도착 없음 |
@@ -324,10 +324,10 @@ HMI 또는 Pendant의 Jog/PV 조작 입력이 끊기면 Orchestrator가 해당 �
 | 데이터 | 형식·의미 |
 |---|---|
 | Recipe 이름 | 저장·선택에 사용하는 이름 |
-| 장치 참조 | X1·Y·Z 등 논리 장치 이름 |
+| 장치 참조 | X·Y·Z 등 논리 장치 이름 |
 | 경유점 | P1~P10에 최대 10개 저장 |
 | 사용 포인트 수 N | 사용자가 Recipe별로 1~10 지정. Auto는 P1부터 PN까지 실행 |
-| 좌표 | 각 점의 X1·Y·Z 목표 위치 |
+| 좌표 | 각 점의 X·Y·Z 목표 위치 |
 | PP 속도 | 축별 기본값 및 경유점별 변경값 |
 | PP 가속도·감속도 | 축별 기본값 및 경유점별 변경값 |
 | Dwell | 해당 점의 모든 대상 축 도달·정지 후 대기 시간 |
@@ -339,7 +339,7 @@ HMI 또는 Pendant의 Jog/PV 조작 입력이 끊기면 Orchestrator가 해당 �
 | ID | 요구사항 |
 |---|---|
 | RCP-01 | Recipe는 Orchestrator가 관리하며 편집·불러오기·저장은 Ready에서 허용한다. |
-| RCP-02 | 현재 위치 등록은 Manual·Ready·정지 확인 후 수행한다. 한 점에 X1·Y·Z를 함께 기록한다. |
+| RCP-02 | 현재 위치 등록은 Manual·Ready·정지 확인 후 수행한다. 한 점에 X·Y·Z를 함께 기록한다. |
 | RCP-03 | 티칭 기준은 DT의 가상 현재 위치, Sync의 실제 현재 위치로 한다. 요청은 HMI·Pendant 모두 허용한다. |
 | RCP-04 | P1~P10에 대기·작업·상승·복귀 등 고정 공정 역할을 부여하지 않는다. 첫 점과 마지막 사용 점의 좌표에는 각각 독립적인 값을 지정할 수 있다. |
 | RCP-05 | Auto는 마지막으로 저장한 Recipe를 사용한다. 미저장 편집값을 실행 데이터에 자동 반영하지 않고 변경·저장 필요 상태를 표시한다. |
@@ -349,7 +349,7 @@ HMI 또는 Pendant의 Jog/PV 조작 입력이 끊기면 Orchestrator가 해당 �
 ### 7.3 경유점 실행
 
 1. 저장된 사용 포인트 수 N에 따라 P1부터 PN까지 순서대로 실행한다.
-2. 각 점에서 X1·Y·Z에 독립 PP 위치결정 지령을 전달한다.
+2. 각 점에서 X·Y·Z에 독립 PP 위치결정 지령을 전달한다.
 3. DT는 대상 가상 축 전부, Sync는 대상 실제·가상 축 전부의 목표 도달·정지를 확인한다.
 4. 완료 확인 후 해당 점의 Dwell을 시작하고 종료 후 다음 점으로 진행한다.
 5. 마지막 사용 포인트의 이동·대기가 끝나면 상위 Sequence에 완료 결과를 반환한다. Loader 단계나 Repeat가 남아 있으면 Running을 유지한다.
@@ -450,6 +450,8 @@ System Controller는 PDO 적용을 위해 서버를 재시작하는 동안 Init�
 | 4 | 실제 위치를 목표로 가상 축 일반 PP 실행, 실제 Loader 상태에 대응하는 가상 I/O 지령 | 대상 도달·정지·센서 일치 확인 |
 | 5 | 정렬 결과 표시 및 작업 완료 | 정렬 완료 조건 충족 |
 
+정렬 시작 시 실제 Loader는 일반 정지 기준을 적용한다. 두 DO가 모두 OFF이거나 DO 하나만 ON이고 같은 방향의 DI만 ON이면 정렬을 시작할 수 있다.
+
 가상 축 Servo On은 사전 사용자 조건이 아니라 정렬 기능의 수행 단계이다. 이동 중에는 Running으로 관리한다. 실제 Loader 초기 복귀는 명시적 State Alignment의 예외 동작으로 DT에서도 허용하며 Sync 전환을 요구하지 않는다. 일반 DT 운전에서는 실제 장치 동작 차단을 유지한다. 이 초기 복귀 도중 공통 Stop을 접수하면 실제 Loader도 정지 요청·피드백 확인 대상에 포함하고 State Alignment를 실패로 종료한다.
 
 일반 지령 경로인 Orchestrator → Motion Server → EtherCAT → 가상 장치를 사용한다. 실제 Loader 초기 복귀 예외 외에는 정렬 이동을 가상 장치에만 보낸다. 모델 상태·가상 원점 덮어쓰기나 별도 Soft ESC 관리 API는 사용하지 않는다. 위치 허용오차·세부 시간 값은 구현 시 확정한다.
@@ -535,21 +537,23 @@ DT Demo와 Omniverse는 UDP로 JSON 평문을 교환한다. M1에서는 DT Demo�
 | M1 | DT Demo → Omniverse | Soft ESC의 가상 축 위치와 Loader I/O 상태 |
 | M2 | Omniverse → DT Demo | 충돌 검출·해소 결과. JSON 형식은 M2에서 정의 |
 
-가상 축과 Loader 상태는 같은 Omniverse 수신 포트로 각각 별도의 UDP 패킷을 보낸다. 각 JSON은 `type`으로 종류를 표시하고 `data`에 상태를 담는다. 두 패킷의 `data.header`는 ROS 2 Header 구조를 따르며, `stamp`는 `sec`와 `nanosec`로 구성한다. M1에서는 `frame_id`를 빈 문자열로 둔다. DT Demo의 `DT_OMNIVERSE_HOST`와 `DT_OMNIVERSE_PORT`에 목적지를 설정한다. [Omniverse Interface 사양](../design/orchestrator/modules/omniverse-interface.md)
+가상 축과 Loader 상태는 같은 Omniverse 수신 포트로 각각 별도의 UDP 패킷을 보낸다. 두 JSON은 `op`에 `publish`를 지정하고 `topic`과 `type`으로 상태를 구분한다. `msg`에 상태를 담는다. 두 패킷의 `msg.header`는 ROS 2 Header 구조를 따르며, `stamp`는 `sec`와 `nanosec`로 구성한다. M1에서는 `frame_id`를 빈 문자열로 둔다. DT Demo의 `DT_OMNIVERSE_HOST`와 `DT_OMNIVERSE_PORT`에 목적지를 설정한다. [Omniverse Interface 사양](../design/orchestrator/modules/omniverse-interface.md)
 
 ### 11.2 축 상태
 
-축 패킷의 `type`은 `joint_state`이며 `data`는 ROS 2 `sensor_msgs/msg/JointState` 필드를 따른다. `name`에는 Device Manager의 논리 축 이름 `X1`, `Y`, `Z`를 사용하고 `position`에는 같은 순서로 m 단위 위치를 담는다. M1에서 `velocity`와 `effort`는 빈 배열로 둔다. Omniverse는 모델에 이미 정의된 홈을 기준으로 USD 관절·Prim 경로와 축 방향을 맞춘다. 현재 Motion Server 피드백에는 취득 시각 필드가 없어 Orchestrator 수신 시각을 쓴다.
+축 패킷의 `topic`은 `/dt/virtual/joint_states`, `type`은 `sensor_msgs/msg/JointState`다. `name`의 `x`, `y`, `z`는 Device Manager의 논리 축 `X`, `Y`, `Z`에 각각 대응하고 `position`에는 같은 순서로 m 단위 위치를 담는다. M1에서 `velocity`와 `effort`는 빈 배열로 둔다. Omniverse는 모델에 이미 정의된 홈을 기준으로 USD 관절·Prim 경로와 축 방향을 맞춘다. 현재 Motion Server 피드백에는 취득 시각 필드가 없어 Orchestrator 수신 시각을 쓴다.
 
 ```json
 {
-  "type": "joint_state",
-  "data": {
+  "op": "publish",
+  "topic": "/dt/virtual/joint_states",
+  "type": "sensor_msgs/msg/JointState",
+  "msg": {
     "header": {
       "stamp": { "sec": 1796000400, "nanosec": 123000000 },
       "frame_id": ""
     },
-    "name": ["X1", "Y", "Z"],
+    "name": ["x", "y", "z"],
     "position": [0.15, 0.08, 0.02],
     "velocity": [],
     "effort": []
@@ -559,12 +563,14 @@ DT Demo와 Omniverse는 UDP로 JSON 평문을 교환한다. M1에서는 DT Demo�
 
 ### 11.3 Loader I/O 상태
 
-Loader 패킷의 `type`은 `loader_state`이며 `data`는 `header`, `name`과 네 개의 불리언 신호 배열을 담는다. `name`에는 `Loader1`, `Loader2`를 사용하고 `unload_sensor`, `load_sensor`, `unload_valve`, `load_valve`에는 같은 순서로 각 장치의 상태를 담는다. 모든 신호 배열의 길이는 `name`과 같아야 한다. Device Manager는 논리 신호와 Motion Server I/O 슬롯·채널의 대응을 관리한다. Omniverse는 논리 신호를 USD 표시 대상에 연결한다. 가상 밸브는 DO로, Loader 끝단은 DI로 표시한다. 같은 피드백에서 얻은 축 및 I/O 상태에는 같은 취득 시각을 사용한다. Loader 양단 센서 OFF에서 추정한 중간 위치는 시각화에 사용한다.
+Loader 패킷의 `topic`은 `/dt/virtual/io_states`, `type`은 `loader_state`다. `msg`는 `header`, `name`과 네 개의 불리언 신호 배열을 담는다. `name`에는 `Loader1`, `Loader2`를 사용하고 `unload_sensor`, `load_sensor`, `unload_valve`, `load_valve`에는 같은 순서로 각 장치의 상태를 담는다. 모든 신호 배열의 길이는 `name`과 같아야 한다. Device Manager는 논리 신호와 Motion Server I/O 슬롯·채널의 대응을 관리한다. Omniverse는 논리 신호를 USD 표시 대상에 연결한다. 가상 밸브는 DO로, Loader 끝단은 DI로 표시한다. 같은 피드백에서 얻은 축 및 I/O 상태에는 같은 취득 시각을 사용한다. Loader 양단 센서 OFF에서 추정한 중간 위치는 시각화에 사용한다.
 
 ```json
 {
+  "op": "publish",
+  "topic": "/dt/virtual/io_states",
   "type": "loader_state",
-  "data": {
+  "msg": {
     "header": {
       "stamp": { "sec": 1796000400, "nanosec": 123000000 },
       "frame_id": ""
@@ -617,9 +623,9 @@ Snapshot에는 시스템 상태와 운전 모드, 수동 조작 소스와 Motion
 | 화면 | 표시·조작 | 적용 조건·결과 |
 |---|---|---|
 | Auto Control | 저장 Recipe 선택, Start·Repeat, 현재 단계·경유점·Cycle 수, 실행 불가 사유 | Auto·Ready 및 실행 조건 확인. Repeat는 Ready에서만 변경 |
-| Manual Control · M1 | 축 위치·Servo·Homing·Fault, Servo 축별·전체, Jog, PP 축별·선택 축, Homing, Loader별 Unload/Load·센서·출력·정지 확인 | 화면의 X는 논리 축 X1이다. Pendant 선택 시 HMI 일반 조작을 비활성화하고 상태 표시를 유지한다. Pendant Loader 선택은 L1/R1의 대상에 적용한다. |
+| Manual Control · M1 | 축 위치·Servo·Homing·Fault, Servo 축별·전체, Jog, PP 축별·선택 축, Homing, Loader별 Unload/Load·센서·출력·정지 확인 | Pendant 선택 시 HMI 일반 조작을 비활성화하고 상태 표시를 유지한다. Pendant Loader 선택은 L1/R1의 대상에 적용한다. |
 | Recipe | 새로 만들기·불러오기·저장·다른 이름 저장, P1~P10 표, 사용 포인트 수 설정, 티칭, 이동 조건, 변경·입력 오류 | 좌표·Dwell은 표, 축별 조건은 선택 행 상세. 편집은 Ready, 위치 등록은 Manual·Ready·정지 |
-| Device Setup · M1 | X1·Y·Z·Loader1·Loader2의 실제·가상 매핑, 피드백 유효 여부, 정지·Fault, Sync 전환 차단 대상과 사유 | 현재 적용된 Axis Index와 실린더별 I/O ID·슬롯·채널을 읽기 전용으로 표시한다. 매핑 변경은 시험별 설정 파일에서 관리한다. |
+| Device Setup · M1 | X·Y·Z·Loader1·Loader2의 실제·가상 매핑, 피드백 유효 여부, 정지·Fault, Sync 전환 차단 대상과 사유 | 현재 적용된 Axis Index와 실린더별 I/O ID·슬롯·채널을 읽기 전용으로 표시한다. 매핑 변경은 시험별 설정 파일에서 관리한다. |
 | Device Setup · M2 | 양방향 Parameter Pairing, Parameter Save, PDO 구성, State Alignment, 작업 상태 | 적용 전 비교, 적용 후 읽기 확인, 별도 저장 결과 표시. 실행 조건은 9장 |
 | Diagnostics | 연결·EtherCAT·제어권, 실제·가상 축·I/O 비교, Fault 상세·복구 안내, 이벤트 이력과 Motion Server 재시작 | 조회는 모든 상태에서 가능하다. 재시작은 연결·제어권, 전체 버스 축 정지·Servo Off와 운전 Loader 정지를 확인한 뒤 실행한다. |
 
@@ -658,31 +664,44 @@ System Controller는 연결·제어권, 다른 작업의 종료, DT/Sync와 무�
 
 | 구분 | 기능 |
 |---|---|
-| 수동 | Trigger Servo On/Off, Single/Multi 전환, 선택 축 변경, 단축 Jog, 다축 PV, 속도 단계 변경, 선택 축 Homing, Loader 이동 |
+| 수동 | Trigger Servo On/Off, 선택 축 변경, 단축 Jog, 다축 PV, 속도 단계 변경, 선택 축 Homing, Loader 이동 |
 | 공통 | Stop, Fault 해제, 초기화 |
 | 티칭 | P1~P10 선택, 현재 위치 등록 |
-| 설정 실행 | Parameter Pairing 방향 선택·실행, State Alignment 실행 |
+| 모드 전환·설정 실행 | 4개 Pendant 모드 순환, State Alignment 실행, Parameter Sync의 축·방향 선택·비교·적용 |
 | 자동 운전 | HMI에서 선택한 Auto 모드·저장 Recipe의 Auto Start |
 
 일반 수동 동작은 Manual·Control Source=Pendant에서 수행한다. Auto Start는 수동 Control Source를 Pendant로 바꾸는 조건을 추가하지 않는다. 초기화는 모든 상태에서 요청 가능하며 Init 중 중복 실행을 시작하지 않는다. Pairing·Alignment는 9장의 조건을 따른다. Recipe 이름·좌표 직접 편집과 PDO 상세·장치 ID 설정은 HMI 기능으로 제공한다.
 
-현재 DT Manual 기본 매핑은 L2 Servo Enable, L1 Unload, R1 Load, ○(Circle) 공통 Stop이다. L1·R1은 스틱 중립과 L2 해제 상태에서 새 버튼 입력 한 번으로 조작하며 두 버튼을 동시에 누르면 Loader 지령을 발행하지 않는다. Pendant 연결이나 소스 전환 후 중립을 지나야 일반 입력을 받는다. Jog/PV 조작 중 연결이 끊기면 정지시키고 복구 후에는 새 입력으로 움직인다.
+현재 DT Manual 기본 매핑은 L2 Servo Enable, L1 Unload, R1 Load, ○(Circle) 공통 Stop이다. 스틱이 중립이면 L2 입력과 관계없이 L1·R1의 새 버튼 입력 한 번으로 Loader를 조작한다. 두 버튼을 동시에 누르면 Loader 지령을 발행하지 않는다. Pendant 연결이나 소스 전환 후 중립을 지나야 일반 입력을 받는다. Jog/PV 조작 중 연결이 끊기면 정지시키고 복구 후에는 새 입력으로 움직인다.
+
+다축 PV 기본 매핑은 왼쪽 스틱 상하 X, 왼쪽 스틱 좌우 Y, 오른쪽 스틱 상하 Z다. 단축 Jog는 왼쪽 스틱 좌우로 HMI에서 선택한 축을 조작한다. 각 스틱 입력과 방향은 Pendant 설정으로 변경할 수 있다.
+
+다축 PV의 속도 단계는 D-pad 위·아래를 기본으로 사용한다. 스틱 중립에서 새로 누를 때마다 한 단계씩 변경하며 L2를 누른 상태에서도 허용한다. 기본 단계는 5%, 10%, 25%, 50%, 100%이고 시작 배율은 10%다. 버튼 매핑·단계 목록·시작 배율은 Pendant 설정으로 변경할 수 있다. 100% 기준 속도는 `DT_PV_SPEED_MM_S`로 설정하며 기본값은 10 mm/s다. HMI는 선택 배율과 축당 최대 요청 속도를 표시한다.
+
+Loader 선택은 D-pad 왼쪽 Loader1, 오른쪽 Loader2를 기본으로 한다. 단축 Jog와 다축 PV에서 Ready 및 스틱 중립일 때 선택할 수 있으며 L2 상태와 관계없이 HMI의 Pendant Loader와 선택을 공유한다. 선택 후 L1 또는 R1을 새로 눌러 이동을 요청한다. D-pad 속도 단계와 Loader 선택은 구현 예정이다.
+
+Pendant가 조작 소스인 Ready 상태에서 L2를 놓고 모든 조작 스틱을 중립에 두면 터치패드 클릭으로 단축 Jog → 다축 PV → State Alignment → Parameter Sync → 단축 Jog 순으로 전환한다. 단축 Jog에서 △는 선택 축 Homing이며, State Alignment에서 △는 기존 접수 조건에 따라 정렬을 요청한다.
+
+Parameter Sync에서는 D-pad 왼쪽·오른쪽으로 X·Y·Z 중 축을 선택하고 ×로 가상 → 실제와 실제 → 가상 방향을 전환한다. △를 짧게 눌러 비교하고 결과 확인 후 △를 길게 눌러 같은 축·방향의 비교 결과를 적용한다. HMI는 현재 Pendant 모드와 Parameter Sync의 선택 축·방향, 비교 결과 및 적용 상태를 표시한다. Parameter Save와 PDO 비교는 HMI Device Setup에서 별도로 수행한다.
+
+State Alignment와 Parameter Sync 모드에서는 스틱 이동과 L2 Servo On을 차단한다. ○ 공통 Stop과 □ Fault Reset은 네 모드에서 공통으로 사용한다. Fault 상태에서 L2를 놓고 스틱을 중립에 둔 뒤 □를 새로 눌러 Fault Reset을 요청한다. 4모드 순환과 두 설정 모드의 Pendant 실행은 구현 예정이다. [Pendant 모드 사양](../design/orchestrator/modules/pendant-interface.md#pendant-4모드-순환)
 
 ### 13.3 LED·햅틱
 
 | 표시 상태 | LED | 햅틱 |
 |---|---|---|
-| Fault | 빨간 점멸 | 축 Fault 발생 시 강한 진동 1회. 시스템 Fault는 없음 |
-| Warning | 주황 점멸 | 없음 |
-| Homing | 보라 점멸 | 별도 Homing 진동 없음. 축 이동 피드백은 적용 |
-| 이동 | Festo Blue | 축 이동 시 약한 연속 진동 |
-| Servo Enable·정지 | 초록 | 없음 |
-| 제어권 보유·Servo Disable | 청록 | 없음 |
-| 연결·제어권 없음 | 파랑 | 없음 |
+| 축 또는 시스템 Fault | 빨강 `#FF0000` · 500 ms 점멸 | 새 축 Fault 발생 시 강한 진동 2초 1회 |
+| Warning | 주황 `#FFB400` · 1초 점멸 | 없음 |
+| Homing | 보라 `#A03CFF` · 1초 점멸 | 축 이동 중 약진동 |
+| 축 이동 | Festo Blue `#0091DC` · 점등 | 약진동 연속 |
+| 제어권 보유 · 대기 | 청록 `#00B4B4` · 점등 | 없음 |
+| Motion Server 연결 · 제어권 없음 | 파랑 `#0050FF` · 점등 | 없음 |
 
-LED 우선순위는 Fault → Warning → Homing → 이동 → Enable → 제어권 → 연결이다. 이동은 스틱이나 명령이 아닌 축 Feedback으로 판정한다. DT는 가상 대상, Sync는 실제·가상 대상 중 하나라도 이동하면 이동으로 표시한다.
+LED 우선순위는 표의 위에서 아래 순서다. 제어권 보유 대기는 Servo On/Off를 통합해 청록색으로 표시한다. 현재 Pendant 모드와 Servo 상태는 HMI에서 확인한다. 점멸 주기는 점등과 소등을 합한 시간이다.
 
-햅틱 입력은 축 Fault·축 이동만 사용한다. Orchestrator의 시스템 Fault·Warning, 시스템 상태 전이 및 작업 결과는 햅틱에 연결하지 않는다. 색상·밝기·점멸·진동 강도·사용 여부를 설정파일로 관리한다. 출력 실패는 데모 운전에 영향을 주지 않는다.
+DT는 가상축, Sync는 실제·가상축의 유효한 이동 피드백을 사용한다. State Alignment 중 축 이동도 같은 기준을 따른다. 햅틱 입력은 축 Fault와 축 이동에 한정한다. 강진동이 끝나면 최신 이동 피드백에 따라 약진동 또는 정지로 전환한다.
+
+LED 밝기 기본값은 35%다. 저주파·고주파 모터의 약진동 기본 세기는 5%/10%, 강진동은 80%/100%다. 출력 사용 여부, 색상·밝기·점멸과 진동 세기·지속 시간은 Pendant 설정에서 관리한다. LED·햅틱 출력 실패 시 운전과 정지 처리는 계속한다.
 
 ## 14. 기능 확인 기준
 

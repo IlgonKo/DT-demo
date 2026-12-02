@@ -37,7 +37,7 @@ Sync 전환 요청이 거절되면 조건을 충족하지 못한 대상과 사�
 | Auto Control | 저장 Recipe 선택, Start·Repeat, 현재 단계·경유점·Cycle 수, 실행 불가 사유 | Auto·Ready 및 실행 조건 확인. Repeat는 Ready에서만 변경 |
 | Manual Control | 축 위치·Servo·Homing·Fault, Servo 축별·전체, Jog, PP 축별·선택 축, 축별 Homing, Loader 조작·센서·출력, HMI/Pendant 선택과 Pendant 설정 | HMI Control Source에서 일반 수동 조작. Pendant 선택 시 조작 비활성, 상태 표시 유지 |
 | Recipe | 새로 만들기·불러오기·저장·다른 이름 저장, P1~P10 표, 사용 포인트 수 설정, 티칭, 이동 조건, 변경·입력 오류 | 좌표·Dwell은 표, 축별 조건은 선택 행 상세. 편집은 Ready, 위치 등록은 Manual·Ready·정지 |
-| Device Setup · M1 | X1·Y·Z·Loader1·Loader2의 실제·가상 매핑, 피드백 유효 여부·정지·Fault, Sync 전환 차단 대상과 사유 | 현재 적용된 Axis Index와 실린더별 I/O ID·슬롯·채널을 조회한다. 매핑 변경은 시험 구성 파일에서 관리한다. |
+| Device Setup · M1 | X·Y·Z·Loader1·Loader2의 실제·가상 매핑, 피드백 유효 여부·정지·Fault, Sync 전환 차단 대상과 사유 | 현재 적용된 Axis Index와 실린더별 I/O ID·슬롯·채널을 조회한다. 매핑 변경은 시험 구성 파일에서 관리한다. |
 | Device Setup · M2 | 양방향 Parameter Pairing, **Parameter Save**, PDO 구성, State Alignment, 작업 상태 | 적용 전 비교, 적용 후 읽기 확인. Parameter Save는 작업자가 선택한 대상 축의 영구 저장을 별도로 요청하며 적용·저장 결과를 각각 표시한다. 실행은 [Device Manager](device-manager.md#parameterpdo-pairing과-state-alignment)가 맡는다. |
 | Diagnostics | 연결·EtherCAT·제어권, 실제·가상 축·I/O 비교, Fault 상세·복구 안내, 이벤트 이력, 서비스 관리의 Motion Server 재시작 | 모든 상태에서 조회 가능. 재시작은 허용 조건 충족 시 사용자 확인 후 실행한다. |
 
@@ -53,6 +53,8 @@ PDO 적용 중 Motion Server가 재시작하는 동안 Device Setup에 `PDO 적�
 
 수동 화면에서 Loader1·Loader2의 Unload(초기 끝단)와 Load 버튼, 센서·밸브 출력, 현재 감지한 끝단과 공통 Stop 정지 확인을 각각 표시한다. Loader 이동 버튼은 HMI가 조작 소스이고 제어권과 유효한 Loader 피드백을 확보한 Ready 상태에서 활성화된다. Pendant Loader 선택을 통해 기존 L1/R1 버튼의 조작 대상을 지정한다.
 
-수동 화면의 축 이름은 X·Y·Z로 표시한다. 화면의 X는 논리 축 X1에 대응한다.
+HMI에 현재 Pendant 모드를 표시한다. Parameter Sync 모드에서는 선택 축과 복사 방향을 항상 표시하며 비교 결과와 적용 상태는 Device Setup에서 확인할 수 있게 한다. 조작 절차는 [Pendant 4모드 사양](pendant-interface.md#pendant-4모드-순환)을 따른다.
+
+수동 화면과 축 명령에서 논리 이름 X·Y·Z를 사용한다.
 
 Sync 수동 화면에는 실제 위치를 주로 표시하고 가상 위치를 함께 표시한다. HMI의 수동 조작 방식은 Jog/Positioning이다. 상태 스트림의 연결 여부와 Motion Server의 연결·장치 피드백 상태를 구분해 표시한다. Diagnostics의 위치 차이는 실제−가상이다. M2에서는 Digital Twin 연결 단절과 충돌 Fault를 구분해 표시하며 Fault 상세에서 복구 조치를 안내한다. 이벤트 이력에는 Fault 발생·해제, 연결·제어권 변경과 초기화·Pairing·Alignment 작업을 표시한다. [시스템 사양 §12](../../../specifications/DT_Demo_System_Specification.md#12-hmi-기능-사양)

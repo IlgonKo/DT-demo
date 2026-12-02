@@ -14,14 +14,14 @@ class JogStopTest(unittest.IsolatedAsyncioTestCase):
     async def test_jog_stop_preserves_mode_restoration_for_next_jog(self):
         devices = self.devices
         devices.motion = Mock(request=AsyncMock())
-        await devices.stop(('X1',), jog_axis='X1')
+        await devices.stop(('X',), jog_axis='X')
         devices.motion.request.assert_awaited_once_with('system/axis/jog_stop', axis=0)
 
     async def test_rejected_jog_stop_falls_back_to_axis_stop(self):
         devices = self.devices
         devices.motion = Mock(request=AsyncMock(side_effect=[MotionRejected('restore error'), {}]))
         with self.assertRaises(MotionRejected):
-            await devices.stop(('X1',), jog_axis='X1')
+            await devices.stop(('X',), jog_axis='X')
         self.assertEqual(devices.motion.request.await_args_list, [
             call('system/axis/jog_stop', axis=0),
             call('system/axes/stop', axes=[0]),

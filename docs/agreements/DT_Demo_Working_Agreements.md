@@ -352,11 +352,16 @@ flowchart TD
 | 2026-11-30 | PDO 적용을 위한 Motion Server 재시작 중 Init 유지, HMI에 재연결 대기 표시, 일반 운전 명령 차단. 재연결 후 검증 성공 시 Ready, 재연결 시간 초과 또는 검증 실패 시 Fault. Target Mode 유지, 제어권은 HMI에서 재요청 |
 | 2026-11-30 | DT Demo Loader 실린더 2개 구성 반영. Loader1·Loader2에 실제·가상 I/O 매핑과 피드백을 따로 두고 공통 Stop은 현재 모드의 두 실린더에 적용 |
 | 2026-11-30 | Axis Control Panel의 구성을 참고해 HMI를 공통 고정 프레임과 중앙 작업 화면으로 구성. 1920×1020 가로 태블릿 기준으로 Manual/Auto 운전, Recipe, Device Setup, Diagnostics를 배치하고 Diagnostics의 서비스 관리에는 Motion Server 재시작을 둠 |
-| 2026-11-30 | Omniverse의 M1 수동 통합 범위는 X1부터 Y·Z와 Loader1·Loader2까지 동작 추종. Device Manager의 논리 이름을 그대로 사용하고 Omniverse가 모델에 정의된 홈으로 USD 매핑과 방향을 맞춤 |
+| 2026-11-30 | Omniverse의 M1 수동 통합 범위는 X부터 Y·Z와 Loader1·Loader2까지 동작 추종. Device Manager의 논리 이름을 그대로 사용하고 Omniverse가 모델에 정의된 홈으로 USD 매핑과 방향을 맞춤 |
 | 2026-11-30 | M1의 DT Demo → Omniverse 가상 상태 송신과 M2의 Omniverse → DT Demo 충돌 검출·해소에는 UDP/JSON 평문 사용. M1에서 DT Demo는 Omniverse의 상태 수신 IP·포트를 설정. M2에서 DT Demo는 충돌 수신용 로컬 포트를, Omniverse는 충돌 송신용 DT Demo IP·포트를 설정 |
 | 2026-11-30 | 가상 축과 Loader 상태는 같은 Omniverse 포트에 `type`·`data` 구조의 UDP 패킷 두 개로 송신. 축은 `joint_state`와 ROS 2 JointState 필드, Loader는 `loader_state`와 프로젝트에서 정의한 신호 배열 사용. `header` 구조는 공통으로 사용하고 `frame_id`는 빈 문자열로 설정 |
 | 2026-11-30 | DT Demo의 Omniverse 상태 송신 주기는 기본 50 ms이며 설정 가능. DT Demo는 유효한 가상 상태를 송신하고, 패킷 순서 판단과 유실·복구 시 표시는 Omniverse에서 처리 |
+| 2026-12-01 | Omniverse UDP 상태 패킷을 `op`·`topic`·`type`·`msg` 구조로 변경. `op`은 `publish`이며, 축은 `/dt/virtual/joint_states`·`sensor_msgs/msg/JointState`와 소문자 `x`, `y`, `z`를 사용. Loader는 `/dt/virtual/io_states`·`loader_state`와 기존 Loader 이름 및 신호를 사용 |
 | 2026-11-30 | Omniverse 충돌 검출·해소 구현, 충돌 JSON 형식 정의와 Stop/Fault·복구 검증은 M2에서 진행. Fault 해제는 작업자가 수행 |
+| 2026-12-01 | Loader 정지는 유효한 피드백에서 두 밸브 DO가 모두 OFF일 때 확인. 양단 DI는 끝단과 Load/Unload 완료 확인에 사용. 이동 제한 시간 초과 시 Fault이며, 대상 Loader 두 DO가 모두 OFF이고 다른 Fault 원인이 해소되면 Fault Reset 후 일반 운전 허용. 2026-11-27 Loader 정지 판정 합의를 갱신 |
+| 2026-12-02 | HMI 일반 정지 상태와 Sync 전환은 유효한 피드백에서 두 DO가 모두 OFF이거나, DO 하나만 ON이고 같은 방향의 DI만 ON이면 정지로 판정. 양단 DI 또는 두 DO의 동시 ON은 신호 충돌. 공통 Stop 완료와 정지 미확인 Loader의 Fault Reset에는 두 DO OFF 조건 적용 |
+| 2026-12-02 | Pendant는 Ready·L2 해제·스틱 중립에서 터치패드 클릭으로 단축 Jog → 다축 PV → State Alignment → Parameter Sync 순환. State Alignment는 △ 실행. Parameter Sync는 D-pad 좌우로 축, ×로 복사 방향을 선택하고 △ 짧게 비교, 길게 적용. HMI에 모드·축·방향을 표시하며 ○ Stop과 □ Fault Reset은 공통. 확정 사양으로 기록하고 구현은 별도 진행 |
+| 2026-12-02 | Pendant LED는 제어권 보유 대기를 청록 점등으로 통합하고 Servo 상태는 HMI에 표시. 우선순위는 Fault → Warning → Homing → 축 이동 → 제어권 보유 → 연결. 밝기 35%, 약진동 5%/10%, 새 축 Fault 강진동 80%/100% 2초 1회가 기본값 |
 
 ## 8. 현재 작업 상태
 
@@ -381,7 +386,7 @@ Overview → Architecture → Detail Specification의 기능 합의와 HMI·Pend
 
 ### 10.1 Motion Devices — 구성 원칙
 
-- 구동축은 X1·Y·Z 3축이며 모터와 컨트롤러를 별도 열로 관리한다.
+- 구동축은 X·Y·Z 3축이며 모터와 컨트롤러를 별도 열로 관리한다.
 - X2는 모터·컨트롤러 없이 부하를 지지하는 Guide Axis이다. 독립 가상 드라이브나 별도 구동 명령을 추가하지 않고 DT에서 기구 관계로 표현한다.
 - 중복된 이전 합산 열 표는 제거한다. 모델·수량은 10.2의 통합 BOM을 기준으로 관리한다. 미선정 모델을 확정값으로 간주하지 않는다.
 
@@ -393,12 +398,12 @@ Overview → Architecture → Detail Specification의 기능 합의와 HMI·Pend
 
 | 기능 | 축 | 모터 | 컨트롤러 | 수량 | 가상 대응 |
 |---|---|---|---|---|---|
-| X1 | EGC-70-370-TB-KF-0H-GK (556813) | TBD | CMMT-AS-EC | 각 1 | 가상 드라이브 + 동작 모델 |
+| X | EGC-70-370-TB-KF-0H-GK (556813) | TBD | CMMT-AS-EC | 각 1 | 가상 드라이브 + 동작 모델 |
 | X2 | Guide Axis — 상세 기종 TBD | 없음 | 없음 | 축 1 | DT 기구 표현 |
 | Y | EGC-80-300-TB-KF-0H-GK (556814) | TBD | CMMT-AS-EC | 각 1 | 가상 드라이브 + 동작 모델 |
 | Z | ELGD-BS-KF-80-300-0H-… (상세 형번 TBD) | TBD | CMMT-AS-EC | 각 1 | 가상 드라이브 + 동작 모델 |
 
-구동축 3축 + Guide Axis 1축. 모터 3대, 컨트롤러 3대. 모터의 상세 모델 및 축·모터 결합 부품은 후속 확정한다. X1/Y/Z 축 형번은 기존 PPT의 기재를 유지한 작업 기준이다.
+구동축 3축 + Guide Axis 1축. 모터 3대, 컨트롤러 3대. 모터의 상세 모델 및 축·모터 결합 부품은 후속 확정한다. X/Y/Z 축 형번은 기존 PPT의 기재를 유지한 작업 기준이다.
 
 #### Loader / Pneumatic / I/O
 
@@ -537,7 +542,7 @@ stateDiagram-v2
 | HMI | Jog | 지정 축 Jog 조작 | Single/Multi Axis 모드 구분 없음 |
 | HMI | Positioning | 목표 위치 지정 PP 운전 | Single/Multi Axis 모드 구분 없음. HMI 표시명은 Positioning, 사양상의 Drive Mode는 PP |
 
-Jog는 본 문맥에서 Single Axis Pendant 및 HMI의 조작 기능을 가리킨다. Pendant Multi Axis의 PV 지령 생성 기능과 명칭·책임을 구분한다. 제어축은 X1/Y/Z이며 X2 Guide Axis는 독립 구동 명령 대상이 아니다.
+Jog는 본 문맥에서 Single Axis Pendant 및 HMI의 조작 기능을 가리킨다. Pendant Multi Axis의 PV 지령 생성 기능과 명칭·책임을 구분한다. 제어축은 X/Y/Z이며 X2 Guide Axis는 독립 구동 명령 대상이 아니다.
 
 ### 12.2 DualSense Trigger — 확정
 
@@ -649,7 +654,7 @@ Teaching 기준 위치·저장 조건, 경유점 구성 및 Recipe 데이터는 
 
 | 항목 | 정의 |
 |---|---|
-| 티칭 단위 | X1·Y·Z 위치를 하나의 경유점으로 저장 |
+| 티칭 단위 | X·Y·Z 위치를 하나의 경유점으로 저장 |
 | 경유점 저장 범위 | P1~P10, Recipe별 최대 10개 |
 | 사용 포인트 수 N | HMI에서 Recipe별로 1~10 지정하여 저장. P1부터 PN까지 순차 실행 |
 | 저장 시점 | Manual · Ready에서 정지 확인 후 저장 |
@@ -664,7 +669,7 @@ Teaching 기준 위치·저장 조건, 경유점 구성 및 Recipe 데이터는 
 | 경유점 데이터 | 내용 |
 |---|---|
 | Point ID | P1~P10 |
-| Target Position | X1·Y·Z 목표 위치 |
+| Target Position | X·Y·Z 목표 위치 |
 | Profile Velocity | 축별 PP 속도 |
 | Profile Acceleration / Deceleration | 축별 PP 가속도·감속도 |
 | Dwell Time | 해당 점 도달 후 대기 시간 |
@@ -676,7 +681,7 @@ Teaching 기준 위치·저장 조건, 경유점 구성 및 Recipe 데이터는 
 | 항목 | 정의 |
 |---|---|
 | 실행 순서 | 저장된 사용 포인트 수 N에 따라 P1부터 PN까지 순차 실행 |
-| 축 명령 방식 | 각 경유점에서 X1·Y·Z에 독립적인 PP 위치결정 명령 전달 |
+| 축 명령 방식 | 각 경유점에서 X·Y·Z에 독립적인 PP 위치결정 명령 전달 |
 | DT 구간 완료 | 대상 가상축 모두 목표 위치 도달 및 정지 확인 |
 | Sync 구간 완료 | 페어링된 실제·가상축 모두 목표 위치 도달 및 정지 확인 |
 | Dwell Time 시작 | 구간 완료 확인 후 시작 |
@@ -885,7 +890,7 @@ Heartbeat 연결 감시와 별도로, Orchestrator가 기존 Motion Server의 �
 
 | Omniverse 구성 요소 | DT / Sync 공통 페어링 대상 | 반영 내용 |
 |---|---|---|
-| 갠트리 축 | 가상 X1·Y·Z 축 위치 | 축 위치 표시. X2는 기구 관계에 따라 추종 |
+| 갠트리 축 | 가상 X·Y·Z 축 위치 | 축 위치 표시. X2는 기구 관계에 따라 추종 |
 | 밸브 | 가상 DO | 밸브 출력 상태 표시 |
 | Loader | 가상 DI — 양단 센서 | 센서가 확인한 끝단 위치 및 상태 표시 |
 
@@ -941,7 +946,7 @@ Heartbeat 연결 감시와 별도로, Orchestrator가 기존 Motion Server의 �
 
 | 데이터 | 메시지 | 적용 |
 |---|---|---|
-| 가상 축 위치 | sensor_msgs/msg/JointState | 가상 X1·Y·Z 축 위치 전달 |
+| 가상 축 위치 | sensor_msgs/msg/JointState | 가상 X·Y·Z 축 위치 전달 |
 | 가상 DI·DO | control_msgs/msg/DynamicInterfaceGroupValues | 채널 이름과 값 전달 |
 | 충돌 검출·해소 | diagnostic_msgs/msg/DiagnosticArray | 충돌 상태와 대상 전달. 상세 계약은 17.12 |
 
@@ -971,7 +976,7 @@ Heartbeat 연결 감시와 별도로, Orchestrator가 기존 Motion Server의 �
 
 | 토픽 | 메시지 | Publisher → Subscriber | 의미 |
 |---|---|---|---|
-| /dt/virtual/joint_states | sensor_msgs/msg/JointState | Orchestrator → Digital Twin | 가상 X1·Y·Z 현재 위치 |
+| /dt/virtual/joint_states | sensor_msgs/msg/JointState | Orchestrator → Digital Twin | 가상 X·Y·Z 현재 위치 |
 | /dt/virtual/io_states | control_msgs/msg/DynamicInterfaceGroupValues | Orchestrator → Digital Twin | 가상 DI 및 DO의 최신 상태 |
 | /dt/validation/collision | diagnostic_msgs/msg/DiagnosticArray | Digital Twin → Orchestrator | 충돌 검출·해소 상태 및 대상 |
 
@@ -984,7 +989,7 @@ Heartbeat 연결 감시와 별도로, Orchestrator가 기존 Motion Server의 �
 header:
   stamp: {sec: 100, nanosec: 0}
   frame_id: ""
-name: [X1, Y, Z]
+name: [X, Y, Z]
 position: [0.150, 0.080, 0.020]
 velocity: []
 effort: []
@@ -1084,7 +1089,7 @@ ros2 topic hz /dt/virtual/joint_states
 별도 시험용 ROS_DOMAIN_ID를 사용하는 장치 제어 미연결 환경에서 위치 메시지를 발행하는 예시:
 
 ```bash
-ros2 topic pub --once /dt/virtual/joint_states sensor_msgs/msg/JointState "{name: [X1, Y, Z], position: [0.15, 0.08, 0.02], velocity: [], effort: []}"
+ros2 topic pub --once /dt/virtual/joint_states sensor_msgs/msg/JointState "{name: [X, Y, Z], position: [0.15, 0.08, 0.02], velocity: [], effort: []}"
 ```
 
 위 CLI는 메시지 구조·연결 확인용이며 header 생략 시 stamp가 0이므로 실제 상태 Publisher의 취득 시각 구현을 대체하지 않는다. 운전용 Publisher와 동일 토픽에 시험 데이터를 동시에 발행하지 않는다.
@@ -1170,10 +1175,10 @@ HMI 수동 조작은 Single / Multi Axis 모드를 구분하지 않고 Jog / PP 
 | 영역 | 표시·조작 항목 |
 |---|---|
 | 조작 조건 | DT / Sync, HMI / Pendant, 제어권 상태 |
-| 축 상태 | X1·Y·Z 현재 위치, Servo·Homing·Fault 상태 |
+| 축 상태 | X·Y·Z 현재 위치, Servo·Homing·Fault 상태 |
 | Servo | 축별 On/Off 및 전체 On/Off |
 | Jog | 축별 − / + 버튼, Jog 속도 설정 |
-| PP 이동 | X1·Y·Z 목표 위치, 축별 실행 및 선택 축 함께 실행 |
+| PP 이동 | X·Y·Z 목표 위치, 축별 실행 및 선택 축 함께 실행 |
 | Homing | 축별 실행 |
 | Loader | 초기 끝단 / 반대 끝단 이동, 양단 센서·밸브 출력 표시 |
 
@@ -1192,7 +1197,7 @@ HMI 수동 조작은 Single / Multi Axis 모드를 구분하지 않고 Jog / PP 
 | 영역 | 표시·조작 항목 |
 |---|---|
 | Recipe 관리 | 이름, 새로 만들기, 불러오기, 저장, 다른 이름으로 저장 |
-| 경유점 표 | P1~P10의 X1·Y·Z 위치와 Dwell |
+| 경유점 표 | P1~P10의 X·Y·Z 위치와 Dwell |
 | 사용 포인트 수 | 1~10 지정 및 Recipe 저장 |
 | 이동 조건 | 선택 경유점의 축별 PP 속도·가속도·감속도, 기본값 사용 여부 |
 | 티칭 | 경유점 선택 후 현재 위치 등록 |
@@ -1241,9 +1246,9 @@ HMI 수동 조작은 Single / Multi Axis 모드를 구분하지 않고 Jog / PP 
 
 | 축 | 항목 | 실제 | 가상 | 차이 |
 |---|---|---|---|---|
-| X1 | 현재 위치 | 값 | 값 | 실제 − 가상 |
-| X1 | Servo 상태 | On/Off | On/Off | 일치 여부 |
-| X1 | Fault | 코드·내용 | 코드·내용 | — |
+| X | 현재 위치 | 값 | 값 | 실제 − 가상 |
+| X | Servo 상태 | On/Off | On/Off | 일치 여부 |
+| X | Fault | 코드·내용 | 코드·내용 | — |
 
 - 모든 시스템 상태에서 조회할 수 있다.
 - 실제·가상 차이는 비교 정보로 표시한다. 차이만으로 새로운 Fault를 발생시키지는 않는다.
@@ -1251,7 +1256,7 @@ HMI 수동 조작은 Single / Multi Axis 모드를 구분하지 않고 Jog / PP 
 - Digital Twin 연결 단절은 연결 상태로 표시하며 충돌 검출은 별도의 Fault 항목으로 표시한다.
 - Fault 해제는 모든 화면에 유지되는 공통 버튼을 사용한다.
 - 이벤트 이력은 Orchestrator가 수집한 정보로 관리한다. Motion Server 수정을 요구하지 않는다.
-- 복구 안내는 원인 확인, 원인 해소 및 공통 Fault 해제 등 다음 조치를 알 수 있도록 표시한다. 예: X1 드라이브 Fault 원인 확인 → 원인 해소 → 공통 Fault 해제 버튼.
+- 복구 안내는 원인 확인, 원인 해소 및 공통 Fault 해제 등 다음 조치를 알 수 있도록 표시한다. 예: X 드라이브 Fault 원인 확인 → 원인 해소 → 공통 Fault 해제 버튼.
 
 
 ## 19. Detail Specification — Pendant
@@ -1275,7 +1280,7 @@ HMI 수동 조작은 Single / Multi Axis 모드를 구분하지 않고 Jog / PP 
 |---|---|---|
 | 수동 | Servo Enable / Disable | Trigger 누름·해제를 Servo On/Off에 직접 연결 |
 | 수동 | Single / Multi Axis 전환 | 단축 Jog / 다축 PV 선택 |
-| 수동 | 선택 축 변경 | 단축 모드에서 X1·Y·Z 선택 |
+| 수동 | 선택 축 변경 | 단축 모드에서 X·Y·Z 선택 |
 | 수동 | Single Axis Jog | 선택 축의 양·음 방향 Jog |
 | 수동 | Multi Axis PV | 축별 스틱 입력으로 속도 지령 생성. S/W Limit 거리 기반 속도 제한은 Orchestrator 담당 |
 | 수동 | 속도 단계 변경 | 설정된 속도 배율 증가·감소 |
@@ -1314,7 +1319,7 @@ HMI 수동 조작은 Single / Multi Axis 모드를 구분하지 않고 Jog / PP 
 기존 action 예: enable, authority_toggle, fault_reset, stop, all_axes_stop, mode_toggle, homing, speed_up, speed_down, previous_axis, next_axis. 기능명·물리 입력 분리 방식은 참고하되 이번 데모의 제어권·상위 모드 정책을 우선 적용한다.
 
 
-### 19.4 Pendant LED 및 햅틱 피드백 — 확정 (2026-11-23)
+### 19.4 Pendant LED 및 햅틱 피드백 — 확정 (2026-12-02 갱신)
 
 기존 Gamepad Control Panel의 Lightbar·Haptics 기능을 참고한다. LED 표시와 햅틱의 입력 조건을 구분하며, 시스템 상태를 햅틱에 연결하지 않는다.
 
@@ -1324,15 +1329,14 @@ HMI 수동 조작은 Single / Multi Axis 모드를 구분하지 않고 Jog / PP 
 | Warning | 주황색 점멸 | 없음 |
 | Homing 중 | 보라색 점멸 | 별도 Homing 진동 없음. 축 이동에 따른 기존 이동 진동은 적용 |
 | 이동 중 | Festo Blue | 축 이동 Feedback에 따른 약한 연속 진동 |
-| Servo Enable·정지 | 초록색 | 없음 |
-| 제어권 보유·Servo Disable | 청록색 | 없음 |
+| 제어권 보유 · 대기 | 청록색 점등 | 없음 |
 | 연결됨·제어권 없음 | 파란색 | 없음 |
 
-- LED 우선순위는 Fault → Warning → Homing → 이동 → Enable → 제어권 → 연결로 한다.
+- LED 우선순위는 Fault → Warning → Homing → 이동 → 제어권 보유 → 연결이다. Servo On/Off 상태는 HMI에서 확인한다.
 - 햅틱은 축 Fault와 축 이동 상태만 입력으로 사용한다. Orchestrator의 시스템 Fault·Warning, Init / Ready / Running / Fault 전이 또는 상위 작업 결과 자체로 진동을 발생시키지 않는다.
 - 이동 상태는 스틱 입력이나 명령 전송만으로 판단하지 않고 장치 Feedback을 기준으로 한다.
 - DT는 가상 장치, Sync는 실제·가상 대상 중 하나라도 이동하면 이동 상태로 표시한다.
-- 색상·밝기·점멸 주기·진동 강도·사용 여부는 설정파일로 관리한다.
+- 색상·밝기·점멸 주기·진동 강도·사용 여부는 설정파일로 관리한다. 밝기 기본값은 35%, 저주파·고주파 모터 기본값은 약진동 5%/10%, 강진동 80%/100% 2초다.
 - LED·진동 출력 실패는 데모 운전에 영향을 주지 않는다.
 - 앞선 시스템 Fault·Warning의 햅틱 연계 제안은 채택하지 않는다. LED 표시 규칙은 유지한다.
 
@@ -1375,7 +1379,7 @@ D3(Loader·갠트리 위치 및 간섭 조건)는 사용자 결정에 따라 구
 | 항목 | 남은 내용 | 관련 절 |
 |---|---|---|
 | 하드웨어·배선 | 모터·Guide Axis 상세, 밸브 single valve/VTUX 표기 정리, Remote I/O 선정·DO 점수, PC/NIC·배관·케이블 | 10.2 |
-| Loader·갠트리 공정 조건 | 갠트리 초기 X1·Y·Z 좌표, Loader 초기 끝단, 초기 복귀 순서, 로딩·언로딩 비간섭 범위, 실린더 전진·후진과 Loading/Unloading의 대응. 실제 기구 배치를 기준으로 구현 시 확정 | 13.3, 14.4, 15.1 |
+| Loader·갠트리 공정 조건 | 갠트리 초기 X·Y·Z 좌표, Loader 초기 끝단, 초기 복귀 순서, 로딩·언로딩 비간섭 범위, 실린더 전진·후진과 Loading/Unloading의 대응. 실제 기구 배치를 기준으로 구현 시 확정 | 13.3, 14.4, 15.1 |
 | PDO 재구성 | 새 PDO 구성을 Motion Server 시작 설정에 반영하는 경로, 장치별 지원 범위 및 서버 재시작 후 통합 검증 | 16.3, 17.1 |
 | PV 한계 제한 | 감속·지연·여유 거리, 계산식·갱신 주기, Sync에서 실제·가상 위치를 고려하는 제한값 | 12.3 |
 | 완료 판정·timeout | 위치 허용오차, 정지 기준, PP/Homing/Loader/정지 대기·초기화 등의 설정 시간 | 11.5, 14.3, 17.7 |

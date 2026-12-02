@@ -23,16 +23,26 @@ class PendantInput:
              -1 if config['invert'].get(name) else 1)
             for name, env_key in (('x', 'STICK'), ('y', 'Y'), ('z', 'Z'))
         )
+        jog = config.get('jog')
+        self.jog = self.axes[0] if jog is None else (
+            mapping['axes'][jog['axis']], -1 if jog.get('invert') else 1,
+        )
         self.trigger = int(os.environ.get('DT_PENDANT_TRIGGER', mapping['triggers'][enable['control']]))
         self.trigger_threshold = enable['threshold']
+        button_actions = {
+            'homing': 'HOME', 'stop': 'STOP',
+            'loader_initial': 'LOADER_INITIAL', 'loader_opposite': 'LOADER_OPPOSITE',
+        }
+        for name, env_key in [('fault_reset', 'FAULT_RESET'), ('mode_toggle', 'MODE_TOGGLE')]:
+            if name in actions:
+                button_actions[name] = env_key
         self.buttons = {
             name: int(os.environ.get(f'DT_PENDANT_{env_key}', mapping['buttons'][actions[name]]))
-            for name, env_key in (('homing', 'HOME'), ('stop', 'STOP'),
-                                  ('loader_initial', 'LOADER_INITIAL'),
-                                  ('loader_opposite', 'LOADER_OPPOSITE'))
+            for name, env_key in button_actions.items()
         }
         axes = [index for index, _ in self.axes] + [self.trigger]
-        if (min(*axes, *self.buttons.values()) < 0 or len(set(axes)) != len(axes)
+        if (min(*axes, self.jog[0], *self.buttons.values()) < 0 or self.jog[0] == self.trigger
+                or len(set(axes)) != len(axes)
                 or len(set(self.buttons.values())) != len(self.buttons)):
             raise ValueError('Pendant 축과 버튼에 서로 다른 유효한 SDL 인덱스가 필요합니다.')
         self.joystick = None
@@ -48,7 +58,7 @@ class PendantInput:
         pygame.joystick.init()
 
     def find_joystick(self):
-        max_axis = max(self.trigger, *(index for index, _ in self.axes))
+        max_axis = max(self.trigger, self.jog[0], *(index for index, _ in self.axes))
         max_button = max(self.buttons.values())
         for index in range(self.pygame.joystick.get_count()):
             candidate = self.pygame.joystick.Joystick(index)
@@ -77,6 +87,7 @@ class PendantInput:
                 return None
             return (
                 tuple(self.joystick.get_axis(index) * sign for index, sign in self.axes),
+                self.joystick.get_axis(self.jog[0]) * self.jog[1],
                 self.joystick.get_axis(self.trigger) > self.trigger_threshold,
                 {action for action, index in self.buttons.items() if self.joystick.get_button(index)},
             )
@@ -96,7 +107,7 @@ async def read_pendant(controller):
     # SDL device discovery and hotplug can block. Keep it off the TCP/lease loop.
     worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix='dt-pendant')
     active = armed = previous_trigger = False
-    previous_buttons = set()
+    previous_buttons = None
     hold = None
     selection = None
 
@@ -116,30 +127,41 @@ async def read_pendant(controller):
                 controller.input_lost('Pendant')
                 active = armed = previous_trigger = False
                 hold = None
-                previous_buttons = set()
+                previous_buttons = None
             else:
-                sticks, trigger, buttons = sample
-                pressed = buttons - previous_buttons
+                sticks, jog, trigger, buttons = sample
+                pressed = buttons if previous_buttons is None else buttons - previous_buttons
                 stop = 'stop' in buttons
                 selected = controller.source == 'Pendant'
+                connected = controller.devices.motion.connected
                 current = (controller.pendant_mode, controller.pendant_axis)
                 if current != selection:
                     armed = False
                     selection = current
                 multi = current[0] == 'Multi'
                 axes = AXES if multi else (current[1],)
-                raw = sticks if multi else sticks[:1]
+                raw = sticks if multi else (jog,)
                 neutral = all(abs(value) < 0.2 for value in raw)
+                all_sticks_neutral = all(abs(value) < 0.2 for value in (*sticks, jog))
                 inputs = {name: scale_stick(value) for name, value in zip(axes, raw)}
                 if 'stop' in pressed:
                     dispatch('stop')
-                if not selected or not controller.devices.motion.connected or controller.state in {'Init', 'Fault'}:
+                elif ('fault_reset' in pressed and previous_buttons is not None and not stop
+                      and selected and connected and controller.state == 'Fault' and not trigger and not previous_trigger
+                      and all_sticks_neutral):
+                    dispatch('recover')
+                if not selected or not connected or controller.state in {'Init', 'Fault'}:
                     if active or hold:
                         controller.input_lost('Pendant')
                     armed = False
                     hold = None
                 elif not active or not armed:
                     armed = neutral and not trigger and not buttons
+                elif 'mode_toggle' in pressed and not stop and not trigger and not previous_trigger and all_sticks_neutral:
+                    try:
+                        controller.change_pendant(mode='Single' if multi else 'Multi', source='Pendant')
+                    except CommandRejected:
+                        pass
                 else:
                     if trigger != previous_trigger and not stop:
                         dispatch('enable' if trigger else 'disable', axes=axes)
@@ -149,7 +171,7 @@ async def read_pendant(controller):
                         if 'homing' in pressed and not multi:
                             dispatch('home', axes=axes)
                         loader_buttons = buttons & {'loader_initial', 'loader_opposite'}
-                        if neutral and not trigger and len(loader_buttons) == 1:
+                        if neutral and len(loader_buttons) == 1:
                             button = next(iter(loader_buttons))
                             if button in pressed:
                                 dispatch('loader', direction=button.removeprefix('loader_'))

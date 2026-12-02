@@ -1,6 +1,5 @@
 const find = (id) => document.getElementById(id);
-const names = ['X1', 'Y', 'Z'];
-const axisLabel = (name) => name === 'X1' ? 'X' : name;
+const names = ['X', 'Y', 'Z'];
 const receivedTime = new Intl.DateTimeFormat('ko-KR', {timeStyle: 'medium', hour12: false});
 const rows = new Map();
 const loaderCards = new Map();
@@ -13,20 +12,20 @@ let lastServerNotice;
 let fresh = false;
 let hold;
 let renderedSetup;
+let renderedSetupOperation;
 let renderedDiagnostics;
 let events = [];
 let renderedEvents;
 const pages = ['manual-control', 'device-setup', 'diagnostics'];
 
 for (const name of names) {
-  const label = axisLabel(name);
   const row = document.createElement('tr');
   row.setAttribute('role', 'row');
-  row.innerHTML = `<th class="axis-name" scope="row" role="rowheader"><label><input class="selected" type="checkbox" aria-label="${label} 선택"> ${label}</label></th>
+  row.innerHTML = `<th class="axis-name" scope="row" role="rowheader"><label><input class="selected" type="checkbox" aria-label="${name} 선택"> ${name}</label></th>
     <td class="pos" data-label="위치 (mm)" role="cell">—</td>
     <td class="vel" data-label="속도 (mm/s)" role="cell">—</td>
     <td class="status" role="cell">—</td>
-    <td class="goal" data-label="PP 목표 (mm)" role="cell"><input class="target" aria-label="${label} 목표 위치" type="number" step="any"></td>
+    <td class="goal" data-label="PP 목표 (mm)" role="cell"><input class="target" aria-label="${name} 목표 위치" type="number" step="any"></td>
     <td class="axis-actions" role="cell"><div class="actions"><button type="button" data-motion="enable" disabled>On</button>
     <button type="button" data-motion="disable" disabled>Off</button>
     <button type="button" data-motion="home" disabled>Home</button>
@@ -215,7 +214,13 @@ function setupDeviceCell(device, side) {
   state.className = 'feedback-meta';
   if (target.feedback_valid) {
     const motion = target.stopped ? '정지' : (device.kind === 'axis' ? '이동 중' : '정지 미확인');
-    state.append(pill('피드백 유효', 'good'), pill(motion, target.stopped ? 'muted' : 'warning'));
+    state.append(pill('피드백 유효', 'good'));
+    if (device.kind !== 'loader' || !target.fault) {
+      state.append(pill(motion, target.stopped ? 'muted' : 'warning'));
+      if (device.kind === 'loader' && target.stopped && target.endpoint !== undefined) {
+        state.append(pill(endpoints[target.endpoint] || '끝단 미감지', 'muted'));
+      }
+    }
     if (target.fault) state.append(pill(target.fault, 'error'));
   } else {
     state.append(pill('피드백 미확인', 'warning'));
@@ -239,6 +244,98 @@ function renderDeviceSetup(setup, sync) {
   find('setup-empty').hidden = devices.length > 0;
   find('setup-devices').replaceChildren(...devices.map((device) =>
     deviceRow(device.name, setupDeviceCell(device, 'physical'), setupDeviceCell(device, 'virtual'))));
+}
+
+const setupButtons = {
+  parameter_compare: 'parameter-compare', parameter_apply: 'parameter-apply',
+  parameter_save: 'parameter-save', pdo_compare: 'pdo-compare', alignment: 'state-alignment',
+};
+const parameterLabels = {
+  profile_velocity: 'PP 속도', profile_acceleration: 'PP 가속도', profile_deceleration: 'PP 감속도',
+  negative_limit: 'S/W 하한', positive_limit: 'S/W 상한',
+};
+const sideLabels = {virtual: '가상', physical: '실제'};
+
+function setupTable(headings, rows) {
+  const table = document.createElement('table');
+  const head = table.createTHead().insertRow();
+  for (const label of headings) {
+    const cell = description('th', label);
+    cell.scope = 'col';
+    head.append(cell);
+  }
+  const body = table.createTBody();
+  for (const values of rows) {
+    const [label, ...columns] = values;
+    const row = body.insertRow();
+    const title = description('th', label);
+    title.scope = 'row';
+    row.append(title);
+    for (const value of columns) row.insertCell().append(value);
+  }
+  return table;
+}
+
+function pdoEntries(entries) {
+  const list = document.createElement('ul');
+  for (const entry of entries) {
+    list.append(description('li', entry.assignment + ' · ' + entry.bits + ' bit · ' + entry.mapping.join(', ')));
+  }
+  return entries.length ? list : document.createTextNode('Assignment 없음');
+}
+
+function renderSetupOperation(setup, ready) {
+  const axis = find('setup-axis').value;
+  const direction = find('setup-direction').value;
+  const saveSide = find('setup-save-side').value;
+  const operation = setup?.operation;
+  const result = operation?.result;
+  const pair = setup?.axis_blockers?.[axis]?.pair;
+  const save = setup?.axis_blockers?.[axis]?.[saveSide];
+  const alignment = setup?.alignment_blockers;
+  const available = ready && snapshot.authority;
+  const matches = result?.axis === axis && result?.source_side === direction;
+  find('parameter-compare').disabled = find('pdo-compare').disabled = !available || !pair || Boolean(pair.length);
+  find('parameter-apply').disabled = find('parameter-compare').disabled ||
+    operation?.action !== 'parameter_compare' || operation.phase !== 'complete' || !matches;
+  find('parameter-save').disabled = !available || !save || Boolean(save.length);
+  find('state-alignment').disabled = !available || !alignment || Boolean(alignment.length);
+  find('setup-axis').disabled = find('setup-direction').disabled = find('setup-save-side').disabled =
+    operation?.phase === 'running';
+  const reasons = !fresh ? ['최신 상태 수신 필요']
+    : !available ? [snapshot.authority ? 'Ready 상태에서 요청할 수 있습니다.' : 'Motion Server 연결과 제어권이 필요합니다.']
+    : !setup?.axis_blockers ? ['설정 작업 상태를 받지 못했습니다.']
+    : [...(pair ?? []), ...(save ?? []), ...(alignment ?? [])];
+  renderReasons('setup-operation-blockers', [...new Set(reasons)]);
+
+  const key = JSON.stringify(operation);
+  if (key === renderedSetupOperation) return;
+  renderedSetupOperation = key;
+  find('setup-command-feedback').textContent = '';
+  const state = find('setup-operation-state');
+  state.hidden = !operation;
+  if (operation) showTone(state, operation.detail, {running: 'warning', failed: 'error', complete: 'good'}[operation.phase]);
+  const output = find('setup-operation-result');
+  output.hidden = !result;
+  output.replaceChildren();
+  if (!result) return;
+  if (operation.action === 'alignment') {
+    output.append(setupTable(['대상', '정렬 결과'], [
+      ...Object.entries(result.axis_positions).map(([name, value]) => [name, value.toFixed(3) + ' mm']),
+      ...Object.entries(result.loader_endpoints).map(([name, endpoint]) => [name, endpoints[endpoint]]),
+    ]));
+    return;
+  }
+  const from = sideLabels[result.source_side];
+  const to = sideLabels[result.source_side === 'physical' ? 'virtual' : 'physical'];
+  const headings = [result.axis, '원본 · ' + from, '대상 · ' + to];
+  if (operation.action === 'pdo_compare') {
+    output.append(setupTable(headings, ['RxPDO', 'TxPDO'].map((name) =>
+      [name, pdoEntries(result.source[name]), pdoEntries(result.target[name])])));
+  } else {
+    output.append(setupTable(headings, Object.entries(parameterLabels).map(([key, label]) =>
+      [label, result.source[key] + ' ' + result.units[key], result.target[key] + ' ' + result.units[key]])));
+  }
 }
 
 function axisDiagnostic(label, axis) {
@@ -412,7 +509,7 @@ function render() {
   const entries = Object.entries(snapshot.pv);
   find('pv').hidden = !entries.length;
   find('pv').textContent = entries.map(([name, s]) =>
-    axisLabel(name) + ' PV ' + s.requested.toFixed(1) + ' → ' + s.commanded.toFixed(1) + ' mm/s').join(' · ');
+    name + ' PV ' + s.requested.toFixed(1) + ' → ' + s.commanded.toFixed(1) + ' mm/s').join(' · ');
 
   for (const [name, row] of rows) {
     const virtual = snapshot.virtual[name];
@@ -440,6 +537,7 @@ function render() {
   renderDiagnostics(loaders);
   if (!find('device-setup').hidden) {
     renderDeviceSetup(snapshot.device_setup, sync);
+    renderSetupOperation(snapshot.device_setup, ready);
   }
   const selection = selectedTargets();
   find('pp').disabled = !allowed || !selection.length ||
@@ -538,6 +636,24 @@ find('disable').onclick = () => send('disable', {axes: names});
 find('stop').onclick = () => { release(); send('stop'); };
 find('initialize').onclick = () => send('initialize');
 find('recover').onclick = () => send('recover');
+for (const id of ['setup-axis', 'setup-direction', 'setup-save-side']) find(id).onchange = render;
+for (const [action, id] of Object.entries(setupButtons)) {
+  find(id).onclick = async () => {
+    const axis = find('setup-axis').value;
+    const side = find(action === 'parameter_save' ? 'setup-save-side' : 'setup-direction').value;
+    const confirmations = {
+      parameter_apply: axis + ' 대상 축에 비교한 PP 파라미터와 S/W Limit을 적용할까요?',
+      parameter_save: sideLabels[side] + ' ' + axis + '의 현재 파라미터를 영구 저장할까요?',
+      alignment: '실제 위치를 기준으로 가상 축과 Loader를 정렬할까요? 끝단이 감지되지 않은 실제 Loader는 Unload로 복귀합니다.',
+    };
+    if (confirmations[action] && !window.confirm(confirmations[action])) return;
+    try {
+      await post('/api/device-setup', {action, axis, side});
+    } catch (error) {
+      showTone(find('setup-command-feedback'), error instanceof TypeError ? '접수 여부 미확인' : error.message, 'error');
+    }
+  };
+}
 const restartDialog = find('restart-dialog');
 find('server-restart').onclick = () => {
   restartDialog.returnValue = '';

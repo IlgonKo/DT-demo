@@ -4,7 +4,7 @@
   "output_slot": 2,
   "initial_sensor": 0,
   "opposite_sensor": 1,
-  "initial_output": 1,
-  "opposite_output": 0,
+  "initial_output": 0,
+  "opposite_output": 1,
   "endpoint_hold_verified": true
 }

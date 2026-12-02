@@ -8,7 +8,7 @@ System Controller가 승인한 수동 동작을 실행하고, 논리 장치 대�
 
 | ID | 기능 | 입력·처리 | 완료·정지 |
 |---|---|---|---|
-| MAN-01 | Pendant Single Axis | 선택한 X1·Y·Z 중 한 축에 Jog 지령 | 중립 시 Jog 정지 |
+| MAN-01 | Pendant Single Axis | 선택한 X·Y·Z 중 한 축에 Jog 지령 | 중립 시 Jog 정지 |
 | MAN-02 | Pendant Multi Axis | 스틱 입력으로 축별 PV 속도 벡터 생성 | 중립 시 정지 요청. Enable 해제는 직접 Servo Off |
 | MAN-03 | HMI Jog | 축별 - / + 버튼과 Jog 속도 | 누르는 동안 이동, 놓으면 정지 요청 |
 | MAN-04 | HMI Positioning | 축별 목표 위치 및 PP 조건. 축별 실행 또는 선택 축 함께 실행 | 대상 축의 도달·정지 확인. 보간·동시 도착 없음 |
@@ -19,6 +19,8 @@ System Controller가 승인한 수동 동작을 실행하고, 논리 장치 대�
 ## Pendant 속도 제어
 
 Trigger 누름·해제는 Servo On/Off에 직접 연결한다. DT의 다축 PV는 스틱을 축별 속도 벡터로 변환한 뒤 각 축의 현재 위치와 S/W Limit까지의 거리를 고려해 속도를 제한한다. 현재 가상축 구현은 서버의 위치·속도 한계와 PP 프로파일 감속 값을 읽고 축별 실제 위치와 속도를 반영한다. 기본 계산에는 반응 시간 여유 0.25초와 위치 여유 0.25 mm를 적용한다. `DT_PV_BOUNDS_MM`을 지정하면 서버 한계와 교집합을 사용한다.
+
+다축 PV의 축별 요청 속도는 정규화된 스틱 입력에 `DT_PV_SPEED_MM_S`와 선택 배율을 곱해 계산한다. `DT_PV_SPEED_MM_S`는 100% 기준 속도이며 기본값은 10 mm/s다. 기본 설정에서 스틱을 끝까지 밀었을 때의 축당 최대 요청 속도는 단계별로 0.5, 1, 2.5, 5, 10 mm/s다. DT에서는 이 요청에 기존 거리·장치 한계를 적용한다.
 
 Sync PV는 사용자가 설정한 조작 속도 범위에서 생성된 값으로 실제·가상 축에 같은 속도를 지령한다. 장치 설정 한계로 Motion Server가 지령을 거절하면 확인된 대상과 사유를 System Controller에 보고한다.
 

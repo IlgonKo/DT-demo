@@ -3,12 +3,14 @@ import math
 from dataclasses import asdict
 
 from orchestrator.devices.device_manager import AXES, SIDES, target_label
+from orchestrator.devices.setup_operations import DeviceSetupOperations
 from orchestrator.interfaces.motion_server.client import MotionRejected
 from orchestrator.operations.manual_controller import Execution, ManualController
 
 MOTION_ACTIONS = {'home', 'pp', 'jog', 'pv', 'loader'}
 AXIS_MOTION_ACTIONS = MOTION_ACTIONS - {'loader'}
-OPERATING_ACTIONS = MOTION_ACTIONS | {'enable'}
+OPERATING_ACTIONS = MOTION_ACTIONS | {'enable', 'alignment'}
+SETUP_ACTIONS = {'parameter_compare', 'parameter_apply', 'parameter_save', 'pdo_compare', 'alignment'}
 
 
 class CommandRejected(Exception):
@@ -29,11 +31,14 @@ class SystemController:
         self.restart_status = None
         self.hold_timeout = hold_timeout
         self.manual = ManualController(devices, self.wait_feedback, hold_timeout, pv_speed)
+        self.setup = DeviceSetupOperations(devices, self.wait_feedback)
+        self.setup_operation = None
+        self.parameter_preview = None
         self.state = 'Init'
         self.target_mode = 'DT'
         self.source = 'HMI'
         self.pendant_mode = 'Single'
-        self.pendant_axis = 'X1'
+        self.pendant_axis = AXES[0]
         self.pendant_loader = devices.default_loader
         self.fault = None
         self.notice = None
@@ -58,9 +63,11 @@ class SystemController:
         if confirm_loader_stop:
             for target in loaders:
                 loader = self.devices.loaders.get(target)
-                if loader and loader.conflicting:
+                if loader is None:
+                    continue
+                if loader.conflicting:
                     issues.append(f'{target_label(*target)} 센서 또는 밸브 출력 동시 ON')
-                elif loader and not self.devices.loader_stopped(target, require_outputs_off=False):
+                elif not loader.stopped:
                     issues.append(f'{target_label(*target)} 정지 미확인')
         return issues
 
@@ -80,7 +87,8 @@ class SystemController:
         self.signal_feedback()
         if self.execution and self.execution.action in {'initialize', 'restart_server'}:
             return
-        mode = self.target_mode
+        aligning = self.execution and self.execution.action == 'alignment'
+        mode = 'Sync' if aligning else self.target_mode
         loaders = self.devices.loader_targets(mode)
         axes = self.devices.axis_states(AXES, mode)
         faulted = [target_label(side, name) for (side, name), axis in axes.items() if axis and axis.fault]
@@ -91,6 +99,9 @@ class SystemController:
         fault = ', '.join(issues) if executing and issues else self.devices.server_fault
         if not fault and faulted:
             fault = f'축 Fault: {", ".join(faulted)}'
+        if not fault and aligning and any(axis and axis.moving for (side, _), axis in axes.items()
+                                          if side == 'physical'):
+            fault = 'State Alignment 중 실제 기준 축이 이동했습니다.'
         if not fault and conflicts:
             fault = f'{", ".join(conflicts)} 양단 센서 또는 밸브 출력 동시 ON'
         if fault:
@@ -99,8 +110,10 @@ class SystemController:
             self.state = 'Fault'
             if executing:
                 self.stop_after_fault()
+            elif self.execution and self.execution.action in SETUP_ACTIONS:
+                self.cancel()
         elif (self.execution and self.execution.source != 'System'
-              and (executing or self.execution.action in {'stop', 'disable'})
+              and (executing or self.execution.action in SETUP_ACTIONS | {'stop', 'disable'})
               and not self.devices.authority):
             self.disconnected_execution()
             self.fault = self.fault or '운전 중 Motion Server 제어권 상실'
@@ -114,6 +127,7 @@ class SystemController:
 
     def disconnected(self, reason):
         self.devices.disconnect()
+        self.parameter_preview = None
         self.signal_feedback()
         if self.execution and self.execution.action in {'initialize', 'restart_server'}:
             return
@@ -126,7 +140,7 @@ class SystemController:
         execution = self.cancel()
         if execution and execution.action in OPERATING_ACTIONS | {'stop', 'disable'}:
             names = execution.axes if execution.action in {'stop', 'disable'} else AXES
-            loaders = self.devices.loader_targets(execution.target_mode)
+            loaders = self.include_reference_loader(self.devices.loader_targets(execution.target_mode))
             self.stop_unconfirmed = [
                 target_label(side, name) for side in SIDES[execution.target_mode] for name in names
             ] + [target_label(*target) for target in loaders]
@@ -146,6 +160,14 @@ class SystemController:
         if self.task and self.task is not asyncio.current_task():
             self.task.cancel()
         previous, self.execution = self.execution, None
+        if previous and previous.action in SETUP_ACTIONS:
+            if self.setup_operation['phase'] == 'running':
+                self.setup_operation = self.setup_operation | {
+                    'phase': 'failed', 'detail': self.fault or '설정 작업이 중단됐습니다.',
+                }
+            if previous.action == 'parameter_apply':
+                self.fault = self.fault or '중단된 Parameter Pairing의 적용 상태를 확인하세요.'
+                self.state = 'Fault'
         return previous
 
     def require_ready(self):
@@ -190,8 +212,14 @@ class SystemController:
             raise CommandRejected(', '.join(dict.fromkeys(issues)))
         self.target_mode = mode
 
-    def change_pendant(self, mode=None, axis=None, loader=None):
+    def change_pendant(self, mode=None, axis=None, loader=None, *, source='HMI'):
         self.require_ready()
+        if source == 'Pendant':
+            if self.source != 'Pendant':
+                raise CommandRejected('Pendant가 조작 소스로 선택되어 있어야 합니다.')
+            issues = self.mode_readiness_issues(self.target_mode)
+            if issues:
+                raise CommandRejected(', '.join(issues))
         if loader is not None and loader not in self.devices.loader_names:
             raise CommandRejected('유효한 Loader를 선택하세요.')
         if mode is not None:
@@ -200,6 +228,32 @@ class SystemController:
             self.pendant_axis = axis
         if loader is not None:
             self.pendant_loader = loader
+
+    def configure_devices(self, action, axis=None, side=None, *, source='HMI'):
+        self.require_ready()
+        if not self.devices.motion.connected or not self.devices.authority:
+            raise CommandRejected('Device Setup 작업에 Motion Server 연결과 제어권이 필요합니다.')
+        if action not in SETUP_ACTIONS or (action != 'alignment' and
+                                          (axis not in AXES or side not in SIDES['Sync'])):
+            raise CommandRejected('Device Setup 작업과 대상 축 또는 방향을 지정하세요.')
+        issues = self.setup.issues(axis, side if action == 'parameter_save' else None,
+                                   alignment=action == 'alignment')
+        if issues:
+            raise CommandRejected(', '.join(issues))
+        preview = self.parameter_preview
+        if action == 'parameter_apply' and (
+            not preview or (preview['axis'], preview['source_side']) != (axis, side)
+        ):
+            raise CommandRejected('같은 축과 방향의 파라미터를 먼저 비교하세요.')
+        self.parameter_preview = None
+        self.setup_operation = {'action': action, 'phase': 'running', 'detail': '장치 상태 확인 중'}
+        self.state = 'Running'
+        self.start(Execution(action, source, target_mode=self.target_mode),
+                   {'axis': axis, 'side': side, 'preview': preview})
+
+    def include_reference_loader(self, loaders):
+        reference = self.setup.reference_loader
+        return (*loaders, reference) if reference and reference not in loaders else loaders
 
     def dispatch(self, action, source='HMI', axes=None, **data):
         if action == 'initialize':
@@ -217,7 +271,7 @@ class SystemController:
             axes = AXES
         mode = self.target_mode
         if axes is None:
-            axes = ('X1',)
+            axes = AXES[:1]
         axes = () if action in {'loader', 'authority'} else tuple(axes)
         if ((not axes and action not in {'loader', 'authority'}) or len(set(axes)) != len(axes)
                 or any(name not in AXES for name in axes)
@@ -241,12 +295,13 @@ class SystemController:
                 raise CommandRejected('유효한 Loader를 선택하세요.')
             loaders = self.devices.loader_targets(mode, (name,))
         elif action == 'recover':
-            loaders = self.devices.loader_targets(mode)
+            loaders = self.include_reference_loader(self.devices.loader_targets(mode))
         states = self.devices.axis_states(axes, mode)
         if action != 'authority':
-            issues = self.devices.mapping_issues(axes, mode, loaders)
+            checked_loaders = () if action == 'recover' else loaders
+            issues = self.devices.mapping_issues(axes, mode, checked_loaders)
             if not issues:
-                issues = self.devices.feedback_issues(axes, mode, loaders)
+                issues = self.devices.feedback_issues(axes, mode, checked_loaders)
             if issues:
                 raise CommandRejected(', '.join(issues))
         if action == 'recover':
@@ -272,10 +327,6 @@ class SystemController:
                 raise CommandRejected('Loader 이동 방향을 지정하세요.')
             for target in loaders:
                 self.loader_stops.pop(target, None)
-        if action == 'recover':
-            for target in loaders:
-                if self.loader_stops.get(target) == 'unconfirmed' and not self.devices.loader_stopped(target):
-                    raise CommandRejected(f'{target_label(*target)} 정지를 먼저 확인하세요.')
         inputs = data.get('inputs', {})
         if action == 'pv' and (source != 'Pendant' or not valid_pv_inputs(inputs, axes)):
             raise CommandRejected('올바른 Pendant PV 입력이 필요합니다.')
@@ -300,8 +351,8 @@ class SystemController:
         previous = self.cancel()
         mode = self.target_mode
         axes = self.mapped_axes(AXES, mode)
-        loaders = tuple(target for target in self.devices.loader_targets(mode)
-                        if target in self.devices.loader_mappings)
+        loaders = self.include_reference_loader(tuple(
+            target for target in self.devices.loader_targets(mode) if target in self.devices.loader_mappings))
         jog_axis = previous.jog_axis if previous and previous.jog_axis in axes else None
         self.start(Execution('initialize', source, axes=axes, jog_axis=jog_axis,
                              target_mode=mode, loader_targets=loaders), {})
@@ -320,6 +371,10 @@ class SystemController:
                             if target in self.devices.loader_mappings)
         elif current and current.action in {'loader', 'stop', 'disable'}:
             loaders = current.loader_targets
+        elif current and current.action == 'alignment':
+            axes = self.mapped_axes(AXES, mode)
+            loaders = self.devices.loader_targets(mode)
+        loaders = self.include_reference_loader(loaders)
         if not axes and not loaders:
             raise CommandRejected('정지할 장치 매핑이 없습니다.')
         if (current and current.action == action and set(axes) <= set(current.axes)
@@ -356,6 +411,9 @@ class SystemController:
 
     async def execute(self, execution, data, deadline):
         action = execution.action
+        if action in SETUP_ACTIONS:
+            await self.execute_setup(execution, data)
+            return
         if action == 'restart_server':
             try:
                 await self.run_server_restart(execution.target_mode)
@@ -371,6 +429,8 @@ class SystemController:
                     await self.execute_stop(execution)
                 else:
                     await self.execute_axes_or_manual(execution, data)
+                    if action == 'recover':
+                        self.confirm_recovery_readiness(execution)
         except asyncio.CancelledError:
             raise
         except MotionRejected as error:
@@ -392,23 +452,78 @@ class SystemController:
             else:
                 if action == 'loader':
                     _, name = execution.loader_targets[0]
-                    detail = f'{name} 이동: {detail}'
+                    detail = f'{name} 이동: {str(error) or "이동 완료 확인 시간 초과"}'
                 self.fault = detail
                 if action in OPERATING_ACTIONS:
                     self.stop_after_fault()
         else:
             if action in {'recover', 'initialize'}:
                 self.fault = None
+            if action == 'initialize':
                 self.stop_unconfirmed = []
                 for target in execution.loader_targets:
                     if self.loader_stops.get(target) == 'unconfirmed':
                         self.loader_stops[target] = 'confirmed'
+                reference = self.setup.reference_loader
+                if reference and self.devices.loader_outputs_off(reference):
+                    self.setup.reference_loader = None
+            if action == 'loader':
+                completed = {target_label(*target) for target in execution.loader_targets}
+                self.stop_unconfirmed = [label for label in self.stop_unconfirmed if label not in completed]
             if not self.fault and self.execution is execution and 'next_source' in data:
                 self.source = data['next_source']
             self.state = 'Fault' if self.fault else 'Ready'
         finally:
             if self.execution is execution:
                 self.execution = None
+
+    async def execute_setup(self, execution, data):
+        action = execution.action
+        name, side = data['axis'], data['side']
+
+        def progress(detail):
+            self.setup_operation = self.setup_operation | {'detail': detail}
+
+        result = None
+        try:
+            async with asyncio.timeout(120 if action == 'alignment' else 20):
+                if action == 'parameter_compare':
+                    progress('원본과 대상 파라미터 읽는 중')
+                    result = await self.setup.parameter_comparison(name, side)
+                    self.parameter_preview = result
+                elif action == 'parameter_apply':
+                    progress('대상 적용 및 읽기 확인 중')
+                    result = await self.setup.apply_parameters(data['preview'])
+                elif action == 'parameter_save':
+                    progress(f'{target_label(side, name)} 저장 중')
+                    await self.setup.save_parameters(name, side)
+                elif action == 'pdo_compare':
+                    progress('PDO Assignment와 Mapping 읽는 중')
+                    result = await self.setup.compare_pdo(name, side)
+                else:
+                    result = await self.setup.align(progress)
+        except (ConnectionError, MotionRejected, ValueError, RuntimeError, TimeoutError) as error:
+            detail = str(error) or '작업 확인 시간 초과'
+            self.setup_operation = self.setup_operation | {'phase': 'failed', 'detail': detail}
+            if action == 'alignment' or (action == 'parameter_apply' and not isinstance(error, ValueError)):
+                self.fault = detail
+                self.state = 'Fault'
+                if action == 'alignment':
+                    self.stop_after_fault()
+        else:
+            messages = {
+                'parameter_compare': '파라미터 비교 완료',
+                'parameter_apply': '파라미터 적용 및 읽기 확인 완료',
+                'parameter_save': f'{target_label(side, name)} Parameter Save 완료' if side else '',
+                'pdo_compare': 'PDO Assignment·Mapping 비교 완료',
+                'alignment': 'State Alignment 완료',
+            }
+            self.setup_operation = self.setup_operation | {'phase': 'complete', 'result': result,
+                                                           'detail': messages[action]}
+        finally:
+            if self.execution is execution:
+                self.execution = None
+                self.state = 'Fault' if self.fault else 'Ready'
 
     def restart_blockers(self):
         if self.execution or self.state not in {'Ready', 'Fault'}:
@@ -493,7 +608,7 @@ class SystemController:
         issues = self.mode_readiness_issues(mode)
         issues.extend(f'{target_label(*target)} 정지 미확인'
                       for target in self.devices.loader_targets(mode)
-                      if self.devices.loaders.get(target) is not None and not self.devices.loader_stopped(target))
+                      if self.devices.loaders.get(target) is not None and not self.devices.loader_outputs_off(target))
         return issues
 
     async def run_initialization(self, execution):
@@ -536,10 +651,37 @@ class SystemController:
         else:
             await self.manual.execute(execution, data)
 
+    def confirm_recovery_readiness(self, execution):
+        mode, loaders = execution.target_mode, execution.loader_targets
+        issues = self.devices.mapping_issues((), mode, loaders)
+        issues += self.devices.feedback_issues((), mode, loaders)
+        if self.devices.server_fault:
+            issues.append(self.devices.server_fault)
+        unconfirmed = []
+        for target in loaders:
+            label = target_label(*target)
+            loader = self.devices.loaders.get(target)
+            if self.loader_stops.get(target) == 'unconfirmed':
+                if self.devices.loader_outputs_off(target):
+                    self.loader_stops[target] = 'confirmed'
+                    if self.setup.reference_loader == target:
+                        self.setup.reference_loader = None
+                else:
+                    unconfirmed.append(label)
+                    if loader is not None and not loader.conflicting and not loader.outputs_off:
+                        issues.append(f'{label} 밸브 출력 OFF를 확인하세요.')
+            if loader and loader.conflicting:
+                issues.append(f'{label} 양단 센서 또는 밸브 출력 동시 ON')
+        self.stop_unconfirmed = unconfirmed
+        if issues:
+            raise RuntimeError(', '.join(dict.fromkeys(issues)))
+
     async def stop_loader(self, target):
         await self.devices.command_loader(target=target)
-        await self.wait_feedback((), lambda _: self.devices.loader_stopped(target))
+        await self.wait_feedback((), lambda _: self.devices.loader_outputs_off(target))
         self.loader_stops[target] = 'confirmed'
+        if self.setup.reference_loader == target:
+            self.setup.reference_loader = None
 
     def record_stop_fault(self, execution, detail):
         fresh = execution.stop_after is not None and self.devices.version > execution.stop_after
@@ -549,7 +691,7 @@ class SystemController:
             if not fresh or axis is None or axis.moving or (execution.action == 'disable' and axis.enabled)
         ]
         for target in execution.loader_targets:
-            if fresh and self.devices.loader_stopped(target):
+            if fresh and self.devices.loader_outputs_off(target):
                 self.loader_stops[target] = 'confirmed'
             elif self.loader_stops.get(target) != 'confirmed':
                 self.loader_stops[target] = 'unconfirmed'
@@ -625,7 +767,15 @@ class SystemController:
             'loaders': loaders,
             'loader': default.get('virtual'),
             'physical_loader': default.get('physical'),
-            'device_setup': {'devices': self.devices.setup_devices(), 'sync_blockers': self.sync_blockers()},
+            'device_setup': {
+                'devices': self.devices.setup_devices(), 'sync_blockers': self.sync_blockers(),
+                'operation': self.setup_operation,
+                'alignment_blockers': self.setup.issues(None, alignment=True),
+                'axis_blockers': {name: {
+                    'pair': self.setup.issues(name),
+                    **{side: self.setup.issues(name, side) for side in SIDES['Sync']},
+                } for name in AXES},
+            },
             'diagnostics': {
                 'server_initialized': self.devices.server_initialized,
                 'runtime_state': self.devices.server_runtime,

@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field, FiniteFloat
 
 from orchestrator.core.system_controller import CommandRejected
 
-Axis = Literal['X1', 'Y', 'Z']
+Axis = Literal['X', 'Y', 'Z']
 
 router = APIRouter()
 
@@ -32,6 +32,12 @@ class Command(BaseModel):
 class HoldInput(BaseModel):
     hold: str = Field(min_length=1, max_length=80)
     pressed: bool
+
+
+class SetupCommand(BaseModel):
+    action: Literal['parameter_compare', 'parameter_apply', 'parameter_save', 'pdo_compare', 'alignment']
+    axis: Axis | None = None
+    side: Literal['virtual', 'physical'] | None = None
 
 
 @router.post('/api/command')
@@ -72,6 +78,15 @@ async def command(payload: Command, request: Request):
 async def hold(payload: HoldInput, request: Request):
     try:
         request.app.state.controller.hold('HMI', payload.hold, payload.pressed)
+    except CommandRejected as error:
+        return rejected(error)
+    return {'accepted': True}
+
+
+@router.post('/api/device-setup')
+async def configure_devices(payload: SetupCommand, request: Request):
+    try:
+        request.app.state.controller.configure_devices(payload.action, payload.axis, payload.side)
     except CommandRejected as error:
         return rejected(error)
     return {'accepted': True}

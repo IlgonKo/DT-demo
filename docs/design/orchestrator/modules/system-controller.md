@@ -6,7 +6,7 @@
 
 Init·Ready·Running·Fault, Target Mode, Operation Mode, Manual Control Source를 관리한다. Motion Server 제어권은 수동 조작 소스와 구분한다. HMI에서 명시적으로 제어권 획득·반납을 요청하고 서버의 현재 상태를 반영한다. 연결·재연결에 따른 자동 획득은 없다.
 
-HMI와 Pendant의 공통 명령에 포함된 출처, 현재 상태·모드, 수동 조작 소스, 제어권, 동작별 장치 준비 조건을 확인한다. HMI의 DT/Sync, Manual/Auto 및 조작 소스 변경은 Ready와 전환 조건을 충족하면 적용한다. 선택된 조작 소스의 조작 방식 변경도 Ready에서 적용한다. 조작 방식은 HMI의 Jog/Positioning, Pendant의 Single/Multi Axis다. 일반 수동 동작은 선택된 소스에서만 접수한다. HMI의 Stop·초기화·Fault 해제는 Pendant가 선택된 동안에도 요청할 수 있다.
+HMI와 Pendant의 공통 명령에 포함된 출처, 현재 상태·모드, 수동 조작 소스, 제어권, 동작별 장치 준비 조건을 확인한다. HMI의 DT/Sync, Manual/Auto 및 조작 소스 변경은 Ready와 전환 조건을 충족하면 적용한다. HMI 조작 방식은 Jog/Positioning이며, Pendant 조작은 [단축 Jog·다축 PV·State Alignment·Parameter Sync](pendant-interface.md#pendant-4모드-순환)를 사용한다. 조작 방식 전환은 Ready와 각 전환 조건을 충족하면 적용한다. 일반 수동 동작은 선택된 소스에서만 접수한다. HMI의 Stop·초기화·Fault 해제는 Pendant가 선택된 동안에도 요청할 수 있다.
 
 접수 판단은 직렬화하고 장치 응답 대기는 실행 흐름에서 처리한다. 실행 중인 동작과 충돌하는 일반 명령은 즉시 거절한다. 매핑이 하나라도 빠졌거나 유효하지 않은 일반 운전 요청도 전체 거절한다. Stop과 Fault 처리는 우선한다.
 
@@ -48,7 +48,9 @@ Stop 접수 이후 들어온 기존 완료 보고는 완료 횟수 집계, 다�
 ### 대상별 정지 확인
 
 - **축**은 유효한 피드백의 Statusword B8=0으로 즉시 정지 판정한다. 별도 유지 시간은 두지 않는다. 실제·가상 축의 B8 동작을 통합 시험에서 검증하고 실제 속도는 진단·검증에 사용한다. Fault 여부는 별도로 확인한다.
-- **Loader**는 Stop 후 유효한 피드백에서 끝단 센서 하나만 ON이며 해당 끝단을 유지하는 실제 공압 회로 또는 가상 모델 동작이 사전 검증된 경우 정지로 판정한다. 양쪽 OFF는 정지 미확인이다. 제한 시간에 이 조건을 충족하지 못하면 Loader 정지 미확인으로 표시한다. 이 표시는 정지를 확인하지 못했다는 뜻이며 회로 고장 원인은 별도 진단 대상이다.
+- **Loader**는 Stop 후 유효한 피드백에서 Load와 Unload 밸브 출력이 모두 OFF이면 정지 확인으로 처리한다. 제한 시간에 이 조건을 충족하지 못하면 Loader 정지 미확인으로 표시한다. 양단 센서는 끝단 감지와 이동 완료 판정에 사용한다.
+
+일반 Loader 상태와 Sync 전환에서는 유효한 피드백의 두 DO가 모두 OFF이거나, DO 하나만 ON이고 같은 방향의 DI만 ON이면 정지로 판정한다. 두 DO가 모두 OFF인 상태에서 양단 DI가 OFF이면 끝단 미감지를 함께 표시한다. 양단 DI 동시 ON 또는 두 DO 동시 ON은 신호 충돌로 처리한다.
 
 ## Fault와 복구
 
@@ -63,6 +65,8 @@ PDO 적용을 위해 Motion Server를 재시작하면 계획된 연결 종료 �
 Diagnostics의 명시적 Motion Server 재시작에도 계획된 단절 정책을 적용한다. 연결·제어권, 다른 작업 중 여부와 전체 버스 축 정지·Servo Off, 등록된 운전 Loader의 정지를 접수 조건으로 확인한다. 새 연결에서 서버 초기화, 버스, 유효한 피드백과 장치 정지·Servo 상태를 확인해 Ready 또는 Fault로 전환한다.
 
 M2에서는 Omniverse 충돌을 Omniverse Interface에서 받아 모드별 Stop·취소·Fault로 처리한다. 충돌 해소용 단축 Jog 예외는 기존 사양을 따른다. Fault 해제는 원인 해소, 필요한 장치 Reset, 사용자 확인, 정지·준비 확인 후 Ready로 전환한다. 충돌 해소 메시지로 자동 전환하거나 운전을 재개하지 않는다.
+
+Loader의 Load/Unload 지령을 제한 시간 내 완료하지 못하면 Fault로 전환한다. 양단 센서 OFF는 끝단 미감지로 표시한다. Fault 해제 시 유효한 피드백에서 정지 미확인 Loader의 두 밸브 출력이 모두 OFF이고 다른 Fault 원인이 해소됐으면, 끝단 미감지 상태에서도 Ready로 복귀한다. Ready에서는 현재 DT/Sync 모드의 일반 운전이 가능하며 작업자가 새 Load 또는 Unload 지령으로 끝단에 복귀시킬 수 있다.
 
 사용자 초기화는 모든 상태에서 요청할 수 있다. 신규 지령 차단과 실행 취소 후 제한 시간까지 정지를 시도하고 Init에 진입한다. Init 중 중복 초기화는 시작하지 않는다. 초기화 후 정지·준비가 확인되면 Ready로 전환하고, 확인 실패 시 Fault로 전환한다. Homing은 필요한 개별 동작의 실행 조건으로 확인한다.
 

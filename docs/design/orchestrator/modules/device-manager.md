@@ -4,7 +4,7 @@
 
 ## 장치 Registry와 매핑
 
-내부 명령과 Recipe가 사용하는 논리 이름 X1·Y·Z·Loader에 실제·가상 장치 식별자를 매핑한다. 동일한 논리 이름의 실제·가상 장치는 각자의 식별자와 상태를 유지한다. Loader는 밸브 출력과 양단 센서 I/O를 매핑한다. 실제 장치 식별자, 가상 식별자와 I/O 채널 값은 통합 대상 구성으로 확인한다.
+내부 명령과 Recipe가 사용하는 논리 이름 X·Y·Z·Loader에 실제·가상 장치 식별자를 매핑한다. 동일한 논리 이름의 실제·가상 장치는 각자의 식별자와 상태를 유지한다. Loader는 밸브 출력과 양단 센서 I/O를 매핑한다. 실제 장치 식별자, 가상 식별자와 I/O 채널 값은 통합 대상 구성으로 확인한다.
 
 M1은 시험 구성별로 Device Manager 설정 파일 하나를 사용한다. 논리 장치마다 실제·가상 대상을 한 항목에 등록하고, 같은 항목의 두 대상이 페어링을 이룬다. 축 주소는 Motion Server의 Axis Index를 사용하며, Loader 주소는 I/O ID·슬롯·채널로 구성한다. 가상 전용 구성에서는 실제 대상을 비워 둘 수 있다. Sync는 요청에 필요한 실제·가상 대상이 모두 등록되고 유효해야 한다.
 
@@ -21,7 +21,7 @@ Loader1과 Loader2는 독립 논리 장치다. 각 Loader의 실제·가상 매�
 | 공통 Stop | DT의 가상 운전 대상 전체 또는 Sync의 실제·가상 운전 대상 전체. DT에서 State Alignment로 초기 복귀 중인 실제 Loader도 포함 |
 | 명시적 Pairing·Alignment | 승인된 요청에 지정된 개별 대상 |
 
-일반 지령 전송 전 현재 모드에서 요청에 필요한 매핑 전체를 확인한다. 매핑 누락·무효 시 System Controller가 전체를 거절할 수 있도록 문제를 반환한다. 예를 들어 Sync에서 가상 X1이 빠졌다면 실제 X1에도 운전 지령을 보내지 않는다.
+일반 지령 전송 전 현재 모드에서 요청에 필요한 매핑 전체를 확인한다. 매핑 누락·무효 시 System Controller가 전체를 거절할 수 있도록 문제를 반환한다. 예를 들어 Sync에서 가상 X이 빠졌다면 실제 X에도 운전 지령을 보내지 않는다.
 
 Sync 전환 심사에는 Sync 운전 대상 전체의 실제·가상 매핑과 피드백을 System Controller에 제공한다. System Controller는 대상별 매핑, 피드백 유효성 및 정지를 확인해 전환을 승인한다.
 
@@ -33,7 +33,7 @@ Motion Server Interface에서 전달받은 실제·가상 축과 I/O 피드백�
 
 Motion Server 피드백의 `process_data_valid`가 `false`이면 해당 메시지의 장치 데이터를 무효로 처리한다. 운전 대상의 필수 피드백을 읽을 수 없으면 확인 가능한 대상과 사유를 System Controller에 전달한다. 정상적으로 수신된 Loader 양단 센서 OFF는 유효한 상태이며 끝단 미감지를 뜻한다.
 
-Loader의 가상 신호 흐름은 가상 DO → Soft ESC의 밸브·실린더 모델 → 가상 DI다. 양단 센서 OFF는 중간 위치·방향을 확정할 근거로 사용하지 않는다. 가상 Loader 시험에서는 초기·반대 방향 출력을 매핑하고 방향 명령 시 비활성 출력을 먼저 해제한다. 정상 완료 후 선택된 방향 출력은 다음 Loader 이동 지령 또는 공통 Stop까지 유지한다. 공통 Stop은 두 출력을 해제하며 이후 수신한 유효한 피드백을 정지 판정에 사용한다. [장치 및 I/O 사양](../../../specifications/DT_Demo_System_Specification.md#3-장치-및-io-사양)
+Loader의 가상 신호 흐름은 가상 DO → Soft ESC의 밸브·실린더 모델 → 가상 DI다. 양단 센서 OFF는 중간 위치·방향을 확정할 근거로 사용하지 않는다. 가상 Loader 시험에서는 초기·반대 방향 출력을 매핑하고 방향 명령 시 비활성 출력을 먼저 해제한다. 정상 완료 후 선택된 방향 출력은 다음 Loader 이동 지령 또는 공통 Stop까지 유지한다. 공통 Stop은 두 출력을 해제하며 이후 수신한 유효한 피드백에서 두 DO가 모두 OFF이면 정지 확인으로 처리한다. [장치 및 I/O 사양](../../../specifications/DT_Demo_System_Specification.md#3-장치-및-io-사양)
 
 ## Parameter/PDO Pairing과 State Alignment
 
@@ -60,7 +60,7 @@ PDO 적용 작업은 계획된 재시작에 따른 연결 종료 이후에도 �
 
 System Controller의 승인에 따라 Device Manager가 절차를 실행하고, 장치 피드백으로 완료 조건을 확인한다.
 
-1. 실제 기준 장치의 정지를 확인한 뒤 축 위치와 Loader 양단 센서를 읽는다.
+1. 실제 기준 장치의 정지를 확인한 뒤 축 위치와 Loader 양단 센서를 읽는다. 실제 Loader는 HMI·Sync 전환과 같은 기준으로 정지를 판단한다. 두 DO가 모두 OFF이거나 DO 하나만 ON이고 같은 방향의 DI만 ON이면 정지로 판정한다.
 2. 실제 Loader의 양단 센서가 모두 OFF이면 초기 끝단 복귀를 요청하고 센서를 확인한다. 명시적 Alignment의 이 단계는 DT에서도 허용한다.
 3. 대상 가상축의 Servo를 Enable하고 실제 Enable 피드백을 확인한 뒤, 실제축 위치를 목표로 일반 PP 이동을 실행한다. 실제 Loader 상태에 맞춰 가상 Loader에 I/O 지령을 보낸다.
 4. 대상 가상축의 위치 도달·정지와 Loader 센서 일치를 확인해 완료를 판정한다. 완료 또는 실패와 실패 사유를 System Controller에 보고한다.

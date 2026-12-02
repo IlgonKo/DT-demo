@@ -28,6 +28,8 @@ async def lifespan(app):
     else:
         mapping = {name: int(os.environ.get(f'DT_{name}_AXIS', index))
                    for index, name in enumerate(AXES)}
+        if 'DT_X_AXIS' not in os.environ and 'DT_X1_AXIS' in os.environ:
+            mapping['X'] = int(os.environ['DT_X1_AXIS'])
         loader_config = os.environ.get('DT_LOADER_CONFIG')
         loader_mapping = (LoaderMapping(**json.loads(Path(loader_config).read_text(encoding='utf-8')))
                           if loader_config else None)

@@ -67,7 +67,7 @@
             <select id="pendant-mode" disabled><option value="Single">단축 Jog</option><option value="Multi">다축 PV</option></select>
           </label>
           <label class="mode-field">단축 대상
-            <select id="pendant-axis" disabled><option value="X1">X</option><option>Y</option><option>Z</option></select>
+            <select id="pendant-axis" disabled><option>X</option><option>Y</option><option>Z</option></select>
           </label>
           <label class="mode-field" id="pendant-loader-field" hidden>Pendant Loader
             <select id="pendant-loader" disabled></select>
@@ -97,7 +97,6 @@
     <section class="workspace-page" id="device-setup" aria-labelledby="device-setup-title" hidden>
       <div class="workspace-heading">
         <h2 id="device-setup-title">Device Setup</h2>
-        <span class="reading-context">적용된 설정 · 읽기 전용</span>
         <p id="setup-stale" class="attention" hidden>갱신 중단 · 마지막 수신 값</p>
       </div>
       <div class="setup-content">
@@ -111,11 +110,39 @@
             <p id="setup-empty" class="empty-state">장치 매핑 수신 대기</p>
           </div>
         </section>
-        <section class="panel setup-sync" aria-labelledby="setup-sync-title">
-          <div class="panel-heading"><h3 id="setup-sync-title">Sync 전환 준비</h3></div>
-          <p class="state-pill" id="setup-sync-status" role="status">상태 수신 대기</p>
-          <ul class="reason-list" id="setup-sync-reasons" hidden></ul>
-        </section>
+        <div class="setup-stack">
+          <section class="panel setup-operations" aria-labelledby="setup-operations-title">
+            <div class="panel-heading"><h3 id="setup-operations-title">Pairing 및 State Alignment</h3></div>
+            <div class="mode-controls">
+              <label class="mode-field">대상 축
+                <select id="setup-axis"><option>X</option><option>Y</option><option>Z</option></select>
+              </label>
+              <label class="mode-field">복사 방향
+                <select id="setup-direction"><option value="physical">실제 → 가상</option><option value="virtual">가상 → 실제</option></select>
+              </label>
+              <label class="mode-field">저장 대상
+                <select id="setup-save-side"><option value="virtual">가상 축</option><option value="physical">실제 축</option></select>
+              </label>
+            </div>
+            <div class="actions setup-buttons">
+              <button type="button" id="parameter-compare" disabled>Parameter 비교</button>
+              <button type="button" id="parameter-apply" disabled>Parameter 적용</button>
+              <button type="button" id="parameter-save" disabled>Parameter Save</button>
+              <button type="button" id="pdo-compare" disabled>PDO 비교</button>
+              <button type="button" id="state-alignment" disabled>State Alignment 실행</button>
+            </div>
+            <ul id="setup-operation-blockers" class="reason-list" hidden></ul>
+            <p class="reading-context">PDO 적용에는 Motion Server 시작 설정을 갱신하는 연동이 필요합니다.</p>
+            <p id="setup-command-feedback" role="status"></p>
+            <p id="setup-operation-state" role="status" hidden></p>
+            <div id="setup-operation-result" class="axis-table" hidden></div>
+          </section>
+          <section class="panel setup-sync" aria-labelledby="setup-sync-title">
+            <div class="panel-heading"><h3 id="setup-sync-title">Sync 전환 준비</h3></div>
+            <p class="state-pill" id="setup-sync-status" role="status">상태 수신 대기</p>
+            <ul class="reason-list" id="setup-sync-reasons" hidden></ul>
+          </section>
+        </div>
       </div>
     </section>
     <section class="workspace-page" id="diagnostics" aria-labelledby="diagnostics-title" hidden>

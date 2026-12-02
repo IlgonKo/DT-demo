@@ -25,9 +25,9 @@ Fieldbus 기반 Digital Twin 데모의 합의 내용, 시스템 사양 및 발�
 - Omniverse는 모든 모드에서 가상 장치 상태를 추종한다. M1은 UDP/JSON 상태 송신과 수동 동작 추종을 검증하고, M2에서 충돌 검출·해소 및 충돌 JSON을 정의·통합한다.
 - Festo AX, Omniverse 내 장치 모델 통합, CSP·축간 보간·블렌딩은 1차 범위에서 제외한다.
 
-## 가상 X1·Y·Z 및 Loader 수동 운전
+## 가상 X·Y·Z 및 Loader 수동 운전
 
-M1 수동 운전은 Device Manager의 논리 이름 X1·Y·Z·Loader1·Loader2를 사용한다. DT는 가상 장치, Sync는 등록된 실제·가상 장치 쌍에 지령을 보낸다. 아래 설정은 준비된 가상 전용 Motion Server + Soft ESC 시험용이다. 프로젝트 루트에서 Python 3.11 이상으로 실행한다.
+M1 수동 운전은 Device Manager의 논리 이름 X·Y·Z·Loader1·Loader2를 사용한다. DT는 가상 장치, Sync는 등록된 실제·가상 장치 쌍에 지령을 보낸다. 아래 설정은 준비된 가상 전용 Motion Server + Soft ESC 시험용이다. 프로젝트 루트에서 Python 3.11 이상으로 실행한다.
 
 ```powershell
 python -m venv .venv
@@ -40,19 +40,19 @@ $env:DT_DEVICE_CONFIG = 'config/virtual-device-manager.json'
 
 브라우저에서 로컬 포트 8000을 연다. **Device Setup**에서 현재 적용된 매핑, 실장치와 가상 장치의 피드백·정지·Fault 및 Sync 전환 차단 사유를 조회한다. 운전 조작은 HMI에서 명시적으로 제어권을 획득한 뒤 진행한다.
 
-구성 파일의 `axes`에는 X1·Y·Z별 `virtual` 및 필요 시 `physical` Axis Index를 지정한다. `loaders`에는 실린더별 논리 ID와 각 측의 I/O ID·슬롯·채널을 등록한다. 테스트 구성에서는 `io0`의 DI 슬롯 1, DO 슬롯 2를 사용한다. Loader1은 채널 0·1, Loader2는 채널 2·3을 사용한다. Sync 전환은 Ready에서 전체 대상의 매핑, 유효한 피드백, 정지 상태를 확인한 뒤 허용한다.
+구성 파일의 `axes`에는 X·Y·Z별 `virtual` 및 필요 시 `physical` Axis Index를 지정한다. `loaders`에는 실린더별 논리 ID와 각 측의 I/O ID·슬롯·채널을 등록한다. 테스트 구성에서는 `io0`의 DI 슬롯 1, DO 슬롯 2를 사용한다. Loader1은 채널 0·1, Loader2는 채널 2·3을 사용한다. Sync 전환은 Ready에서 전체 대상의 매핑, 유효한 피드백, 정지 상태를 확인한 뒤 허용한다.
 
-HMI에서 여러 축에 목표 위치를 입력하고 선택 축 PP를 실행할 수 있다. Pendant를 사용할 프로세스는 DualSense가 연결된 호스트에서 `DT_PENDANT=1`을 설정해 실행한다. 필요하면 SDL 인덱스를 `DT_PENDANT_STICK`, `DT_PENDANT_Y`, `DT_PENDANT_Z`, `DT_PENDANT_TRIGGER`, `DT_PENDANT_HOME`, `DT_PENDANT_STOP`으로 바꾼다. 다축 PV는 HMI에서 Pendant 모드를 선택한 뒤 L2를 누르고 왼쪽 스틱 좌우는 X1, 왼쪽 스틱 상하는 Y, 오른쪽 스틱 상하는 Z로 조작한다.
+HMI에서 여러 축에 목표 위치를 입력하고 선택 축 PP를 실행할 수 있다. Pendant를 사용할 프로세스는 DualSense가 연결된 호스트에서 `DT_PENDANT=1`을 설정해 실행한다. 다축 PV의 기본 매핑은 왼쪽 스틱 상하 X, 왼쪽 스틱 좌우 Y, 오른쪽 스틱 상하 Z다. 단축 Jog는 HMI에서 선택한 축을 왼쪽 스틱 좌우로 조작한다. 축과 방향은 Pendant `config.json`의 `axes`, `invert`, `jog`에서 설정한다. SDL 인덱스는 `DT_PENDANT_STICK`(다축 X), `DT_PENDANT_Y`, `DT_PENDANT_Z`, `DT_PENDANT_TRIGGER`, `DT_PENDANT_HOME`, `DT_PENDANT_STOP`, `DT_PENDANT_FAULT_RESET`, `DT_PENDANT_MODE_TOGGLE`로 바꿀 수 있다. 스틱 중립과 L2 해제 상태에서 □는 Fault Reset, 터치패드 클릭은 단축 Jog와 다축 PV를 전환한다.
 
-Jog/PV 유지 입력이 500 ms 동안 도착하지 않으면 해당 동작에 Stop을 요청한다. Motion Server Heartbeat challenge 수신 대기 기본값은 500 ms다. 이 값은 서버의 ACK 제한과 별개이며 `DT_MOTION_HEARTBEAT_TIMEOUT`(초)으로 설정한다. 일반 장치 명령의 응답 제한은 `DT_MOTION_COMMAND_TIMEOUT`(기본 2초)이다. 상태 발행 기본값은 100 ms, 갱신 중단 판단 배수는 5다. `DT_HMI_PERIOD_MS`, `DT_HMI_MISSED_FRAMES`, `DT_STOP_SECONDS`를 환경 변수로 조정할 수 있다. PV 기본 최대 요청 속도는 축당 10 mm/s이며 `DT_PV_SPEED_MM_S`로 설정한다. DT의 거리 기반 제한에는 구성 파일의 `pv_bounds_mm`으로 작업 범위를 좁힐 수 있다. Sync PV는 사용자 설정에서 생성한 동일한 속도를 양쪽에 보낸다. 공통 Stop은 현재 모드에 속하는 세 축과 구성된 Loader 전체에 적용한다. [가상 3축 검증 기록](docs/validation/2026-11-27-virtual-xyz-manual.md) · [가상 X1 검증 기록](docs/validation/2026-11-27-virtual-x1-manual.md)
+Jog/PV 유지 입력이 500 ms 동안 도착하지 않으면 해당 동작에 Stop을 요청한다. Motion Server Heartbeat challenge 수신 대기 기본값은 500 ms다. 이 값은 서버의 ACK 제한과 별개이며 `DT_MOTION_HEARTBEAT_TIMEOUT`(초)으로 설정한다. 일반 장치 명령의 응답 제한은 `DT_MOTION_COMMAND_TIMEOUT`(기본 2초)이다. 상태 발행 기본값은 100 ms, 갱신 중단 판단 배수는 5다. `DT_HMI_PERIOD_MS`, `DT_HMI_MISSED_FRAMES`, `DT_STOP_SECONDS`를 환경 변수로 조정할 수 있다. PV 기본 최대 요청 속도는 축당 10 mm/s이며 `DT_PV_SPEED_MM_S`로 설정한다. DT의 거리 기반 제한에는 구성 파일의 `pv_bounds_mm`으로 작업 범위를 좁힐 수 있다. Sync PV는 사용자 설정에서 생성한 동일한 속도를 양쪽에 보낸다. 공통 Stop은 현재 모드에 속하는 세 축과 구성된 Loader 전체에 적용한다. [가상 3축 검증 기록](docs/validation/2026-11-27-virtual-xyz-manual.md) · [가상 X 검증 기록](docs/validation/2026-11-27-virtual-x1-manual.md)
 
-Soft ESC에서 Loader 모델과 구성 파일의 I/O 채널 연결을 확인한다. 기존 단일 Loader 구성은 `DT_DEVICE_CONFIG`를 비워 두고 `DT_X1_AXIS`, `DT_Y_AXIS`, `DT_Z_AXIS`, `DT_LOADER_CONFIG`, `DT_PV_BOUNDS_MM` 환경 변수로 사용할 수 있다. 수동 화면에서 Loader1·Loader2 각각의 Unload/Load, 센서·밸브 출력과 정지 확인을 조작·조회한다. DualSense의 Loader 대상은 HMI의 **Pendant Loader**에서 선택한다. 스틱 중립, L2 해제 상태에서 L1은 Unload, R1은 Load, ○(Circle)는 공통 Stop이다. 물리 SDL 입력은 `orchestrator/interfaces/pendant/device_profiles.json`, 동작 할당은 같은 폴더의 `config.json`을 사용한다. 필요하면 `DT_PENDANT_CONFIG`로 별도 동작 설정을 지정한다.
+Soft ESC에서 Loader 모델과 구성 파일의 I/O 채널 연결을 확인한다. 기존 단일 Loader 구성은 `DT_DEVICE_CONFIG`를 비워 두고 `DT_X_AXIS`, `DT_Y_AXIS`, `DT_Z_AXIS`, `DT_LOADER_CONFIG`, `DT_PV_BOUNDS_MM` 환경 변수로 사용할 수 있다. 수동 화면에서 Loader1·Loader2 각각의 Unload/Load, 센서·밸브 출력과 정지 확인을 조작·조회한다. DualSense의 Loader 대상은 HMI의 **Pendant Loader**에서 선택한다. 스틱이 중립이면 L2를 누른 상태에서도 L1로 Unload, R1로 Load를 요청할 수 있다. ○(Circle)는 공통 Stop이다. 물리 SDL 입력은 `orchestrator/interfaces/pendant/device_profiles.json`, 동작 할당은 같은 폴더의 `config.json`을 사용한다. 필요하면 `DT_PENDANT_CONFIG`로 별도 동작 설정을 지정한다.
 
-정상 이동 완료 후 선택된 밸브 출력은 다음 Loader 이동 지령 또는 공통 Stop까지 유지한다. 방향을 바꾸면 기존 출력을 먼저 해제한다. 5/2 메모리 밸브 모델은 Stop으로 출력을 해제해도 기존 방향을 유지한다. Orchestrator는 새 피드백에서 검증된 끝단 하나만 ON이며 두 출력이 모두 OFF일 때 Loader 정지를 확인한다. [가상 Loader 검증 기록](docs/validation/2026-11-27-virtual-loader-manual.md)
+정상 이동 완료 후 선택된 밸브 출력은 다음 Loader 이동 지령 또는 공통 Stop까지 유지한다. 방향을 바꾸면 기존 출력을 먼저 해제한다. 5/2 메모리 밸브 모델은 Stop으로 출력을 해제해도 기존 방향을 유지한다. Orchestrator는 Stop 이후 새 피드백에서 두 밸브 출력이 모두 OFF일 때 Loader 정지를 확인한다. 양단 센서는 끝단 감지와 이동 완료 판정에 사용한다. [가상 Loader 검증 기록](docs/validation/2026-11-27-virtual-loader-manual.md)
 
 HMI 하단의 **초기화**는 운전 지령을 취소하고 현재 모드에서 정지와 준비 상태를 확인한다. 초기화 준비 확인의 기본 제한은 5초이며 `DT_INIT_SECONDS`로 조정한다. Motion Server 통신 단절 후에는 DT/Sync 모드를 유지하므로 제어권 재획득, Fault 해제 또는 초기화, 필요한 Servo On을 거쳐 새 지령을 보낸다. [초기화·TCP 복구 검증](docs/validation/2026-11-30-m1-initialize-motion-reconnect.md)
 
-HMI와 Pendant 사이에서 조작 소스를 변경할 때 현재 운전 모드의 모든 대상 축에서 Servo Off를 확인한 뒤 새 소스를 적용한다. [Soft ESC 재기동·Servo On·X1 Jog·조작 소스 전환 검증](docs/validation/2026-12-01-m1-soft-esc-servo-source-switch.md)
+HMI와 Pendant 사이에서 조작 소스를 변경할 때 현재 운전 모드의 모든 대상 축에서 Servo Off를 확인한 뒤 새 소스를 적용한다. [Soft ESC 재기동·Servo On·X Jog·조작 소스 전환 검증](docs/validation/2026-12-01-m1-soft-esc-servo-source-switch.md)
 
 ## M1 Omniverse 상태 송신과 수신 에뮬레이터
 
@@ -70,7 +70,7 @@ $env:DT_OMNIVERSE_PORT = '15050'
 .\.venv\Scripts\python.exe -m uvicorn orchestrator.app:app --host 127.0.0.1
 ```
 
-이미 로컬 포트 8000을 사용 중이면 `--port 8001`을 붙여 별도 시험 인스턴스를 실행할 수 있다. 해당 HMI에서 Motion Server 제어권을 확보한 뒤 가상 축이나 Loader를 조작하고 에뮬레이터의 `joint_state`와 `loader_state` 값 변화를 확인한다. [Omniverse UDP 송신 검증](docs/validation/2026-11-30-m1-omniverse-udp.md)
+이미 로컬 포트 8000을 사용 중이면 `--port 8001`을 붙여 별도 시험 인스턴스를 실행할 수 있다. 해당 HMI에서 Motion Server 제어권을 확보한 뒤 가상 축이나 Loader를 조작하고 에뮬레이터의 `sensor_msgs/msg/JointState`와 `loader_state` 값 변화를 확인한다. [Omniverse UDP 인터페이스](docs/design/orchestrator/modules/omniverse-interface.md)
 
 ## 기준 및 문서 관리
 

@@ -12,9 +12,11 @@
         },
         "buttons": {
           "circle": 1,
+          "square": 2,
           "triangle": 3,
           "l1": 9,
-          "r1": 10
+          "r1": 10,
+          "touchpad": 15
         }
       }
     }

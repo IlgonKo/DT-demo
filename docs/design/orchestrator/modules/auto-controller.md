@@ -20,7 +20,7 @@ Sequencer는 Auto Controller의 하위 모듈로 한 사이클을 실행한다.
 | PCB Unloading | 갠트리 비간섭 위치 확인 후 Loader 언로딩 | 언로딩 완료 끝단 센서 확인 |
 | Cycle Complete | Done 결과 반환 | 상위 Auto Control로 반환 |
 
-각 경유점은 X1·Y·Z 독립 PP로 실행한다. DT는 가상축 전체, Sync는 실제·가상축 전체의 도달·정지를 확인한 후 Dwell을 시작한다. Loader 완료도 DT는 가상 센서, Sync는 실제·가상 센서 모두를 확인한다. 마지막 사용 점의 이동과 Dwell이 끝나면 PCB Unloading을 이어간다.
+각 경유점은 X·Y·Z 독립 PP로 실행한다. DT는 가상축 전체, Sync는 실제·가상축 전체의 도달·정지를 확인한 후 Dwell을 시작한다. Loader 완료도 DT는 가상 센서, Sync는 실제·가상 센서 모두를 확인한다. 마지막 사용 점의 이동과 Dwell이 끝나면 PCB Unloading을 이어간다.
 
 ## 반복과 최종 보고
 

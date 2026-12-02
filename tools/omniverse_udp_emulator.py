@@ -12,8 +12,10 @@ LOADER_SIGNALS = ('unload_sensor', 'load_sensor', 'unload_valve', 'load_valve')
 
 def decode_packet(datagram):
     packet = json.loads(datagram.decode('utf-8'))
-    kind, data = packet['type'], packet['data']
-    header, names = data['header'], data['name']
+    if packet['op'] != 'publish':
+        raise ValueError('expected publish operation')
+    topic, kind, message = packet['topic'], packet['type'], packet['msg']
+    header, names = message['header'], message['name']
     stamp = header['stamp']
     if (header['frame_id'] != '' or type(stamp['sec']) is not int
             or not -(2**31) <= stamp['sec'] < 2**31
@@ -22,20 +24,21 @@ def decode_packet(datagram):
     if (not isinstance(names, list) or not names or not all(isinstance(name, str) and name for name in names)
             or len(set(names)) != len(names)):
         raise ValueError('invalid device names')
-    if kind == 'joint_state':
-        positions = data['position']
-        if (not isinstance(positions, list) or len(positions) != len(names)
+    if (topic, kind) == ('/dt/virtual/joint_states', 'sensor_msgs/msg/JointState'):
+        positions = message['position']
+        if (any(name not in ('x', 'y', 'z') for name in names)
+                or not isinstance(positions, list) or len(positions) != len(names)
                 or not all(type(value) in (int, float) and math.isfinite(value) for value in positions)
-                or data['velocity'] != [] or data['effort'] != []):
+                or message['velocity'] != [] or message['effort'] != []):
             raise ValueError('invalid M1 joint values')
-    elif kind == 'loader_state':
+    elif (topic, kind) == ('/dt/virtual/io_states', 'loader_state'):
         for name in LOADER_SIGNALS:
-            values = data[name]
+            values = message[name]
             if (not isinstance(values, list) or len(values) != len(names)
                     or not all(type(value) is bool for value in values)):
                 raise ValueError(f'invalid Loader signal: {name}')
     else:
-        raise ValueError(f'unknown packet type: {kind}')
+        raise ValueError(f'unknown topic and type: {topic}, {kind}')
     return packet
 
 
@@ -81,7 +84,7 @@ def main():
                     kind = packet['type']
                     now = monotonic()
                     counts[kind] += 1
-                    latest[kind] = packet['data']
+                    latest[kind] = packet['msg']
                     first_arrival.setdefault(kind, now)
                     last_arrival[kind] = now
                 now = monotonic()

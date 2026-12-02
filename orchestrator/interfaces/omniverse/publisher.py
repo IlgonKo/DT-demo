@@ -36,13 +36,15 @@ class OmniverseInterface:
         loaders = [self.devices.loaders.get(target) for target in self.loaders]
         messages = []
         if self.axes and all(name in axes for name in self.axes):
-            messages.append({'type': 'joint_state', 'data': {
-                'header': header, 'name': self.axes,
+            messages.append({'op': 'publish', 'topic': '/dt/virtual/joint_states',
+                             'type': 'sensor_msgs/msg/JointState', 'msg': {
+                'header': header, 'name': [name.lower() for name in self.axes],
                 'position': [axes[name].position / 1000 for name in self.axes],
                 'velocity': [], 'effort': [],
             }})
         if loaders and all(loader is not None for loader in loaders):
-            messages.append({'type': 'loader_state', 'data': {
+            messages.append({'op': 'publish', 'topic': '/dt/virtual/io_states',
+                             'type': 'loader_state', 'msg': {
                 'header': header, 'name': [name for _, name in self.loaders],
                 'unload_sensor': [loader.initial_sensor for loader in loaders],
                 'load_sensor': [loader.opposite_sensor for loader in loaders],

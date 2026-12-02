@@ -125,10 +125,7 @@ class ManualController:
                             if self.devices.axis_feedback[target.side][target.name].fault)
             if faulted:
                 await self.devices.command_axis_group('fault_reset', faulted)
-            await wait(lambda states: not self.devices.server_fault and all(
-                not axis.moving and not axis.fault for axis in states.values()
-            ) and all((loader := self.devices.loaders.get(target)) is not None and not loader.conflicting
-                      for target in execution.loader_targets))
+            await wait(lambda states: all(not axis.moving and not axis.fault for axis in states.values()))
 
     async def run_pv(self, execution):
         names = execution.axes

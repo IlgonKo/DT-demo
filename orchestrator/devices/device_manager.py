@@ -8,7 +8,7 @@ from types import MappingProxyType
 
 from orchestrator.interfaces.motion_server.client import MotionRejected
 
-AXES = ('X1', 'Y', 'Z')
+AXES = ('X', 'Y', 'Z')
 SIDES = {'DT': ('virtual',), 'Sync': ('virtual', 'physical')}
 SIDE_LABELS = {'virtual': '가상', 'physical': '실제'}
 
@@ -26,6 +26,13 @@ def target_label(side, name):
 
 def finite_number(value):
     return type(value) in (int, float) and math.isfinite(value)
+
+
+def canonical_axis_keys(values):
+    values = dict(values)
+    if 'X1' in values and 'X' in values:
+        raise ValueError('X 축 설정이 중복됩니다.')
+    return {'X' if name == 'X1' else name: value for name, value in values.items()}
 
 
 @dataclass(frozen=True)
@@ -116,11 +123,18 @@ class LoaderState:
         return ((self.initial_sensor and self.opposite_sensor)
                 or (self.initial_output and self.opposite_output))
 
+    @property
+    def stopped(self):
+        if self.conflicting:
+            return False
+        endpoint = self.endpoint
+        return self.outputs_off or (endpoint is not None and self.at_commanded_endpoint(endpoint))
+
 
 class DeviceManager:
     def __init__(self, mapping, pv_bounds=None, loader_mapping=None, *,
                  physical_mapping=None, physical_loader=None, loader_pairs=None, command_timeout=2.0):
-        mappings = {'virtual': dict(mapping), 'physical': dict(physical_mapping or {})}
+        mappings = {'virtual': canonical_axis_keys(mapping), 'physical': canonical_axis_keys(physical_mapping or {})}
         indices = [index for axes in mappings.values() for index in axes.values()]
         if (any(set(axes) - set(AXES) for axes in mappings.values())
                 or any(type(index) is not int or index < 0 for index in indices)
@@ -147,7 +161,7 @@ class DeviceManager:
         self.loader_names = tuple(loader_pairs)
         self.default_loader = self.loader_names[0] if self.loader_names else None
         self.loader_mappings = MappingProxyType(loader_targets)
-        self.pv_bounds = pv_bounds or {}
+        self.pv_bounds = canonical_axis_keys(pv_bounds or {})
         for name, bounds in self.pv_bounds.items():
             if (name not in AXES or not isinstance(bounds, (list, tuple))
                     or len(bounds) != 2 or not all(map(finite_number, bounds))
@@ -164,13 +178,13 @@ class DeviceManager:
         config = json.loads(Path(path).read_text(encoding='utf-8'))
         if not isinstance(config, dict) or not isinstance(config.get('axes'), dict):
             raise ValueError('Device Manager 설정에 축 매핑을 지정하세요.')
-        axes = config['axes']
+        axes = canonical_axis_keys(config['axes'])
         if 'loaders' in config and 'loader' in config:
             raise ValueError('Loader 설정은 loaders 또는 기존 loader 중 하나만 지정하세요.')
         loaders = config.get('loaders', {'Loader': config['loader']} if 'loader' in config else {})
         sides = SIDES['Sync']
         if (not isinstance(loaders, dict)
-                or any(not name.strip() or name in AXES or len(name) > 80
+                or any(not name.strip() or name in (*AXES, 'X1') or len(name) > 80
                        or not isinstance(pair, dict) or set(pair) - set(sides)
                        or any(value is not None and not isinstance(value, dict) for value in pair.values())
                        for name, pair in loaders.items())
@@ -286,7 +300,8 @@ class DeviceManager:
                 row[side] = {
                     'mapping': asdict(mapping) if mapping else None,
                     'feedback_valid': loader is not None,
-                    'stopped': self.loader_stopped(target, require_outputs_off=False) if loader else None,
+                    'stopped': loader.stopped if loader else None,
+                    'endpoint': loader.endpoint if loader else None,
                     'fault': '센서 또는 밸브 출력 동시 ON' if loader and loader.conflicting else None,
                 }
             devices.append(row)
@@ -310,13 +325,9 @@ class DeviceManager:
                        if target in self.loader_mappings and self.loaders.get(target) is None)
         return [f'{name} 필수 피드백 누락 또는 무효' for name in missing]
 
-    def loader_stopped(self, target, *, require_outputs_off=True):
-        mapping, loader = self.loader_mappings.get(target), self.loaders.get(target)
-        if not (mapping and mapping.endpoint_hold_verified and loader and loader.endpoint and not loader.conflicting):
-            return False
-        return loader.outputs_off or (
-            not require_outputs_off and loader.at_commanded_endpoint(loader.endpoint)
-        )
+    def loader_outputs_off(self, target):
+        loader = self.loaders.get(target)
+        return loader is not None and loader.outputs_off
 
     def restart_issues(self, bus=None, *, servo_off=False):
         if not self.process_data_valid:
@@ -339,7 +350,7 @@ class DeviceManager:
             if not servo_off and axis.fault:
                 issues.append(f'Axis Index {index} Fault')
         issues.extend(f'{target_label(*target)} 정지 미확인' for target in self.loader_mappings
-                      if not self.loader_stopped(target, require_outputs_off=servo_off))
+                      if not self.loader_outputs_off(target))
         return issues
 
     async def command_loader(self, direction=None, *, target=None):

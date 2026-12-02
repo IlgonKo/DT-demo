@@ -1,5 +1,8 @@
 import asyncio
+import json
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import AsyncMock, Mock
 
 from orchestrator.core.system_controller import CommandRejected, SystemController
@@ -7,10 +10,29 @@ from orchestrator.devices.device_manager import DeviceManager
 from orchestrator.interfaces.motion_server.client import MotionRejected
 
 
+class AxisConfigurationTest(unittest.TestCase):
+    def test_legacy_axis_key_and_pv_bounds_use_canonical_name(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'config.json'
+            path.write_text(json.dumps({
+                'axes': {'X1': {'virtual': 0, 'physical': 3}, 'Y': {'virtual': 1}, 'Z': {'virtual': 2}},
+                'pv_bounds_mm': {'X1': [-5, 10]},
+            }), encoding='utf-8')
+            devices = DeviceManager.from_config(path)
+
+        self.assertEqual(devices.axis_mapping['virtual'], {'X': 0, 'Y': 1, 'Z': 2})
+        self.assertEqual(devices.axis_mapping['physical'], {'X': 3})
+        self.assertEqual(devices.pv_bounds, {'X': [-5, 10]})
+
+    def test_duplicate_legacy_and_canonical_axis_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, 'X 축 설정이 중복됩니다'):
+            DeviceManager({'X': 0, 'X1': 1})
+
+
 class SyncRoutingTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.devices = DeviceManager(
-            {'X1': 2, 'Y': 0, 'Z': 1}, physical_mapping={'X1': 5, 'Y': 3, 'Z': 4},
+            {'X': 2, 'Y': 0, 'Z': 1}, physical_mapping={'X': 5, 'Y': 3, 'Z': 4},
             command_timeout=0.05,
         )
         self.devices.motion = Mock(connected=True, request=AsyncMock())
@@ -41,10 +63,10 @@ class SyncRoutingTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_sync_requires_fresh_stopped_feedback_for_each_side(self):
         self.feed(statuswords=[0x27] * 5 + [0x127])
-        with self.assertRaisesRegex(CommandRejected, '실제 X1 정지 미확인'):
+        with self.assertRaisesRegex(CommandRejected, '실제 X 정지 미확인'):
             self.controller.change_target_mode('Sync')
         self.feed(positions=[0] * 5 + [None])
-        with self.assertRaisesRegex(CommandRejected, '실제 X1 필수 피드백'):
+        with self.assertRaisesRegex(CommandRejected, '실제 X 필수 피드백'):
             self.controller.change_target_mode('Sync')
         self.assertEqual(self.controller.target_mode, 'DT')
         self.devices.motion.request.assert_not_awaited()
@@ -90,7 +112,7 @@ class SyncRoutingTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_pp_uses_same_targets_and_waits_for_both_sides(self):
         self.controller.change_target_mode('Sync')
-        self.controller.dispatch('pp', positions={'X1': 5, 'Z': 7})
+        self.controller.dispatch('pp', positions={'X': 5, 'Z': 7})
         await self.wait_for_request('system/axes/move_abs')
         self.devices.motion.request.assert_awaited_with(
             'system/axes/move_abs', axes=[2, 1, 5, 4], positions=[5, 7, 5, 7], profile_velocity=5.0,
@@ -111,7 +133,7 @@ class SyncRoutingTest(unittest.IsolatedAsyncioTestCase):
         self.feed()
         await self.controller.task
         self.assertEqual(self.controller.state, 'Fault')
-        self.assertIn('실제 X1 필수 피드백', self.controller.fault)
+        self.assertIn('실제 X 필수 피드백', self.controller.fault)
 
     async def test_sync_pv_sends_the_same_requested_speed_and_stops_after_rejection(self):
         async def request(command, **fields):
@@ -123,11 +145,11 @@ class SyncRoutingTest(unittest.IsolatedAsyncioTestCase):
         self.controller.change_target_mode('Sync')
         self.feed(statuswords=[0x23] * 6)
         self.controller.change_source('Pendant')
-        self.controller.dispatch('enable', 'Pendant', axes=('X1', 'Y', 'Z'))
+        self.controller.dispatch('enable', 'Pendant', axes=('X', 'Y', 'Z'))
         await self.wait_for_request('system/axes/enable')
         self.feed()
         await self.controller.task
-        self.controller.dispatch('pv', 'Pendant', inputs={'X1': 1, 'Y': -0.5, 'Z': 0})
+        self.controller.dispatch('pv', 'Pendant', inputs={'X': 1, 'Y': -0.5, 'Z': 0})
         await self.wait_for_request('system/axes/move_vel')
         self.devices.motion.request.assert_awaited_with(
             'system/axes/move_vel', axes=[2, 0, 1, 5, 3, 4], velocities=[0] * 6,
@@ -167,7 +189,7 @@ class SyncRoutingTest(unittest.IsolatedAsyncioTestCase):
     async def test_sync_tcp_loss_requires_recovery_authority_and_new_move(self):
         controller = self.controller
         controller.change_target_mode('Sync')
-        controller.dispatch('pp', positions={'X1': 8})
+        controller.dispatch('pp', positions={'X': 8})
         await self.wait_for_request('system/axes/move_abs')
         previous = controller.task
         self.devices.motion.connected = False
@@ -176,14 +198,14 @@ class SyncRoutingTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(previous.cancelled())
         self.assertEqual(controller.state, 'Fault')
         self.assertFalse(self.devices.authority)
-        self.assertIn('실제 X1', controller.stop_unconfirmed)
+        self.assertIn('실제 X', controller.stop_unconfirmed)
 
         self.devices.motion.connected = True
         self.feed(authority=False, statuswords=[0x23] * 6)
         self.assertEqual(controller.state, 'Fault')
         self.assertEqual(controller.target_mode, 'Sync')
         with self.assertRaises(CommandRejected):
-            controller.dispatch('pp', positions={'X1': 3})
+            controller.dispatch('pp', positions={'X': 3})
         controller.dispatch('authority', enabled=True)
         await self.wait_for_request('system/authority/request')
         self.feed(statuswords=[0x23] * 6)
@@ -195,8 +217,8 @@ class SyncRoutingTest(unittest.IsolatedAsyncioTestCase):
         await controller.task
         self.assertEqual(controller.state, 'Ready')
         with self.assertRaisesRegex(CommandRejected, 'Servo'):
-            controller.dispatch('pp', positions={'X1': 3})
-        controller.dispatch('enable', axes=['X1'])
+            controller.dispatch('pp', positions={'X': 3})
+        controller.dispatch('enable', axes=['X'])
         await self.wait_for_request('system/axes/enable')
         self.feed(statuswords=[0x23, 0x23, 0x27, 0x23, 0x23, 0x27])
         await controller.task
@@ -205,7 +227,7 @@ class SyncRoutingTest(unittest.IsolatedAsyncioTestCase):
                           if call.args[0] == 'system/axes/move_abs'], [[8, 8]])
 
         request.reset_mock()
-        controller.dispatch('pp', positions={'X1': 3})
+        controller.dispatch('pp', positions={'X': 3})
         await self.wait_for_request('system/axes/move_abs')
         request.assert_awaited_with('system/axes/move_abs', axes=[2, 5], positions=[3, 3],
                                     profile_velocity=5.0)
@@ -216,7 +238,7 @@ class SyncRoutingTest(unittest.IsolatedAsyncioTestCase):
     async def test_initialize_cancels_running_execution_once_and_waits_for_fresh_feedback(self):
         controller = self.controller
         controller.change_target_mode('Sync')
-        controller.dispatch('pp', positions={'X1': 8})
+        controller.dispatch('pp', positions={'X': 8})
         await self.wait_for_request('system/axes/move_abs')
         previous = controller.task
         controller.dispatch('initialize')

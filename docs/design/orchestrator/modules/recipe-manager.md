@@ -7,10 +7,10 @@
 | 데이터 | 형식·의미 |
 |---|---|
 | Recipe 이름 | 저장·선택에 사용하는 이름 |
-| 장치 참조 | X1·Y·Z 등 논리 장치 이름 |
+| 장치 참조 | X·Y·Z 등 논리 장치 이름 |
 | 경유점 | P1~P10에 최대 10개 저장 |
 | 사용 포인트 수 N | 사용자가 Recipe별로 1~10 지정. Auto는 P1부터 PN까지 실행 |
-| 좌표 | 각 점의 X1·Y·Z 목표 위치 |
+| 좌표 | 각 점의 X·Y·Z 목표 위치 |
 | PP 속도 | 축별 기본값 및 경유점별 변경값 |
 | PP 가속도·감속도 | 축별 기본값 및 경유점별 변경값 |
 | Dwell | 해당 점의 모든 대상 축 도달·정지 후 대기 시간 |
@@ -23,7 +23,7 @@ Recipe별로 최대 10개 포인트를 저장한다. 사용자가 HMI에서 설�
 
 1. HMI 또는 Pendant가 P1~P10 중 한 점의 현재 위치 등록을 요청한다.
 2. System Controller가 Manual·Ready와 대상 축의 정지를 확인한다.
-3. Recipe Manager가 Device Manager의 Snapshot에서 X1·Y·Z 현재 좌표를 한 점에 함께 등록한다. DT는 가상축, Sync는 실제축 좌표를 사용한다.
+3. Recipe Manager가 Device Manager의 Snapshot에서 X·Y·Z 현재 좌표를 한 점에 함께 등록한다. DT는 가상축, Sync는 실제축 좌표를 사용한다.
 4. 등록값은 편집 중인 Recipe에 반영하며, 저장하면 다음 Auto 실행에 사용할 수 있다.
 
 티칭 위치까지의 이동은 [Manual Controller](manual-controller.md)가 수행한다. 경유점 이동과 Dwell은 [Auto Controller](auto-controller.md)가 실행한다. 저장 형식과 데이터 구조는 구현 단계에서 정한다. [시스템 사양 §7](../../../specifications/DT_Demo_System_Specification.md#7-teaching-및-recipe)

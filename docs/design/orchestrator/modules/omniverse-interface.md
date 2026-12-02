@@ -8,14 +8,14 @@ DT Demo와 Omniverse는 UDP로 JSON 평문을 교환한다. M1에서는 Device M
 
 | 단계 | 방향 | 데이터 |
 |---|---|---|
-| M1 | DT Demo → Omniverse | 가상 X1·Y·Z 위치 및 Loader1·Loader2의 센서·밸브 출력 |
+| M1 | DT Demo → Omniverse | 가상 X·Y·Z 위치 및 Loader1·Loader2의 센서·밸브 출력 |
 | M2 | Omniverse → DT Demo | 충돌 검출·해소 결과. JSON 형식은 M2에서 정의 |
 
-M1에서는 수동 운전 중 X1부터 Y·Z와 Loader1·Loader2까지 동작 추종을 검증한다. Loader 양단 센서가 OFF일 때 추정한 중간 위치는 시각화에 사용한다. M2에서는 Auto 운전 중 Follow를 회귀 검증하고 충돌 경로를 통합한다.
+M1에서는 수동 운전 중 X부터 Y·Z와 Loader1·Loader2까지 동작 추종을 검증한다. Loader 양단 센서가 OFF일 때 추정한 중간 위치는 시각화에 사용한다. M2에서는 Auto 운전 중 Follow를 회귀 검증하고 충돌 경로를 통합한다.
 
 ## 상태 발행
 
-- DT·Sync 모두 Soft ESC 모델을 통해 얻은 가상 피드백을 발행한다. 축 이름은 Device Manager의 `X1`, `Y`, `Z`를 그대로 사용하며 위치 단위는 m다.
+- DT·Sync 모두 Soft ESC 모델을 통해 얻은 가상 피드백을 발행한다. 송신 패킷의 축 이름 `x`, `y`, `z`는 Device Manager의 `X`, `Y`, `Z`에 각각 대응하며 위치 단위는 m다.
 - `Loader1`, `Loader2`의 Unload/Load 센서와 밸브 출력은 각각의 논리 신호로 전달한다. Omniverse는 수신한 이름과 신호를 모델의 기존 홈을 기준으로 USD 관절·Prim 및 I/O 표시 대상에 연결한다.
 - 동일 피드백의 축·I/O는 같은 취득 시각을 사용한다. 원본 시각이 없으면 Orchestrator의 피드백 수신 시각을 사용한다.
 - DT Demo는 Device Manager의 유효한 가상 피드백을 기본 50 ms 주기로 보낸다. 송신 주기는 설정할 수 있다.
@@ -23,21 +23,23 @@ M1에서는 수동 운전 중 X1부터 Y·Z와 Loader1·Loader2까지 동작 추
 
 ### DT Demo → Omniverse 상태 JSON
 
-축과 Loader 상태는 같은 Omniverse 수신 포트로 각각 UDP 패킷 하나씩 보낸다. 두 패킷 모두 `type`으로 종류를 표시하고 `data`에 상태를 넣는다. `data.header.stamp`는 피드백 취득 시각을 초와 나노초로 표현한다. M1은 논리 이름과 Omniverse의 기존 모델 매핑으로 장치를 찾으므로 두 패킷의 `data.header.frame_id`는 빈 문자열로 둔다.
+축과 Loader 상태는 같은 Omniverse 수신 포트로 각각 UDP 패킷 하나씩 보낸다. 두 패킷 모두 `op`은 `publish`이며, `topic`과 `type`으로 상태를 구분하고 `msg`에 값을 넣는다. `msg.header.stamp`는 피드백 취득 시각을 초와 나노초로 표현한다. M1은 논리 이름과 Omniverse의 기존 모델 매핑으로 장치를 찾으므로 두 패킷의 `msg.header.frame_id`는 빈 문자열로 둔다.
 
 #### 축 상태 패킷
 
-`type`은 `joint_state`이고 `data`는 ROS 2 `sensor_msgs/msg/JointState` 필드 구조를 따른다. `name`과 `position`은 같은 인덱스로 대응한다. M1은 위치를 전송하며 `velocity`와 `effort`에는 빈 배열을 넣는다. [ROS 2 JointState 정의](https://github.com/ros2/common_interfaces/blob/jazzy/sensor_msgs/msg/JointState.msg)
+`topic`은 `/dt/virtual/joint_states`, `type`은 `sensor_msgs/msg/JointState`다. `name`과 `position`은 같은 인덱스로 대응한다. M1은 위치를 전송하며 `velocity`와 `effort`에는 빈 배열을 넣는다. [ROS 2 JointState 정의](https://github.com/ros2/common_interfaces/blob/jazzy/sensor_msgs/msg/JointState.msg)
 
 ```json
 {
-  "type": "joint_state",
-  "data": {
+  "op": "publish",
+  "topic": "/dt/virtual/joint_states",
+  "type": "sensor_msgs/msg/JointState",
+  "msg": {
     "header": {
       "stamp": { "sec": 1796000400, "nanosec": 123000000 },
       "frame_id": ""
     },
-    "name": ["X1", "Y", "Z"],
+    "name": ["x", "y", "z"],
     "position": [0.15, 0.08, 0.02],
     "velocity": [],
     "effort": []
@@ -47,12 +49,14 @@ M1에서는 수동 운전 중 X1부터 Y·Z와 Loader1·Loader2까지 동작 추
 
 #### Loader 상태 패킷
 
-`type`은 `loader_state`이고 `data`는 프로젝트에서 정의한다. 축 패킷과 같은 `header`와 `name` 형식을 쓴다. 네 신호 배열은 모두 `name`과 길이가 같고 같은 인덱스로 대응한다. `false`는 해당 센서 또는 밸브 출력이 OFF임을 뜻한다. 배열이 비어 있거나 길이가 맞지 않으면 유효하지 않은 패킷으로 처리한다.
+`topic`은 `/dt/virtual/io_states`, `type`은 `loader_state`다. 축 패킷과 같은 `header`와 `name` 형식을 쓴다. 네 신호 배열은 모두 `name`과 길이가 같고 같은 인덱스로 대응한다. `false`는 해당 센서 또는 밸브 출력이 OFF임을 뜻한다. 배열이 비어 있거나 길이가 맞지 않으면 유효하지 않은 패킷으로 처리한다.
 
 ```json
 {
+  "op": "publish",
+  "topic": "/dt/virtual/io_states",
   "type": "loader_state",
-  "data": {
+  "msg": {
     "header": {
       "stamp": { "sec": 1796000400, "nanosec": 123000000 },
       "frame_id": ""

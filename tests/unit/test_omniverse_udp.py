@@ -9,7 +9,7 @@ from tools.omniverse_udp_emulator import decode_packet
 class OmniverseUdpTest(unittest.TestCase):
     def setUp(self):
         self.devices = DeviceManager(
-            {'X1': 2, 'Y': 0, 'Z': 1}, physical_mapping={'X1': 3, 'Y': 4, 'Z': 5},
+            {'X': 2, 'Y': 0, 'Z': 1}, physical_mapping={'X': 3, 'Y': 4, 'Z': 5},
             loader_pairs={
                 'Loader1': {'virtual': LoaderMapping('io0', 1, 2, 0, 1, 1, 0)},
                 'Loader2': {'virtual': LoaderMapping('io0', 1, 2, 2, 3, 3, 2)},
@@ -35,21 +35,26 @@ class OmniverseUdpTest(unittest.TestCase):
             self.devices.update(self.feedback)
 
         axis, loader = self.packets()
-        self.assertEqual((axis['type'], loader['type']), ('joint_state', 'loader_state'))
-        self.assertEqual(axis['data']['header'], loader['data']['header'])
-        self.assertEqual(axis['data']['header']['stamp'], {'sec': 1796000400, 'nanosec': 123000000})
-        self.assertEqual(axis['data']['name'], ['X1', 'Y', 'Z'])
-        self.assertEqual(axis['data']['position'], [0.15, 0.08, 0.02])
-        self.assertEqual(loader['data']['name'], ['Loader1', 'Loader2'])
-        self.assertEqual(loader['data']['unload_sensor'], [True, False])
-        self.assertEqual(loader['data']['load_sensor'], [False, True])
-        self.assertEqual(loader['data']['unload_valve'], [True, False])
-        self.assertEqual(loader['data']['load_valve'], [False, True])
+        self.assertEqual(set(axis), {'op', 'topic', 'type', 'msg'})
+        self.assertEqual(set(loader), {'op', 'topic', 'type', 'msg'})
+        self.assertEqual((axis['op'], axis['topic'], axis['type']),
+                         ('publish', '/dt/virtual/joint_states', 'sensor_msgs/msg/JointState'))
+        self.assertEqual((loader['op'], loader['topic'], loader['type']),
+                         ('publish', '/dt/virtual/io_states', 'loader_state'))
+        self.assertEqual(axis['msg']['header'], loader['msg']['header'])
+        self.assertEqual(axis['msg']['header']['stamp'], {'sec': 1796000400, 'nanosec': 123000000})
+        self.assertEqual(axis['msg']['name'], ['x', 'y', 'z'])
+        self.assertEqual(axis['msg']['position'], [0.15, 0.08, 0.02])
+        self.assertEqual(loader['msg']['name'], ['Loader1', 'Loader2'])
+        self.assertEqual(loader['msg']['unload_sensor'], [True, False])
+        self.assertEqual(loader['msg']['load_sensor'], [False, True])
+        self.assertEqual(loader['msg']['unload_valve'], [True, False])
+        self.assertEqual(loader['msg']['load_valve'], [False, True])
 
     def test_missing_or_invalid_feedback_is_not_sent_as_a_device_value(self):
         self.assertEqual(self.packets(), [])
         self.devices.update(self.feedback | {'io': {}})
-        self.assertEqual([packet['type'] for packet in self.packets()], ['joint_state'])
+        self.assertEqual([packet['type'] for packet in self.packets()], ['sensor_msgs/msg/JointState'])
         self.devices.update(self.feedback | {'actual_positions': [None] * 6})
         self.assertEqual([packet['type'] for packet in self.packets()], ['loader_state'])
         self.devices.update(self.feedback | {'process_data_valid': False})
