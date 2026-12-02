@@ -40,6 +40,10 @@ class SetupCommand(BaseModel):
     side: Literal['virtual', 'physical'] | None = None
 
 
+class OmniverseControl(BaseModel):
+    enabled: bool = Field(strict=True)
+
+
 @router.post('/api/command')
 async def command(payload: Command, request: Request):
     controller = request.app.state.controller
@@ -92,6 +96,15 @@ async def configure_devices(payload: SetupCommand, request: Request):
     return {'accepted': True}
 
 
+@router.post('/api/omniverse')
+async def control_omniverse(payload: OmniverseControl, request: Request):
+    omniverse = request.app.state.omniverse
+    if omniverse is None:
+        return rejected('Omniverse UDP 목적지를 먼저 설정하세요.')
+    await omniverse.set_enabled(payload.enabled)
+    return {'accepted': True}
+
+
 def rejected(error):
     return JSONResponse({'accepted': False, 'reason': str(error)}, status_code=409)
 
@@ -106,6 +119,8 @@ async def state(websocket: WebSocket):
             snapshot = settings.controller.snapshot()
             snapshot['period_ms'] = settings.period * 1000
             snapshot['missed_frames'] = settings.missed_frames
+            snapshot['omniverse'] = (settings.omniverse.snapshot() if settings.omniverse is not None
+                                     else {'enabled': False, 'state': 'unconfigured'})
             await websocket.send_json(snapshot)
             await asyncio.sleep(settings.period)
 

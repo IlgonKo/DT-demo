@@ -12,7 +12,10 @@
     <div class="fixed-frame">
       <header class="page-header">
         <div class="frame-inner">
-          <h1>DT Demo</h1>
+          <div class="frame-brand">
+            <span class="frame-logo"><img src="/festo-logo.svg" alt="Festo" width="113" height="20"></span>
+            <h1>DT Demo</h1>
+          </div>
           <div class="frame-statuses">
             <div class="frame-cell"><span class="frame-label">시스템</span><strong id="state">—</strong></div>
             <div class="frame-cell">
@@ -45,6 +48,7 @@
             <div><dt>Motion Server</dt><dd class="signal" id="connection" role="status">확인 중</dd></div>
             <div><dt>HMI 상태 갱신</dt><dd class="signal" id="hmi-stream" role="status">연결 중</dd></div>
             <div><dt>DualSense</dt><dd class="signal" id="pendant" role="status">확인 중</dd></div>
+            <div><dt>Omniverse</dt><dd class="signal" id="omniverse-status" role="status">확인 중</dd></div>
           </dl>
         </div>
       </header>
@@ -116,8 +120,18 @@
           </div>
         </section>
         <div class="setup-stack">
-          <section class="panel setup-operations" aria-labelledby="setup-operations-title">
-            <div class="panel-heading"><h3 id="setup-operations-title">Pairing 및 State Alignment</h3></div>
+          <section class="panel setup-operations" aria-labelledby="setup-alignment-title">
+            <div class="panel-heading"><h3 id="setup-alignment-title">State Alignment</h3></div>
+            <div class="actions">
+              <button type="button" id="state-alignment" disabled>State Alignment 실행</button>
+            </div>
+            <ul id="setup-alignment-blockers" class="reason-list" hidden></ul>
+            <p id="setup-alignment-feedback" class="setup-command-feedback" role="status"></p>
+            <p id="setup-alignment-state" role="status" hidden></p>
+            <div id="setup-alignment-result" class="axis-table setup-operation-result" hidden></div>
+          </section>
+          <section class="panel setup-operations" aria-labelledby="setup-parameter-title">
+            <div class="panel-heading"><h3 id="setup-parameter-title">Parameter Sync</h3></div>
             <div class="mode-controls">
               <label class="mode-field">대상 축
                 <select id="setup-axis"><option>X</option><option>Y</option><option>Z</option></select>
@@ -133,14 +147,30 @@
               <button type="button" id="parameter-compare" disabled>Parameter 비교</button>
               <button type="button" id="parameter-apply" disabled>Parameter 적용</button>
               <button type="button" id="parameter-save" disabled>Parameter Save</button>
-              <button type="button" id="pdo-compare" disabled>PDO 비교</button>
-              <button type="button" id="state-alignment" disabled>State Alignment 실행</button>
             </div>
-            <ul id="setup-operation-blockers" class="reason-list" hidden></ul>
+            <ul id="setup-parameter-blockers" class="reason-list" hidden></ul>
+            <p id="setup-parameter-feedback" class="setup-command-feedback" role="status"></p>
+            <p id="setup-parameter-state" role="status" hidden></p>
+            <div id="setup-parameter-result" class="axis-table setup-operation-result" hidden></div>
+          </section>
+          <section class="panel setup-operations" aria-labelledby="setup-pdo-title">
+            <div class="panel-heading"><h3 id="setup-pdo-title">PDO Sync</h3></div>
+            <div class="mode-controls">
+              <label class="mode-field">대상 축
+                <select id="setup-pdo-axis"><option>X</option><option>Y</option><option>Z</option></select>
+              </label>
+              <label class="mode-field">비교 방향
+                <select id="setup-pdo-direction"><option value="physical">실제 → 가상</option><option value="virtual">가상 → 실제</option></select>
+              </label>
+            </div>
+            <div class="actions setup-buttons">
+              <button type="button" id="pdo-compare" disabled>PDO 비교</button>
+            </div>
+            <ul id="setup-pdo-blockers" class="reason-list" hidden></ul>
             <p class="reading-context">PDO 적용에는 Motion Server 시작 설정을 갱신하는 연동이 필요합니다.</p>
-            <p id="setup-command-feedback" role="status"></p>
-            <p id="setup-operation-state" role="status" hidden></p>
-            <div id="setup-operation-result" class="axis-table" hidden></div>
+            <p id="setup-pdo-feedback" class="setup-command-feedback" role="status"></p>
+            <p id="setup-pdo-state" role="status" hidden></p>
+            <div id="setup-pdo-result" class="axis-table setup-operation-result" hidden></div>
           </section>
           <section class="panel setup-sync" aria-labelledby="setup-sync-title">
             <div class="panel-heading"><h3 id="setup-sync-title">Sync 전환 준비</h3></div>
@@ -194,6 +224,14 @@
             <p id="service-restart-state" class="restart-state" role="status" hidden></p>
             <button type="button" class="primary" id="server-restart" disabled>Motion Server 재시작</button>
             <ul id="service-restart-blocker" class="reason-list" hidden></ul>
+            <div class="service-omniverse">
+              <dl class="service-grid">
+                <div><dt>Omniverse 송신</dt><dd id="service-omniverse-status" role="status">확인 중</dd></div>
+                <div><dt>UDP 목적지</dt><dd id="service-omniverse-destination">—</dd></div>
+              </dl>
+              <button type="button" id="omniverse-toggle" disabled>Omniverse 송신 켜기</button>
+              <p id="service-omniverse-feedback" class="restart-state" role="status" hidden></p>
+            </div>
           </section>
           <section class="panel event-panel" aria-labelledby="event-title">
             <div class="panel-heading"><h3 id="event-title">상태 변화</h3><small>현재 HMI 세션</small></div>

@@ -59,10 +59,11 @@ async def lifespan(app):
     omniverse = (OmniverseInterface(devices, omniverse_host, int(omniverse_port),
                                    float(os.environ.get('DT_OMNIVERSE_PERIOD_MS', '50')))
                  if omniverse_host else None)
+    app.state.omniverse = omniverse
     tasks = [asyncio.create_task(devices.motion.run()),
              asyncio.create_task(controller.monitor_hold())]
     if omniverse:
-        tasks.append(asyncio.create_task(omniverse.run()))
+        await omniverse.set_enabled(True)
     if pendant_config is not None:
         tasks.append(asyncio.create_task(read_pendant(controller, pendant_config)))
     try:
@@ -71,6 +72,8 @@ async def lifespan(app):
         controller.cancel()
         for task in tasks:
             task.cancel()
+        if omniverse:
+            await omniverse.set_enabled(False)
         await asyncio.gather(*tasks, return_exceptions=True)
 
 

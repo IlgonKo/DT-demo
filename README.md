@@ -66,6 +66,8 @@ HMI와 Pendant 사이에서 조작 소스를 변경할 때 현재 운전 모드�
 
 DT Demo를 실행할 PowerShell에 기존 Motion Server·Device Manager 설정과 아래 값을 지정한다. `DT_OMNIVERSE_HOST`와 `DT_OMNIVERSE_PORT`를 함께 설정하면 UDP 송신이 켜진다. `DT_OMNIVERSE_PERIOD_MS`의 기본값은 `50`이다. Omniverse가 준비되면 같은 설정에 실제 수신 IP와 포트를 사용한다.
 
+실행 중에는 **Diagnostics → 서비스 관리**에서 Omniverse UDP 송신을 켜거나 끈다. 공통 프레임에는 DT Demo의 송신 상태가 표시된다. 패킷 도착 여부는 Omniverse 수신 화면이나 UDP 에뮬레이터에서 확인한다.
+
 ```powershell
 $env:DT_OMNIVERSE_HOST = '127.0.0.1'
 $env:DT_OMNIVERSE_PORT = '15050'

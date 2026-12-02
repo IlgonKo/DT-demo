@@ -22,9 +22,26 @@ class OmniverseInterface:
         self.destination = (str(address), port)
         self.family = socket.AF_INET6 if address.version == 6 else socket.AF_INET
         self.period = period_ms / 1000
+        self._task = None
+        self._state = 'off'
         self.axes = tuple(name for name in AXES if name in devices.axis_mapping['virtual'])
         self.loaders = tuple(target for target in devices.loader_targets('DT')
                              if target in devices.loader_mappings)
+
+    def snapshot(self):
+        host, port = self.destination
+        return {'enabled': self._task is not None, 'state': self._state, 'host': host, 'port': port}
+
+    async def set_enabled(self, enabled):
+        if enabled:
+            if self._task is None or self._task.done():
+                self._state = 'waiting'
+                self._task = asyncio.create_task(self.run())
+        elif self._task is not None:
+            task, self._task = self._task, None
+            self._state = 'off'
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
 
     def datagrams(self):
         received_ns = self.devices.feedback_received_ns
@@ -57,22 +74,25 @@ class OmniverseInterface:
     async def run(self):
         loop = asyncio.get_running_loop()
         deadline = loop.time()
-        send_failed = False
-        with socket.socket(self.family, socket.SOCK_DGRAM) as sender:
-            sender.setblocking(False)
-            while True:
-                for datagram in self.datagrams():
+        try:
+            with socket.socket(self.family, socket.SOCK_DGRAM) as sender:
+                sender.setblocking(False)
+                while True:
+                    datagrams = self.datagrams()
                     try:
-                        await loop.sock_sendto(sender, datagram, self.destination)
+                        for datagram in datagrams:
+                            await loop.sock_sendto(sender, datagram, self.destination)
                     except OSError as error:
-                        if not send_failed:
+                        if self._state != 'error':
                             logger.warning('Omniverse UDP send failed: %s', error)
-                        send_failed = True
-                        break
-                else:
-                    send_failed = False
-                deadline += self.period
-                now = loop.time()
-                if deadline <= now:
-                    deadline = now + self.period
-                await asyncio.sleep(deadline - now)
+                        self._state = 'error'
+                    else:
+                        self._state = 'sending' if datagrams else 'waiting'
+                    deadline += self.period
+                    now = loop.time()
+                    if deadline <= now:
+                        deadline = now + self.period
+                    await asyncio.sleep(deadline - now)
+        except OSError as error:
+            self._state = 'error'
+            logger.warning('Omniverse UDP socket failed: %s', error)

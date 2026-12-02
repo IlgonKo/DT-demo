@@ -47,6 +47,8 @@ M1은 고정 프레임, Manual 운전, Device Setup 조회와 Diagnostics의 기
 
 Diagnostics의 서비스 관리에는 Motion Server 재시작과 진행 상태를 표시한다. 재시작은 고정 조작의 Orchestrator 초기화와 독립된 명시적 요청이다. System Controller는 Motion Server 연결·제어권, 다른 작업의 종료, 현재 DT/Sync에 관계없이 전체 버스 축 정지·Servo Off와 연결된 운전 Loader의 정지 상태를 확인한다. HMI는 적용 대상과 연결·제어권 해제를 표시하고 확인을 받는다.
 
+공통 프레임은 Omniverse UDP 송신 상태를 표시한다. Diagnostics의 서비스 관리에서 UDP 목적지를 확인하고 송신을 켜거나 끈다. 목적지가 설정되어 있고 HMI 상태 갱신이 유효할 때 조작할 수 있다.
+
 계획된 재시작 동안 Init 상태로 일반 운전을 차단한다. HMI는 재시작 중, 재연결 대기, 서버·버스·장치 피드백 확인과 결과를 표시한다. 정상 복구 후 Target Mode를 유지하고, 제어권 재획득과 새 지령으로 운전한다. 재연결 시간 초과 또는 검증 실패는 Fault로 표시한다.
 
 PDO 적용 중 Motion Server가 재시작하는 동안 Device Setup에 `PDO 적용 중 · Motion Server 재연결 대기`를 표시하고 일반 운전 조작을 비활성화한다. 재연결과 검증이 끝나면 작업 상태를 갱신하고 실패 시 사유를 표시한다.

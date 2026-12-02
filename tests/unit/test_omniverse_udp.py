@@ -1,3 +1,5 @@
+import asyncio
+import socket
 import unittest
 from unittest.mock import patch
 
@@ -6,7 +8,7 @@ from orchestrator.interfaces.omniverse.publisher import OmniverseInterface
 from tools.omniverse_udp_emulator import decode_packet
 
 
-class OmniverseUdpTest(unittest.TestCase):
+class OmniverseUdpTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.devices = DeviceManager(
             {'X': 2, 'Y': 0, 'Z': 1}, physical_mapping={'X': 3, 'Y': 4, 'Z': 5},
@@ -63,3 +65,36 @@ class OmniverseUdpTest(unittest.TestCase):
         self.assertEqual(len(self.packets()), 2)
         self.devices.disconnect()
         self.assertEqual(self.packets(), [])
+
+    async def test_toggle_stops_udp_and_resumes_with_latest_feedback(self):
+        loop = asyncio.get_running_loop()
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as receiver:
+            receiver.bind(('127.0.0.1', 0))
+            receiver.setblocking(False)
+            publisher = OmniverseInterface(self.devices, '127.0.0.1', receiver.getsockname()[1], period_ms=10)
+            self.addAsyncCleanup(publisher.set_enabled, False)
+            self.assertEqual(publisher.snapshot()['state'], 'off')
+            await publisher.set_enabled(True)
+            self.assertEqual(publisher.snapshot()['state'], 'waiting')
+            self.devices.update(self.feedback | {'io': {}})
+            async with asyncio.timeout(1):
+                packet, _ = await loop.sock_recvfrom(receiver, 4096)
+                self.assertEqual(decode_packet(packet)['msg']['position'][0], 0.15)
+                while publisher.snapshot()['state'] != 'sending':
+                    await asyncio.sleep(0.001)
+
+            await publisher.set_enabled(False)
+            self.assertFalse(publisher.snapshot()['enabled'])
+            self.assertEqual(publisher.snapshot()['state'], 'off')
+            with self.assertRaises(BlockingIOError):
+                while True:
+                    receiver.recvfrom(4096)
+            self.devices.update(self.feedback | {'io': {}, 'actual_positions': [80, 20, 250, 810, 820, 830]})
+            with self.assertRaises(TimeoutError):
+                async with asyncio.timeout(0.05):
+                    await loop.sock_recvfrom(receiver, 4096)
+
+            await publisher.set_enabled(True)
+            async with asyncio.timeout(1):
+                packet, _ = await loop.sock_recvfrom(receiver, 4096)
+            self.assertEqual(decode_packet(packet)['msg']['position'][0], 0.25)

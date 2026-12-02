@@ -17,6 +17,7 @@ let hold;
 let renderedSetup;
 let renderedSetupOperation;
 let renderedDiagnostics;
+let omniversePending = false;
 let pendantPair;
 let events = [];
 let renderedEvents;
@@ -197,7 +198,7 @@ function deviceRow(label, ...cells) {
   return row;
 }
 
-function setupDeviceCell(device, side) {
+function setupDeviceCell(device, side, position) {
   const target = device[side];
   const mapping = target?.mapping;
   const cell = feedbackCell(side === 'virtual' ? '가상 매핑' : '실제 매핑');
@@ -226,6 +227,7 @@ function setupDeviceCell(device, side) {
       }
     }
     if (target.fault) state.append(pill(target.fault, 'error'));
+    if (position) state.append(pill(position, 'muted'));
   } else {
     state.append(pill('피드백 미확인', 'warning'));
   }
@@ -234,7 +236,11 @@ function setupDeviceCell(device, side) {
 }
 
 function renderDeviceSetup(setup, sync) {
-  const key = JSON.stringify([setup, sync, fresh]);
+  const positions = Object.fromEntries(names.map((name) => [name, ['physical', 'virtual'].map((side) => {
+    const position = snapshot[side]?.[name]?.position;
+    return Number.isFinite(position) ? position.toFixed(3) + ' mm' : null;
+  })]));
+  const key = JSON.stringify([setup, sync, fresh, positions]);
   if (key === renderedSetup) return;
   renderedSetup = key;
   const reasons = !fresh ? ['최신 상태 수신 필요']
@@ -246,14 +252,22 @@ function renderDeviceSetup(setup, sync) {
   renderReasons('setup-sync-reasons', reasons);
   const devices = setup?.devices ?? [];
   find('setup-empty').hidden = devices.length > 0;
-  find('setup-devices').replaceChildren(...devices.map((device) =>
-    deviceRow(device.name, setupDeviceCell(device, 'physical'), setupDeviceCell(device, 'virtual'))));
+  find('setup-devices').replaceChildren(...devices.map((device) => {
+    const [physical, virtual] = device.kind === 'axis' ? positions[device.name] ?? [] : [];
+    return deviceRow(device.name, setupDeviceCell(device, 'physical', physical),
+      setupDeviceCell(device, 'virtual', virtual));
+  }));
 }
 
-const setupButtons = {
-  parameter_compare: 'parameter-compare', parameter_apply: 'parameter-apply',
-  parameter_save: 'parameter-save', pdo_compare: 'pdo-compare', alignment: 'state-alignment',
+const setupActions = {
+  alignment: {button: 'state-alignment', group: 'alignment'},
+  parameter_compare: {button: 'parameter-compare', group: 'parameter'},
+  parameter_apply: {button: 'parameter-apply', group: 'parameter'},
+  parameter_save: {button: 'parameter-save', group: 'parameter'},
+  pdo_compare: {button: 'pdo-compare', group: 'pdo'},
 };
+const setupGroups = ['alignment', 'parameter', 'pdo'];
+const setupFields = ['setup-axis', 'setup-direction', 'setup-save-side', 'setup-pdo-axis', 'setup-pdo-direction'];
 const parameterLabels = {
   profile_velocity: 'PP 속도', profile_acceleration: 'PP 가속도', profile_deceleration: 'PP 감속도',
   negative_limit: 'S/W 하한', positive_limit: 'S/W 상한',
@@ -296,35 +310,47 @@ function renderSetupOperation(setup, ready) {
   const result = operation?.result;
   const pair = setup?.axis_blockers?.[axis]?.pair;
   const save = setup?.axis_blockers?.[axis]?.[saveSide];
+  const pdo = setup?.axis_blockers?.[find('setup-pdo-axis').value]?.pair;
   const alignment = setup?.alignment_blockers;
   const available = ready && snapshot.authority;
   const preview = setup && Object.hasOwn(setup, 'parameter_preview')
     ? setup.parameter_preview : result;
   const matches = preview?.axis === axis && preview?.source_side === direction;
-  find('parameter-compare').disabled = find('pdo-compare').disabled = !available || !pair || Boolean(pair.length);
+  find('parameter-compare').disabled = !available || !pair || Boolean(pair.length);
   find('parameter-apply').disabled = find('parameter-compare').disabled ||
     operation?.action !== 'parameter_compare' || operation.phase !== 'complete' || !matches;
   find('parameter-save').disabled = !available || !save || Boolean(save.length);
+  find('pdo-compare').disabled = !available || !pdo || Boolean(pdo.length);
   find('state-alignment').disabled = !available || !alignment || Boolean(alignment.length);
-  find('setup-axis').disabled = find('setup-direction').disabled = find('setup-save-side').disabled =
-    operation?.phase === 'running';
-  const reasons = !fresh ? ['최신 상태 수신 필요']
+  for (const id of setupFields) find(id).disabled = operation?.phase === 'running';
+  const commonReasons = !fresh ? ['최신 상태 수신 필요']
     : !available ? [snapshot.authority ? 'Ready 상태에서 요청할 수 있습니다.' : 'Motion Server 연결과 제어권이 필요합니다.']
-    : !setup?.axis_blockers ? ['설정 작업 상태를 받지 못했습니다.']
-    : [...(pair ?? []), ...(save ?? []), ...(alignment ?? [])];
-  renderReasons('setup-operation-blockers', [...new Set(reasons)]);
+    : null;
+  const groupReasons = {alignment, parameter: pair && save ? [...new Set([...pair, ...save])] : null, pdo};
+  const activeGroup = setupActions[operation?.action]?.group;
+  for (const group of setupGroups) {
+    const reasons = group === activeGroup && operation.phase === 'running' ? []
+      : commonReasons ?? groupReasons[group] ?? ['설정 작업 상태를 받지 못했습니다.'];
+    renderReasons(`setup-${group}-blockers`, reasons);
+  }
 
   const key = JSON.stringify(operation);
   if (key === renderedSetupOperation) return;
   renderedSetupOperation = key;
-  find('setup-command-feedback').textContent = '';
-  const state = find('setup-operation-state');
-  state.hidden = !operation;
-  if (operation) showTone(state, operation.detail, {running: 'warning', failed: 'error', complete: 'good'}[operation.phase]);
-  const output = find('setup-operation-result');
-  output.hidden = !result;
-  output.replaceChildren();
-  if (!result) return;
+  for (const group of setupGroups) {
+    const active = group === activeGroup;
+    const state = find(`setup-${group}-state`);
+    state.hidden = !active;
+    if (active) {
+      find(`setup-${group}-feedback`).textContent = '';
+      showTone(state, operation.detail, {running: 'warning', failed: 'error', complete: 'good'}[operation.phase]);
+    }
+    const output = find(`setup-${group}-result`);
+    output.hidden = !active || !result;
+    output.replaceChildren();
+  }
+  if (!activeGroup || !result) return;
+  const output = find(`setup-${activeGroup}-result`);
   if (operation.action === 'alignment') {
     output.append(setupTable(['대상', '정렬 결과'], [
       ...Object.entries(result.axis_positions).map(([name, value]) => [name, value.toFixed(3) + ' mm']),
@@ -471,6 +497,23 @@ function renderDiagnostics(loaders) {
     deviceRow(name, loaderDiagnostic('실제', loader.physical), loaderDiagnostic('가상', loader.virtual))));
 }
 
+function renderOmniverse() {
+  const service = snapshot?.omniverse;
+  const statuses = {
+    sending: ['송신 중', 'good'], waiting: ['피드백 대기', 'warning'],
+    error: ['송신 오류', 'error'], off: ['송신 꺼짐', 'muted'], unconfigured: ['미설정', 'muted'],
+  };
+  const [status, tone] = (fresh && statuses[service?.state]) || ['미확인', 'warning'];
+  showTone(find('omniverse-status'), status, tone);
+  showTone(find('service-omniverse-status'), status, tone);
+  const host = service?.host;
+  find('service-omniverse-destination').textContent = host
+    ? (host.includes(':') ? `[${host}]:${service.port}` : `${host}:${service.port}`) : '—';
+  const button = find('omniverse-toggle');
+  button.textContent = service?.enabled ? 'Omniverse 송신 끄기' : 'Omniverse 송신 켜기';
+  button.disabled = !fresh || !host || omniversePending;
+}
+
 function recordEvent(title, detail) {
   events = [{time: Date.now(), title, detail}, ...events].slice(0, 6);
 }
@@ -535,6 +578,7 @@ function render() {
   find('authority').textContent = snapshot.authority ? '보유' : '없음';
   showTone(find('pendant'), snapshot.pendant_connected ? '연결' : '연결 안 됨',
     fresh && snapshot.pendant_connected ? 'good' : 'warning');
+  renderOmniverse();
   showTone(find('fault'), snapshot.fault || '', 'error');
   find('system-summary').hidden = fresh && Boolean(snapshot.fault);
   showTone(find('system-summary'), fresh ? 'Fault 없음' : '상태 갱신 중단', fresh ? 'good' : 'warning');
@@ -673,21 +717,29 @@ find('disable').onclick = () => send('disable', {axes: names});
 find('stop').onclick = () => { release(); send('stop'); };
 find('initialize').onclick = () => send('initialize');
 find('recover').onclick = () => send('recover');
-for (const id of ['setup-axis', 'setup-direction', 'setup-save-side']) find(id).onchange = render;
-for (const [action, id] of Object.entries(setupButtons)) {
-  find(id).onclick = async () => {
-    const axis = find('setup-axis').value;
-    const side = find(action === 'parameter_save' ? 'setup-save-side' : 'setup-direction').value;
+for (const id of setupFields) find(id).onchange = render;
+for (const [action, {button, group}] of Object.entries(setupActions)) {
+  find(button).onclick = async () => {
+    const fields = {};
+    if (group === 'parameter') {
+      fields.axis = find('setup-axis').value;
+      fields.side = find(action === 'parameter_save' ? 'setup-save-side' : 'setup-direction').value;
+    } else if (group === 'pdo') {
+      fields.axis = find('setup-pdo-axis').value;
+      fields.side = find('setup-pdo-direction').value;
+    }
     const confirmations = {
-      parameter_apply: axis + ' 대상 축에 비교한 PP 파라미터와 S/W Limit을 적용할까요?',
-      parameter_save: sideLabels[side] + ' ' + axis + '의 현재 파라미터를 영구 저장할까요?',
+      parameter_apply: fields.axis + ' 대상 축에 비교한 PP 파라미터와 S/W Limit을 적용할까요?',
+      parameter_save: sideLabels[fields.side] + ' ' + fields.axis + '의 현재 파라미터를 영구 저장할까요?',
       alignment: '실제 위치를 기준으로 가상 축과 Loader를 정렬할까요? 끝단이 감지되지 않은 실제 Loader는 Unload로 복귀합니다.',
     };
     if (confirmations[action] && !window.confirm(confirmations[action])) return;
+    const feedback = find(`setup-${group}-feedback`);
+    feedback.textContent = '';
     try {
-      await post('/api/device-setup', {action, axis, side});
+      await post('/api/device-setup', {action, ...fields});
     } catch (error) {
-      showTone(find('setup-command-feedback'), error instanceof TypeError ? '접수 여부 미확인' : error.message, 'error');
+      showTone(feedback, error instanceof TypeError ? '접수 여부 미확인' : error.message, 'error');
     }
   };
 }
@@ -701,6 +753,23 @@ restartDialog.addEventListener('close', () => {
     send('restart_server');
   }
 });
+find('omniverse-toggle').onclick = async () => {
+  if (find('omniverse-toggle').disabled) return;
+  const enabled = !snapshot.omniverse.enabled;
+  const feedback = find('service-omniverse-feedback');
+  feedback.hidden = true;
+  omniversePending = true;
+  renderOmniverse();
+  try {
+    await post('/api/omniverse', {enabled});
+  } catch (error) {
+    showTone(feedback, error instanceof TypeError ? '접수 여부 미확인' : error.message, 'error');
+    feedback.hidden = false;
+  } finally {
+    omniversePending = false;
+    renderOmniverse();
+  }
+};
 for (const button of document.querySelectorAll('[data-target-mode]')) {
   button.onclick = () => send('target_mode', {target_mode: button.dataset.targetMode});
 }
