@@ -312,11 +312,11 @@ class DeviceSetupOperations:
                                             for word in words]})
         return result
 
-    async def compare_pdo(self, name, side):
-        target_side = 'virtual' if side == 'physical' else 'physical'
-        return {'axis': name, 'source_side': side,
-                'source': await self.pdo_mapping(self.target(name, side)),
-                'target': await self.pdo_mapping(self.target(name, target_side))}
+    async def compare_pdo(self, name):
+        physical = await self.pdo_mapping(self.target(name, 'physical'))
+        virtual = await self.pdo_mapping(self.target(name, 'virtual'))
+        matches = {direction: entries == virtual[direction] for direction, entries in physical.items()}
+        return {'axis': name, 'physical': physical, 'virtual': virtual, 'matches': matches}
 
     async def align(self, progress, *, servo_off_after=False):
         self.require_ready_targets(None, alignment=True)

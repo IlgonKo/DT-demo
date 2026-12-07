@@ -23,7 +23,7 @@ Motion Server 한 인스턴스가 실제·가상 Slave의 주기 통신을 유�
 | 모듈 | 책임 |
 |---|---|
 | [System Controller](modules/system-controller.md) | 명령 접수, 시스템 상태·모드, Stop·Fault·복구 |
-| [Device Manager](modules/device-manager.md) | 논리 장치 매핑, DT/Sync 라우팅, 실제·가상 피드백, Parameter/PDO Pairing, State Alignment |
+| [Device Manager](modules/device-manager.md) | 논리 장치 매핑, DT/Sync 라우팅, 실제·가상 피드백, Parameter Sync, PDO 조회·비교, State Alignment |
 | [Manual Controller](modules/manual-controller.md) | Servo, Jog, PV, PP, Homing, Loader 수동 동작 |
 | [Auto Controller](modules/auto-controller.md) | 자동 운전 준비·사이클 실행·반복·완료 횟수 |
 | [Recipe Manager](modules/recipe-manager.md) | 티칭, Recipe 편집·저장·검증·실행 Snapshot |
@@ -32,7 +32,7 @@ Motion Server 한 인스턴스가 실제·가상 Slave의 주기 통신을 유�
 | [Motion Server Interface](modules/motion-server-interface.md) | 기존 TCP API, Heartbeat, 응답·피드백·재연결 |
 | [Omniverse Interface](modules/omniverse-interface.md) | Omniverse 가상 상태 발행(M1), 충돌 수신(M2) |
 
-Sequencer는 Auto Controller의 하위 모듈이며 한 사이클을 수행한다. Parameter/PDO Pairing은 Device Manager가 실행한다. State Alignment는 System Controller가 승인하고, Device Manager가 실행과 완료 확인을 맡아 결과를 System Controller에 보고한다. 기능 요구사항은 [시스템 사양 §9](../../specifications/DT_Demo_System_Specification.md#9-parameter-pairing-및-state-alignment)을 따른다.
+Sequencer는 Auto Controller의 하위 모듈이며 한 사이클을 수행한다. Parameter Sync와 PDO 조회·비교는 Device Manager가 실행한다. State Alignment는 System Controller가 승인하고, Device Manager가 실행과 완료 확인을 맡아 결과를 System Controller에 보고한다. 기능 요구사항은 [시스템 사양 §9](../../specifications/DT_Demo_System_Specification.md#9-parameter-pairing-및-state-alignment)을 따른다.
 
 ## 운전 모드와 데이터 흐름
 
@@ -60,8 +60,8 @@ Orchestrator와 HMI는 DT-demo에서 함께 관리한다. Motion Server와 Soft 
 ## 단계별 범위와 검증 환경
 
 - **M1**은 HMI·Pendant의 DT/Sync 수동 운전, Device Setup 조회, 실제·가상 축의 Parameter Sync·Parameter Save, 공통 Stop·Fault·복구와 Omniverse 동작 추종을 검증한다. Motion Server + Soft ESC의 가상 DT 제어부터 확인하고, Omniverse 수동 Follow와 실제·가상 혼합 시험을 이어서 검증한다.
-- **HMI 프레임**은 1920×1020 가로 화면에 맞춘 공통 상태·모드·탐색·하단 조작과 중앙 작업 화면으로 구성한다. M1 작업 화면은 Manual·Device Setup·Diagnostics이며 M2에서 Auto·Recipe를 추가한다. [HMI 화면 사양](modules/hmi-interface.md#화면과-조작)
-- **M2**는 티칭·Recipe, Auto·Repeat, PDO Pairing·State Alignment를 통합하고 Auto에서 M1의 Omniverse Follow를 회귀 검증한다. Omniverse 충돌 검출·해소의 JSON 형식을 정의하고 Stop·Fault·복구와 함께 구현·검증한다.
+- **HMI 프레임**은 Galaxy Tab S8 Ultra(2960×1848) 가로 화면을 기준으로 공통 상태·모드·탐색·하단 조작과 중앙 작업 화면을 배치한다. M1 작업 화면은 Manual·Device Setup·Diagnostics이며 M2에서 Auto·Recipe를 추가한다. [HMI 화면 사양](modules/hmi-interface.md#화면과-조작)
+- **M2**는 티칭·Recipe, Auto·Repeat, State Alignment를 통합하고 PDO 조회·비교와 Auto에서 M1의 Omniverse Follow를 검증한다. Omniverse 충돌 검출·해소의 JSON 형식을 정의하고 Stop·Fault·복구와 함께 구현·검증한다.
 - **M3**에서는 ovFMI를 통한 기존 CMMT-AS FMU의 Omniverse 실행, Soft ESC 양방향 중계와 Time Gear를 단일 축 PP부터 검증한다. Motion Server가 보고한 실제 장비 Fault는 Omniverse의 대응 DT 장치에 표시한다. Festo AX는 후속 범위다.
 
 ## 통합에서 확인할 사항

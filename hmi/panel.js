@@ -352,7 +352,7 @@ const setupActions = {
   pdo_compare: {button: 'pdo-compare', group: 'pdo'},
 };
 const setupGroups = ['alignment', 'parameter', 'pdo'];
-const setupFields = ['setup-axis', 'setup-direction', 'setup-save-side', 'setup-pdo-axis', 'setup-pdo-direction'];
+const setupFields = ['setup-axis', 'setup-direction', 'setup-save-side', 'setup-pdo-axis'];
 const parameterLabels = {
   positive_velocity_limit: '정방향 최고속도', negative_velocity_limit: '역방향 최고속도',
   profile_acceleration: 'PP 가속도', profile_deceleration: 'PP 감속도',
@@ -539,11 +539,15 @@ function renderSetupOperation(setup, ready) {
     ]));
     return;
   }
-  const from = sideLabels[result.source_side];
-  const to = sideLabels[result.source_side === 'physical' ? 'virtual' : 'physical'];
-  const headings = [result.axis, '원본 · ' + from, '대상 · ' + to];
-  output.append(setupTable(headings, ['RxPDO', 'TxPDO'].map((name) =>
-    [name, pdoEntries(result.source[name]), pdoEntries(result.target[name])])));
+  // Static HMI assets can update while the running backend still returns source/target.
+  const physical = result.physical ?? (result.source_side === 'physical' ? result.source : result.target);
+  const virtual = result.virtual ?? (result.source_side === 'physical' ? result.target : result.source);
+  const headings = [result.axis, '실제', '가상', '비교 결과'];
+  output.append(setupTable(headings, ['RxPDO', 'TxPDO'].map((name) => {
+    const matches = result.matches?.[name] ?? (JSON.stringify(physical[name]) === JSON.stringify(virtual[name]));
+    const verdict = pill(matches ? '일치' : '불일치', matches ? 'good' : 'warning');
+    return [name, pdoEntries(physical[name]), pdoEntries(virtual[name]), verdict];
+  })));
 }
 
 function renderPendantStatus(ready) {
@@ -1050,7 +1054,7 @@ for (const [action, {button, group}] of Object.entries(setupActions)) {
       fields.side = find(action === 'parameter_save' ? 'setup-save-side' : 'setup-direction').value;
     } else if (group === 'pdo') {
       fields.axis = find('setup-pdo-axis').value;
-      fields.side = find('setup-pdo-direction').value;
+      fields.side = 'physical'; // Required by the previous read-only API.
     }
     const confirmations = {
       parameter_compare: parameterSides.some(parameterDirty) ? '다시 비교하면 미적용 수정값이 초기화됩니다. 비교할까요?' : null,

@@ -166,7 +166,7 @@ Demo Control System 내부는 Orchestrator와 Motion Server 두 블록으로 표
 
 - Overview의 Seamless Synchronization은 기존 합의 문구를 유지한다(2026-11-20 사용자 결정). 상세 데이터 흐름은 5E를 따른다. Overview 문구 유지는 실제 상태 직접 추종 경로를 추가한다는 의미가 아니다.
 - 기존 Demonstration Scenario의 실제 상태 동기화·미러링 표현도 같은 기준으로 재검토한다.
-- State Alignment의 실행 방식과 Parameter Pairing의 범위·PDO 적용 조건은 16장, HMI 표시는 18.6을 따른다. 구현 중 확인할 사항은 20장에 모아 관리한다.
+- State Alignment의 실행 방식, Parameter Pairing과 PDO 조회 범위는 16장, HMI 표시는 18.6을 따른다. 구현 중 확인할 사항은 20장에 모아 관리한다.
 
 ## 5F. Orchestrator / Motion Server 책임 경계 — 확정
 
@@ -348,8 +348,7 @@ flowchart TD
 | 2026-11-30 | 운전 중 `process_data_valid = false` 또는 운전 대상의 필수 피드백 누락 시 현재 모드 운전 대상 전체에 공통 Stop 요청 및 Fault 전이. 정상 수신한 Loader 양단 센서 OFF는 유효한 끝단 미감지 상태 |
 | 2026-11-30 | Motion Server 재연결 후 마지막으로 적용이 확인된 Target Mode(DT/Sync)를 유지. 해당 모드 대상 범위에서 정지 및 복구 준비 확인 후 새 제어권과 운전 지령으로 재개 |
 | 2026-11-30 | 일반 파라미터 Pairing은 적용과 읽기 검증까지 수행. 영구 저장은 HMI Device Setup의 Parameter Save 버튼으로 선택한 대상 축에 별도 요청 |
-| 2026-11-30 | 버스의 모든 축이 정지하고 Servo Off일 때 PDO 구성을 변경할 수 있음. 변경을 Motion Server 시작 설정에 반영한 뒤 서버를 재시작하고, 설정과 실제 PDO의 일치 및 버스 상태를 확인 |
-| 2026-11-30 | PDO 적용을 위한 Motion Server 재시작 중 Init 유지, HMI에 재연결 대기 표시, 일반 운전 명령 차단. 재연결 후 검증 성공 시 Ready, 재연결 시간 초과 또는 검증 실패 시 Fault. Target Mode 유지, 제어권은 HMI에서 재요청 |
+| 2026-11-30 | 당시에는 PDO 구성 변경을 Motion Server 시작 설정에 반영하고, 재시작 후 적용을 검증하기로 합의. 이 결정은 2026-12-07의 조회·비교 범위로 대체 |
 | 2026-11-30 | DT Demo Loader 실린더 2개 구성 반영. Loader1·Loader2에 실제·가상 I/O 매핑과 피드백을 따로 두고 공통 Stop은 현재 모드의 두 실린더에 적용 |
 | 2026-11-30 | Axis Control Panel의 구성을 참고해 HMI를 공통 고정 프레임과 중앙 작업 화면으로 구성. 1920×1020 가로 태블릿 기준으로 Manual/Auto 운전, Recipe, Device Setup, Diagnostics를 배치하고 Diagnostics의 서비스 관리에는 Motion Server 재시작을 둠 |
 | 2026-11-30 | Omniverse의 M1 수동 통합 범위는 X부터 Y·Z와 Loader1·Loader2까지 동작 추종. Device Manager의 논리 이름을 그대로 사용하고 Omniverse가 모델에 정의된 홈으로 USD 매핑과 방향을 맞춤 |
@@ -736,23 +735,17 @@ Sequence는 한 사이클의 Start Check → Loading → P1~PN → Unloading을 
 - Pairing 대상은 16.3, State Alignment 실행 방식은 16.4~16.5를 따른다.
 - 적용 전 원본/대상 값 비교와 적용 후 대상 장치 읽기 확인은 18.6에서 확정했다. 더 이상 전체를 제안 단계로 표기하지 않는다.
 - Pairing / State Alignment의 실행 조건은 16.6의 확정 규칙을 따른다. HMI / Pendant 모두 요청할 수 있으며 제어권은 HMI에서 획득한다.
-- 적용 단위·지원 범위 확인과 PDO 재구성의 실제 API·상태 전환 절차는 구현 확인 항목으로 관리한다.
+- Parameter Pairing의 적용 단위와 장치별 지원 범위는 구현에서 확인한다.
 
-### 16.3 Pairing 대상 설정 — 범위 및 장치 전제 확정 (2026-11-23)
+### 16.3 Parameter Pairing 및 PDO 확인 범위 (2026-12-07)
 
-사용자 확인: 이번 데모에 사용하는 Festo 실제 장치는 PDO 구성 변경이 가능하며 가상 장치도 이에 대응하도록 지원한다. 장치별 읽기 전용 가능성을 이유로 PDO 구성을 Pairing 범위에서 제외하거나 단순 비교 기능으로만 한정하지 않는다. 가상 장치의 해당 지원이 이미 구현·검증되었다는 의미는 아니다.
-
-| 구분 | Pairing 대상 설정 |
+| 구분 | 범위 |
 |---|---|
-| Motion Parameters | PP 속도·가속도·감속도, S/W Limit |
-| PDO Configuration | RxPDO / TxPDO Mapping 및 PDO Assignment |
+| Parameter Sync | 정·역방향 최고속도, PP 가속도·감속도, S/W Limit 하한·상한, Jog Low·High 속도 |
+| PDO 확인 | 선택 축의 실제·가상 RxPDO·TxPDO Assignment 및 Mapping 조회·비교 |
 
-- 기존 초기 대상 파라미터 명칭은 Pairing 대상 설정으로 확장한다.
-- Virtual → Physical / Physical → Virtual 방향으로 대상 설정을 맞추는 범위에 PDO Configuration을 포함한다.
-- 실제·가상 장치의 PDO 항목·순서·비트 길이·전체 크기와 데이터 의미를 맞춘다. 각 Slave의 독립적인 버스 주소·프로세스 이미지 내 오프셋까지 동일하게 만드는 의미는 아니다.
-- PDO 적용은 버스의 모든 축이 정지하고 Servo Off일 때 허용한다. 새 구성을 Motion Server 시작 설정에 반영한 뒤 서버를 재시작한다. 서버는 초기화 중 PRE-OP에서 PDO를 적용하고 검증한다. 재연결 후 서버 초기화 성공, 실제 PDO Mapping·Assignment의 설정 일치, 버스 상태와 유효한 피드백을 확인한다.
-- 계획된 재시작 동안 Init을 유지하고 일반 운전 명령을 차단한다. HMI는 재연결 대기 상태를 표시한다. 재연결·검증이 성공하면 Ready, 재연결 시간을 초과하거나 검증에 실패하면 Fault로 전환한다. Target Mode를 유지하고 제어권은 HMI에서 다시 요청한다.
-- 적용 전 비교·적용 후 읽기 확인은 18.6을 따른다. 새 PDO 구성을 시작 설정에 반영하는 경로와 장치별 지원 범위는 20장의 구현 확인 항목으로 관리한다.
+- Parameter Sync의 적용 전 비교와 적용 후 읽기 확인은 18.6을 따른다.
+- PDO 확인은 HMI에서 축을 선택해 실제·가상 PDO의 항목·순서·비트 길이·전체 크기와 일치 여부를 표시한다. 2026-12-07 결정으로 DT Demo의 PDO 기능을 조회·비교로 확정했다.
 
 ### 16.4 Loader 상태 정렬의 중간 위치 처리 — 확정 (2026-11-23)
 
@@ -794,7 +787,6 @@ State Alignment는 가상 모델의 현재 상태를 덮어쓰거나 별도 초�
 - State Alignment의 가상 축 Servo On은 사용자 사전 준비 조건이 아니라 Orchestrator가 수행하는 단계이다. 이동 지령 전 실제 Enable 결과를 확인한다.
 - 실제 Loader 초기 복귀가 필요한 경우 16.4에 따라 정렬 절차 내부에서 처리하며 Sync 전환을 요구하지 않는다.
 - 정렬 중에는 기존 상태 관리에 따라 Running을 유지한다. 초기화·Fault 복구·자동 운전 재개를 암묵적으로 수행하지 않는다.
-- PDO 재구성에 필요한 EtherCAT 상태 전환·프로세스 이미지 갱신 및 기존 API의 제약은 일반 파라미터 적용과 구분하여 구현 시 확인한다.
 
 ## 17. Detail Specification — Interfaces & Timing
 
@@ -1119,7 +1111,7 @@ ros2 topic pub --once /dt/virtual/joint_states sensor_msgs/msg/JointState "{name
 | Auto Control | Recipe 선택, Auto Start / Repeat, 진행 상태·완료 Cycle 수. Stop은 공통 영역 사용 |
 | Manual Control | HMI Jog·PP 이동, Servo On/Off, Homing, 축·Loader 수동 조작 |
 | Recipe | P1~P10 티칭·편집, 사용 포인트 수 설정, PP 속도·가감속 및 Dwell 설정, 저장·불러오기 |
-| Device Setup | 장치 Pairing, 파라미터·PDO 구성, State Alignment |
+| Device Setup | 장치 Pairing, Parameter Sync, PDO 확인, State Alignment |
 | Diagnostics | 실제·가상 장치 상태 비교, I/O, 통신·Fault 상세. Fault 해제 버튼은 공통 영역에 배치 |
 
 | 공통 표시 | 공통 조작 |
@@ -1220,15 +1212,14 @@ HMI 수동 조작은 Single / Multi Axis 모드를 구분하지 않고 Jog / PP 
 | Device Pairing | 실제·가상 장치 ID와 대응 관계 표시·설정 |
 | Parameter Pairing | 실제 → 가상 / 가상 → 실제 방향 선택, 대상 파라미터 비교·적용 |
 | Parameter Save | 선택한 대상 축의 일반 파라미터 영구 저장 요청 및 결과 표시 |
-| PDO Configuration | 실제·가상 장치의 RxPDO·TxPDO 매핑 및 Assignment 조회·설정 |
+| PDO 확인 | 실제·가상 축의 RxPDO·TxPDO Mapping·Assignment와 일치 여부 표시 |
 | State Alignment | 실제·가상 위치·Loader 상태 비교, 정렬 실행 |
 | 작업 상태 | 진행 상태, 적용 후 읽기 확인 정보, 현재 Fault 및 원인을 표시 |
 
-- Parameter Pairing 대상은 기존 합의대로 PP 속도·가속도·감속도, S/W Limit 및 PDO 구성으로 한다.
-- PDO Configuration은 화면의 별도 영역으로 구분하되 Parameter Pairing 작업에 포함할 수 있도록 한다.
+- Parameter Pairing의 대상은 16.3을 따른다.
+- PDO 확인은 Device Setup의 별도 영역에 둔다.
 - 적용 전에는 원본 값과 대상 장치의 현재 값을 나란히 표시하여 비교한다.
 - 완료 후에는 대상 장치에서 실제 읽어온 결과를 표시한다. 요청 전송만으로 적용 완료로 표시하지 않는다.
-- 기존 Parameter Pairing / State Alignment 동작과 PDO 재구성 관련 후속 정의 범위는 유지한다. 본 절은 화면 구성이며 상세 작업 절차를 새로 확정하는 의미는 아니다.
 
 
 ### 18.7 Diagnostics 화면 — 확정 (2026-11-23)
@@ -1304,7 +1295,7 @@ HMI 수동 조작은 Single / Multi Axis 모드를 구분하지 않고 Jog / PP 
 - Auto Start는 HMI에서 선택한 Auto 모드와 기존 Ready·제어권·Recipe·장치 준비 조건을 따른다. Manual Control Source는 수동 조작 주체 선택이며 Auto Start를 위해 Pendant로 전환하는 조건을 추가하지 않는다.
 - 초기화는 HMI와 동일한 사용자 재초기화 요청으로 처리하며 현재 상태와 관계없이 기존 중단·정지 대기·Init 절차를 따른다. Init 중 중복 요청은 동일 절차로 처리한다.
 - State Alignment는 HMI와 동일한 기존 대상·방향·절차 및 허용 조건을 적용한다. Pendant 요청이라는 이유로 별도 모델 상태 덮어쓰기나 신규 정렬 경로를 추가하지 않는다.
-- Recipe 이름·좌표 직접 편집, PDO 상세 편집 및 장치 ID 매핑 설정은 HMI에서 수행하는 안을 제안한다.
+- Recipe 이름·좌표 직접 편집, PDO 확인 및 장치 ID 매핑 설정은 HMI에서 수행한다.
 - 기존 Gamepad 구현에는 티칭·Parameter Pairing 동작이 없다. 기존 config.py는 고정된 action 목록을 검증하므로 config.json에 이름만 추가하여 새 기능이 동작한다고 가정하지 않는다. 신규 논리 기능은 Orchestrator 측 기능 처리와 설정 schema에서 별도 지원해야 한다.
 - haptics / lightbar는 조작 기능과 구분하며 19.4의 확정 규칙을 따른다.
 
@@ -1381,15 +1372,13 @@ D3(Loader·갠트리 위치 및 간섭 조건)는 사용자 결정에 따라 구
 |---|---|---|
 | 하드웨어·배선 | 모터·Guide Axis 상세, 밸브 single valve/VTUX 표기 정리, Remote I/O 선정·DO 점수, PC/NIC·배관·케이블 | 10.2 |
 | Loader·갠트리 공정 조건 | 갠트리 초기 X·Y·Z 좌표, Loader 초기 끝단, 초기 복귀 순서, 로딩·언로딩 비간섭 범위, 실린더 전진·후진과 Loading/Unloading의 대응. 실제 기구 배치를 기준으로 구현 시 확정 | 13.3, 14.4, 15.1 |
-| PDO 재구성 | 새 PDO 구성을 Motion Server 시작 설정에 반영하는 경로, 장치별 지원 범위 및 서버 재시작 후 통합 검증 | 16.3, 17.1 |
+| PDO 확인 | 혼합 환경에서 실제·가상 축의 RxPDO·TxPDO Assignment와 Mapping 조회·비교 확인 | 16.3, 18.6 |
 | PV 한계 제한 | DT 가상축과 Sync 실제축 기준 거리 제한의 계산식·갱신 주기 및 감속·지연·여유 거리 시험 | 12.3 |
 | 완료 판정·timeout | 위치 허용오차, 정지 기준, PP/Homing/Loader/정지 대기·초기화 등의 설정 시간 | 11.5, 14.3, 17.7 |
 | Digital Twin 구현 | Loader 센서 기반 시각화 규칙, USD 매핑, UDP 운영 설정, 충돌 대상 이름의 모델 매핑 | 17.8, 시스템 사양 §11 |
 | M2 충돌 전달 | 충돌 JSON 형식과 짧은 충돌 검출의 발행·유지·수신 처리 정의 및 검증 | 시스템 사양 §11 |
 | 기능 구현 확인 | 실제 사용하는 Soft ESC 모델 범위·가상 I/O/PDO 지원 및 기존 API로 가능한 초기화·Pairing 작업의 항목별 대응 | 5C, 16~17 |
 | Pendant | 기존 기능표의 검토 항목과 확정된 추가 기능을 구분하여 구현. 물리 버튼은 설정파일에서 선택하며 코드에 고정하지 않음 | 19.1~19.2 |
-
-Motion Server의 PDO 적용 경로는 16.3의 서버 재시작 절차를 따른다. 실제 데모 드라이브와 Soft ESC에서 지원하는 구성, 재시작 후 PDO 읽기 결과와 버스 상태를 통합 시험에서 확인한다.
 
 ### 20.5 발표 편집으로 남은 항목
 

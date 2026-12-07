@@ -36,7 +36,7 @@
 | 단계 | 목표 | 통합 범위 |
 |---|---|---|
 | M1 | 2026-12-11 | HMI·Pendant DT/Sync 수동 운전, Device Setup 조회, Parameter Sync·Parameter Save, Stop·Fault·초기화·복구, Omniverse 가상 축·Loader 동작 추종 |
-| M2 | 2026-12-30 | 티칭·Recipe, Auto·Repeat, PDO Pairing·State Alignment, Omniverse 충돌 검출·해소 JSON 정의와 통합 시험 |
+| M2 | 2026-12-30 | 티칭·Recipe, Auto·Repeat, PDO 조회·비교, State Alignment, Omniverse 충돌 검출·해소 JSON 정의와 통합 시험 |
 | M3 | 2027년 1월 말 | 기존 CMMT-AS FMU의 ovFMI 실행, Soft ESC 양방향 중계, Time Gear 및 DT의 실제 장비 Fault 표시. §16 참조 |
 
 단계별 일정은 목표다. 실장비와 Omniverse 담당자의 시험 가능 일정은 통합 시 확인한다. [개발 계획](../planning/orchestrator-implementation-plan.md)
@@ -117,7 +117,7 @@ flowchart TD
 | 상위 모듈 | 책임 |
 |---|---|
 | [System Controller](../design/orchestrator/modules/system-controller.md) | 공통 명령 접수·거절, 시스템 상태·모드, Stop·Fault·초기화·복구 관리 |
-| [Device Manager](../design/orchestrator/modules/device-manager.md) | 실제·가상 장치 매핑, DT/Sync 라우팅, 피드백 보관, Parameter/PDO Pairing, State Alignment 실행·완료 확인 |
+| [Device Manager](../design/orchestrator/modules/device-manager.md) | 실제·가상 장치 매핑, DT/Sync 라우팅, 피드백 보관, Parameter Sync, PDO 조회·비교, State Alignment 실행·완료 확인 |
 | [Manual Controller](../design/orchestrator/modules/manual-controller.md) | 수동 Servo·Jog·PV·PP·Homing·Loader 실행 및 동작 완료 판단 |
 | [Auto Controller](../design/orchestrator/modules/auto-controller.md) | 저장 Recipe로 자동 운전 준비·실행, 반복과 사이클 완료 집계 |
 | [Recipe Manager](../design/orchestrator/modules/recipe-manager.md) | 현재 위치 티칭, Recipe 편집·저장·검증, 자동 실행용 저장 Snapshot 제공 |
@@ -238,7 +238,7 @@ Switch/AP, NIC, 케이블, 전원, 배선, 공압 배관과 장착 부품의 모
 | Init → Ready | 필수 초기화·통신·장치 정지·현재 모드 준비 확인, 운전 차단 Fault 없음 |
 | Ready → Running | 유효한 동작 요청과 실행 조건 충족 |
 | Running → Ready | 전체 동작·운전 종료 또는 통상 정지 완료 |
-| Ready → Init | 승인된 Motion Server 계획 재시작. Diagnostics 요청 또는 PDO 적용 |
+| Ready → Init | Diagnostics에서 승인된 Motion Server 계획 재시작 |
 | Init / Ready / Running → Fault | 운전 차단 이상 또는 초기화 후 필수 확인 실패 |
 | Fault → Ready | 원인 해소, 필요한 장치 Reset, 사용자 확인, 정지·준비 상태 확인 |
 | 모든 상태 → Init | 사용자 초기화 요청. 제한 시간 정지 시도 후 Init 진행 |
@@ -409,13 +409,13 @@ Loader 완료는 DT의 가상 센서, Sync의 실제·가상 센서 모두로 �
 
 ## 9. Parameter Pairing 및 State Alignment
 
-System Controller가 실행 요청을 심사하고, Device Manager가 접수된 Parameter/PDO Pairing과 State Alignment를 실행한다.
+System Controller가 실행 요청을 심사하고, Device Manager가 접수된 Parameter Sync, PDO 조회·비교, State Alignment를 실행한다.
 
 ### 9.1 공통 요청 조건
 
 | 항목 | 사양 |
 |---|---|
-| 요청 경로 | HMI·Pendant 모두 허용. Manual Control Source 선택과 무관 |
+| 요청 경로 | Parameter Sync와 State Alignment는 HMI·Pendant, PDO 확인과 Parameter Save는 HMI에서 요청 |
 | 상태 | Ready에서 명시적으로 요청 |
 | 제어권 | Orchestrator가 Motion Server 제어권 보유 |
 | Target Mode | DT·Sync 모두 허용 |
@@ -429,18 +429,15 @@ System Controller가 실행 요청을 심사하고, Device Manager가 접수된 
 | 방향 | 실제 → 가상 / 가상 → 실제 |
 | 조건 | 대상 장치 정지 |
 | Parameter Sync | 정방향·역방향 최고속도, PP 가속도·감속도, S/W Limit 하한·상한, Jog Low·High 속도. 축의 현재 PP/PV 모드와 관계없이 같은 8개 항목을 비교·적용한다. |
-| PDO Configuration | RxPDO·TxPDO Mapping 및 PDO Assignment |
 | 적용 전 | 원본 값과 대상 현재 값을 나란히 조회·표시 |
 | 적용 후 | 대상 장치 읽기 결과를 비교하고 성공·실패 및 원인 표시 |
 | 일반 파라미터 영구 저장 | Pairing은 적용과 읽기 검증까지 완료한다. 재시작 후에도 유지할 값은 HMI의 Parameter Save로 대상 축에 별도 저장하고 결과를 표시한다. 기존 API는 `system/axis/param_save`다. |
 
 PP 지령 속도는 개별 이동 지령에서 지정한다. M1 운전 구성의 실제·가상 X·Y·Z에서 Parameter Sync 8개 항목 모두의 읽기·쓰기와 적용 후 읽기 검증을 지원해야 한다. 쓰기 전에 선택 축의 원본·대상 값 및 대상의 적용·검증 가능 여부를 확인한다. 한 항목이라도 확인되지 않으면 해당 축의 적용 요청 전체를 차단하고, HMI에 조회 가능한 값과 차단된 축·항목·사유를 표시한다.
 
-이번 Festo 실제 장치와 가상 장치는 PDO 구성 변경을 지원하는 전제로 구현한다. PDO 항목·순서·비트 길이·크기·의미를 맞추되 Slave 주소나 프로세스 이미지 내 오프셋까지 같게 만들지 않는다. 일반 파라미터 적용과 EtherCAT 상태 전환·프로세스 이미지 갱신이 필요한 PDO 재구성 절차를 분리한다.
+#### PDO 확인
 
-버스의 모든 축이 정지하고 Servo Off인 상태에서 PDO 구성을 변경할 수 있다. 새 구성을 Motion Server가 시작 시 읽는 설정에 반영한 뒤 서버 재시작을 요청한다. Motion Server는 초기화 중 PRE-OP에서 PDO 구성을 적용하고 읽어 확인한 뒤 버스를 초기화한다. 재연결 후 서버 초기화 성공, 실제 PDO Mapping·Assignment와 설정의 일치, 버스 상태와 유효한 피드백을 확인하면 PDO 적용을 완료한다.
-
-System Controller는 PDO 적용을 위해 서버를 재시작하는 동안 Init을 유지하고 일반 운전 명령을 차단한다. HMI에는 PDO 적용 중이며 서버 재연결을 기다리고 있음을 표시한다. 재연결 후 PDO 적용과 현재 모드의 준비 상태를 확인하면 Ready로 전환한다. 제한 시간 내 재연결하지 못하거나 검증에 실패하면 원인을 기록하고 Fault로 전환한다. 마지막으로 확인된 Target Mode(DT/Sync)를 유지하며 제어권은 HMI에서 다시 요청한다.
+HMI Device Setup에서 X·Y·Z 중 하나를 선택한다. Device Manager는 정지 상태인 실제·가상 축에서 RxPDO·TxPDO Assignment와 Mapping을 읽는다. HMI는 두 장치의 Mapping 항목·순서·비트 길이와 전체 크기, RxPDO·TxPDO별 일치 여부 또는 읽기 실패 사유를 표시한다.
 
 ### 9.3 State Alignment 처리 절차
 
@@ -485,7 +482,7 @@ Sync 지령의 응답 제한 시간이 지나 실행 여부를 확인할 수 없
 
 Motion Server Interface의 `request_id`는 같은 TCP 연결에서 요청을 success/fail 응답과 연결한다. 비동기 동작의 success는 서버의 요청 수락을 뜻한다. Manual/Auto Controller는 후속 축·I/O 피드백으로 실제 동작 완료를 판단한다. HMI HTTP 응답과 내부 실행 보고는 각각 §12.1 및 §5.3을 따른다.
 
-공통 Stop의 축 정지는 `system/axes/stop`, 전체 Servo Off는 `system/axes/disable`을 사용한다. 계획 재시작은 `system/server/restart`로 요청하고 새 연결에서 `system/server/status`와 `system/bus/status`로 상태를 확인한다. 구체적인 PDO 읽기 경로와 장치별 지원 범위는 시험 시 확인한다. [Motion Server Interface 사양](../design/orchestrator/modules/motion-server-interface.md)
+공통 Stop의 축 정지는 `system/axes/stop`, 전체 Servo Off는 `system/axes/disable`을 사용한다. 계획 재시작은 `system/server/restart`로 요청하고 새 연결에서 `system/server/status`와 `system/bus/status`로 상태를 확인한다. PDO 확인은 `system/axis/param_read`를 사용한다. [Motion Server Interface 사양](../design/orchestrator/modules/motion-server-interface.md)
 
 ### 10.2 통신·Feedback
 
@@ -504,7 +501,6 @@ Motion Server Interface의 `request_id`는 같은 TCP 연결에서 요청을 suc
 | 상황 | 처리 |
 |---|---|
 | 비계획 소켓·Heartbeat 연결 종료 | Orchestrator 통신 Fault, 신규 동작 차단, 실행·반복·대기 명령 취소 |
-| PDO 적용을 위한 계획된 재시작 | Init에서 재연결 대기, 일반 운전 명령 차단. 재연결·검증 결과에 따라 §9.2의 상태 전이 적용 |
 | Diagnostics의 계획된 재시작 | Init에서 새 연결을 기다리고 서버 초기화·버스·장치 준비를 검증한다. 검증 성공 시 Ready, 재연결 시간 초과 또는 확인 실패 시 Fault. §12.4 참조 |
 | 제어권 소유 연결 종료 | 기존 서버가 전체 구성 축 지령 정리·Disable/Quick Stop 후 제어권 해제 |
 | 비소유 연결 종료 | 해당 종료만으로 축 동작 변경 없음 |
@@ -609,7 +605,7 @@ DT와 Sync 모두 유효한 가상 상태만 보낸다. 기본 송신 주기는 
 | 연결·제어권 | Motion Server 연결·제어권 상태, 명시적 획득·반납 |
 | 공통 버튼 | Stop, 전체 Servo Off, 초기화, Fault 해제. 화면 전환 후에도 하단에 유지 |
 
-공통 상태·모드 선택·화면 탐색과 하단 공통 조작을 고정 프레임에 둔다. 가운데는 운전(Manual/Auto), Recipe, Device Setup, Diagnostics 작업 화면을 표시한다. 화면을 전환해도 승인된 운전 모드가 유지된다. HMI는 1920×1020 가로 화면을 주 화면으로 사용하고 작은 폭에는 반응형 레이아웃을 적용한다.
+공통 상태·모드 선택·화면 탐색과 하단 공통 조작을 고정 프레임에 둔다. 가운데는 운전(Manual/Auto), Recipe, Device Setup, Diagnostics 작업 화면을 표시한다. 화면을 전환해도 승인된 운전 모드가 유지된다. HMI는 Galaxy Tab S8 Ultra(2960×1848) 가로 화면을 기준으로 하고 작은 폭에는 반응형 레이아웃을 적용한다.
 
 HMI는 명령을 HTTP로 보내고 같은 요청의 응답으로 접수·거절을 확인한다. 거절 시 현재 상태와 이유를 표시한다. 명령별 완료·실패·취소는 Orchestrator 내부에서 처리하고, HMI는 WebSocket으로 받은 현재 상태를 표시한다. HMI 명령 API에는 `request_id`를 사용하지 않는다. 일반 수동 조작과 공통 정지·복구 요청을 구분한다.
 
@@ -629,7 +625,7 @@ Snapshot에는 시스템 상태와 운전 모드, 수동 조작 소스와 Motion
 | Manual Control · M1 | 축 위치·Servo·Homing·Fault, Servo 축별·전체, Jog, PP 축별·선택 축, Homing, Loader별 Unload/Load·센서·출력·정지 확인 | Pendant 선택 시 HMI 일반 조작을 비활성화하고 상태 표시를 유지한다. Pendant Loader 선택은 L1/R1의 대상에 적용한다. |
 | Recipe | 새로 만들기·불러오기·저장·다른 이름 저장, P1~P10 표, 사용 포인트 수 설정, 티칭, 이동 조건, 변경·입력 오류 | 좌표·Dwell은 표, 축별 조건은 선택 행 상세. 편집은 Ready, 위치 등록은 Manual·Ready·정지 |
 | Device Setup · M1 | X·Y·Z·Loader1·Loader2의 실제·가상 매핑, 피드백 유효 여부, 정지·Fault, Sync 전환 차단 대상과 사유, 양방향 Parameter Sync와 Parameter Save | 현재 적용된 Axis Index와 실린더별 I/O ID·슬롯·채널을 읽기 전용으로 표시한다. 매핑 변경은 시험별 설정 파일에서 관리한다. 파라미터 비교, 적용 후 읽기 확인, 적용 차단 사유와 별도 저장 결과를 표시한다. |
-| Device Setup · M2 | PDO 구성, State Alignment, 작업 상태 | 실행 조건과 결과 확인은 9장을 따른다. |
+| Device Setup · M2 | PDO 조회·비교, State Alignment, 작업 상태 | 실행 조건과 결과 확인은 9장을 따른다. |
 | Diagnostics | 연결·EtherCAT·제어권, 실제·가상 축·I/O 비교, Fault 상세·복구 안내, 이벤트 이력과 Motion Server 재시작 | 조회는 모든 상태에서 가능하다. 재시작은 연결·제어권, 전체 버스 축 정지·Servo Off와 운전 Loader 정지를 확인한 뒤 실행한다. |
 
 M1은 고정 프레임, Manual, Device Setup의 조회·Parameter Sync·Parameter Save, Diagnostics를 제공한다. Auto 운전과 Recipe 작업 화면은 M2에 연결한다. 초기화와 Motion Server 재시작은 별도 작업이다. HMI가 최신 상태를 받는 동안 Motion Server 단절 상태에서 초기화를 요청할 수 있다. 통신 단절·Fault·초기화 시 HMI는 진행 중인 Jog 유지 입력을 해제한다.
@@ -647,7 +643,7 @@ M1은 고정 프레임, Manual, Device Setup의 조회·Parameter Sync·Paramete
 
 System Controller는 연결·제어권, 다른 작업의 종료, DT/Sync와 무관한 전체 버스 축의 정지·Servo Off 및 등록된 운전 Loader의 정지를 확인한다. HMI는 재시작 대상과 연결·제어권 해제를 안내하고 사용자 확인을 받는다.
 
-재시작 동안 Init에서 일반 운전을 차단한다. HMI는 재연결 대기, 서버 초기화·버스·유효한 피드백 확인과 결과를 표시한다. 기본 대기 한도는 15초이며 `DT_RESTART_SECONDS`로 설정한다. 검증 성공 시 Ready로 전환하고 Target Mode를 유지한다. 재연결 시간 초과 또는 검증 실패 시 Fault로 전환한다. 운전은 제어권을 다시 획득한 뒤 새 지령으로 시작한다. PDO 적용 재시작의 설정 일치 검증은 §9.2를 따른다.
+재시작 동안 Init에서 일반 운전을 차단한다. HMI는 재연결 대기, 서버 초기화·버스·유효한 피드백 확인과 결과를 표시한다. 기본 대기 한도는 15초이며 `DT_RESTART_SECONDS`로 설정한다. 검증 성공 시 Ready로 전환하고 Target Mode를 유지한다. 재연결 시간 초과 또는 검증 실패 시 Fault로 전환한다. 운전은 제어권을 다시 획득한 뒤 새 지령으로 시작한다.
 
 ## 13. Pendant 기능 및 설정
 
@@ -673,7 +669,7 @@ System Controller는 연결·제어권, 다른 작업의 종료, DT/Sync와 무�
 | 모드 전환·설정 실행 | 4개 Pendant 모드 순환, State Alignment 실행, Parameter Sync의 축·방향 선택·비교·적용 |
 | 자동 운전 | HMI에서 선택한 Auto 모드·저장 Recipe의 Auto Start |
 
-일반 수동 동작은 Manual·Control Source=Pendant에서 수행한다. Auto Start는 수동 Control Source를 Pendant로 바꾸는 조건을 추가하지 않는다. 초기화는 모든 상태에서 요청 가능하며 Init 중 중복 실행을 시작하지 않는다. Pairing·Alignment는 9장의 조건을 따른다. Recipe 이름·좌표 직접 편집과 PDO 상세·장치 ID 설정은 HMI 기능으로 제공한다.
+일반 수동 동작은 Manual·Control Source=Pendant에서 수행한다. Auto Start는 수동 Control Source를 Pendant로 바꾸는 조건을 추가하지 않는다. 초기화는 모든 상태에서 요청 가능하며 Init 중 중복 실행을 시작하지 않는다. Pairing·Alignment는 9장의 조건을 따른다. Recipe 이름·좌표 직접 편집, PDO 확인 및 장치 ID 설정은 HMI 기능으로 제공한다.
 
 현재 DT Manual 기본 매핑은 L2 Servo Enable, L1 Unload, R1 Load, ○(Circle) 공통 Stop이다. 스틱이 중립이면 L2 입력과 관계없이 L1·R1의 새 버튼 입력 한 번으로 Loader를 조작한다. 두 버튼을 동시에 누르면 Loader 지령을 발행하지 않는다. Pendant 연결이나 소스 전환 후 중립을 지나야 일반 입력을 받는다. Jog/PV 조작 중 연결이 끊기면 정지시키고 복구 후에는 새 입력으로 움직인다.
 
@@ -725,7 +721,7 @@ LED 밝기 기본값은 35%다. 저주파·고주파 모터의 기본 세기는 
 | CHK-11 | M2 충돌 | 모드별 Stop/Fault 및 사용자 복구. 단순 Digital Twin 단절과 구분 |
 | CHK-12 | 표시·햅틱 | 마지막 수신값 표시, 시스템 상태로 햅틱 미발생, 축 Feedback 기반 피드백 |
 | CHK-13 | M1 Device Setup과 Sync 전환 | 실제·가상 매핑, 피드백 유효성, 정지·Fault와 Sync 전환 차단 대상·사유 확인 |
-| CHK-14 | M1 HMI·Motion Server 복구 | 1920×1020 및 작은 화면, 초기화·계획 재시작, 통신 복구 후 Target Mode 유지와 새 제어권·지령 확인 |
+| CHK-14 | M1 HMI·Motion Server 복구 | Galaxy Tab S8 Ultra(2960×1848) 가로 화면 및 소형 세로 화면, 초기화·계획 재시작, 통신 복구 후 Target Mode 유지와 새 제어권·지령 확인 |
 | CHK-15 | M1 Omniverse UDP | 기본 50 ms와 설정 가능한 주기, 가상 3축과 두 Loader의 별도 JSON, 중단 후 수신 재개 및 실제 Omniverse의 모델 추종 |
 
 Soft ESC 기반 패키지는 완료했고, 준비된 Motion Server + Soft ESC 환경에서 3축·두 Loader 수동 조작, HMI 및 Motion Server 재연결, Omniverse용 UDP 송신을 검증했다. 에뮬레이터에서 기본 50 ms 설정의 평균 수신 간격 50.11 ms와 두 상태 패킷의 값 변화를 확인했다. 실제 Omniverse의 USD 모델 추종 및 실장비 혼합 Sync 시험은 남아 있다. [통신 단절·복구 검증](../validation/2026-11-30-m1-initialize-motion-reconnect.md) · [Omniverse UDP 검증](../validation/2026-11-30-m1-omniverse-udp.md)
@@ -740,7 +736,6 @@ Soft ESC 기반 패키지는 완료했고, 준비된 Motion Server + Soft ESC �
 | TBD-02 | 공정 위치 | 갠트리 초기 좌표, 복귀 순서, 비간섭 범위, 실제 Loader의 Load/Unload 방향 및 I/O 채널 매핑 |
 | TBD-03 | PV 제한 | DT 가상축과 Sync 실제축 기준 거리 제한의 감속·지연·여유 거리·갱신 주기 및 각 장치의 한계 보호 검증 |
 | TBD-04 | 완료·timeout | 위치 허용오차, PP 등 동작 완료 시 정지 판정, Loader 끝단 유지 회로·모델 검증 및 PP·Homing·Loader·초기화·명령 응답 시간 및 공통 Stop 기본값의 통합 시험 검증 |
-| TBD-05 | PDO 적용 | 새 PDO 구성을 Motion Server의 시작 설정에 반영하는 경로, 재연결 제한 시간, 장치별 지원 범위 및 실제·가상 장치의 재시작 후 통합 검증 |
 | TBD-06 | Digital Twin | USD·I/O 매핑, Loader 중간 표시, 데모 LAN의 UDP 운용 포트 및 Omniverse 수신 측의 순서 역전·유실 처리 |
 | TBD-07 | M2 충돌 전달 | 충돌 JSON 형식, 충돌 대상 이름의 모델 매핑, 짧은 검출의 발행·유지·수신 처리 |
 | TBD-08 | 기능 지원 확인 | 실제 Soft ESC 모델·가상 I/O/PDO 지원과 기존 Motion Server API 연계 확인 |

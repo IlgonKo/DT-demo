@@ -36,6 +36,6 @@ Motion Server의 피드백에는 TCP 연결 상태와 별도로 전체 장치 �
 
 DT/Sync별 대상만 정지 요청을 받도록 축 정지 API와 Loader I/O 동작을 매핑한다. Motion Server `ea7ed1e`에서 HMI 공통 Stop의 축 정지는 `system/axes/stop`, 전체 Servo Off는 `system/axes/disable`을 사용한다.
 
-PDO 설정 변경 후 `system/server/restart`로 서버 초기화를 요청한다. Motion Server는 설정을 다시 읽고, CMMT의 PDO Mapping·Assignment를 PRE-OP에서 적용하고 읽어 확인한다. 재시작 요청의 응답은 접수 여부를 나타낸다. 재연결 후 `system/server/status`, `system/bus/status`와 PDO 검증 결과를 Device Manager에 제공한다. PDO 검증 결과를 가져오는 구체적인 경로는 구현 시 확인한다.
+Device Setup의 PDO 확인은 `system/axis/param_read`로 실제·가상 축의 Assignment와 Mapping을 읽는다.
 
 Motion Server의 동작 중 명령 거부 기능은 추가 예정으로 기록한다. 통합 대상 버전에 포함된 기존 기능을 사용한다. 기존 Python 클라이언트 재사용 범위, 구체적인 명령 스키마와 응답 시간은 구현 단계에서 확인한다. [시스템 사양 §10](../../../specifications/DT_Demo_System_Specification.md#10-motion-server-인터페이스-및-시간-관리)

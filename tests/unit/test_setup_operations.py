@@ -209,13 +209,26 @@ class DeviceSetupTest(unittest.IsolatedAsyncioTestCase):
             return {'value': values[index, subindex]}
 
         self.devices.motion.request.side_effect = read
-        self.controller.configure_devices('pdo_compare', 'X', 'physical')
+        self.controller.configure_devices('pdo_compare', 'X')
         await self.controller.task
         result = self.controller.setup_operation['result']
-        self.assertEqual(result['source'], result['target'])
-        self.assertEqual(result['source']['RxPDO'], [{
+        self.assertEqual(result['physical'], result['virtual'])
+        self.assertEqual(result['matches'], {'RxPDO': True, 'TxPDO': True})
+        self.assertEqual(result['physical']['RxPDO'], [{
             'assignment': '0x1600', 'bits': 48, 'mapping': ['0x6040:00 (16 bit)', '0x607A:00 (32 bit)'],
         }])
+
+        def reordered(command, axis, index, subindex, **fields):
+            if axis == 3 and index == 0x1600 and subindex in (1, 2):
+                subindex = 3 - subindex
+            return read(command, axis, index, subindex, **fields)
+
+        self.devices.motion.request.side_effect = reordered
+        self.controller.configure_devices('pdo_compare', 'X')
+        await self.controller.task
+        result = self.controller.setup_operation['result']
+        self.assertEqual(result['physical']['RxPDO'][0]['bits'], result['virtual']['RxPDO'][0]['bits'])
+        self.assertEqual(result['matches'], {'RxPDO': False, 'TxPDO': True})
 
     async def test_pendant_parameter_apply_requires_preview_for_current_axis_and_direction(self):
         self.controller.change_source('Pendant')

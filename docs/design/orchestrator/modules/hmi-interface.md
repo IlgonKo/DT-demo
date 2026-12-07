@@ -20,7 +20,7 @@ HMI에서 Jog/PV 조작 입력이 끊기면 진행 중인 해당 동작을 Orche
 
 ## 화면과 조작
 
-1920×1020 가로 태블릿을 주 화면으로 삼고 하나의 반응형 HMI를 사용한다. 고정 프레임은 상단 상태·모드·화면 탐색과 하단 공통 조작으로 구성한다. 중앙 작업 화면에 따라 고정 프레임의 조작 위치는 달라지지 않는다.
+Galaxy Tab S8 Ultra(2960×1848) 가로 화면을 기준으로 하나의 반응형 HMI를 사용한다. 고정 프레임은 상단 상태·모드·화면 탐색과 하단 공통 조작으로 구성한다. 중앙 작업 화면에 따라 고정 프레임의 조작 위치는 달라지지 않는다.
 
 | 고정 영역 | 표시·조작 |
 |---|---|
@@ -38,7 +38,7 @@ Sync 전환 요청이 거절되면 조건을 충족하지 못한 대상과 사�
 | Manual Control | 축 위치·Servo·Homing·Fault, Servo 축별·전체, Jog, PP 축별·선택 축, 축별 Homing, Loader 조작·센서·출력, HMI/Pendant 선택과 Pendant 설정 | HMI Control Source에서 일반 수동 조작. Pendant 선택 시 조작 비활성, 상태 표시 유지 |
 | Recipe | 새로 만들기·불러오기·저장·다른 이름 저장, P1~P10 표, 사용 포인트 수 설정, 티칭, 이동 조건, 변경·입력 오류 | 좌표·Dwell은 표, 축별 조건은 선택 행 상세. 편집은 Ready, 위치 등록은 Manual·Ready·정지 |
 | Device Setup · M1 | X·Y·Z·Loader1·Loader2의 실제·가상 매핑, 피드백 유효 여부·정지·Fault, Sync 전환 차단 대상과 사유, 양방향 Parameter Sync와 **Parameter Save** | 현재 적용된 Axis Index와 실린더별 I/O ID·슬롯·채널을 조회한다. 매핑 변경은 시험 구성 파일에서 관리한다. 파라미터 비교, 적용 후 읽기 확인, 적용 차단 사유와 별도 저장 결과를 표시한다. |
-| Device Setup · M2 | PDO 구성, State Alignment, 작업 상태 | 실행은 [Device Manager](device-manager.md#parameterpdo-pairing과-state-alignment)가 맡는다. |
+| Device Setup · M2 | PDO 확인, State Alignment, 작업 상태 | 실행은 [Device Manager](device-manager.md)가 맡는다. |
 | Diagnostics | 연결·EtherCAT·제어권, 실제·가상 축·I/O 비교, Fault 상세·복구 안내, 이벤트 이력, 서비스 관리의 Motion Server 재시작 | 모든 상태에서 조회 가능. 재시작은 허용 조건 충족 시 사용자 확인 후 실행한다. |
 
 M1은 고정 프레임, Manual 운전, Device Setup의 조회·Parameter Sync·Parameter Save와 Diagnostics의 기본 상태·Motion Server 재시작을 제공한다. Auto 운전과 Recipe 작업 화면은 M2에 연결한다.
@@ -65,7 +65,7 @@ Motion Server가 버스 단절 또는 초기화 실패를 보고하고 유효한
 
 계획된 재시작 동안 Init 상태로 일반 운전을 차단한다. HMI는 재시작 중, 재연결 대기, 서버·버스·장치 피드백 확인과 결과를 표시한다. 재시작 후 Target Mode를 유지한다. 운전 준비가 완료되면 제어권을 다시 획득하고 새 지령으로 운전한다. 새 연결이나 정상 서버·버스가 확인되지 않으면 재시작 확인 실패를 표시하고 시스템을 Fault로 전환한다.
 
-PDO 적용 중 Motion Server가 재시작하는 동안 Device Setup에 `PDO 적용 중 · Motion Server 재연결 대기`를 표시하고 일반 운전 조작을 비활성화한다. 재연결과 검증이 끝나면 작업 상태를 갱신하고 실패 시 사유를 표시한다.
+PDO 확인에서는 X·Y·Z 중 축을 선택해 실제·가상 RxPDO·TxPDO Assignment와 Mapping을 나란히 보고 일치 여부를 확인한다.
 
 수동 화면에서 Loader1·Loader2의 Unload(초기 끝단)와 Load 버튼, 센서·밸브 출력, 현재 감지한 끝단과 공통 Stop 정지 확인을 각각 표시한다. Loader 이동 버튼은 HMI가 조작 소스이고 제어권과 유효한 Loader 피드백을 확보한 Ready 상태에서 활성화된다. **Pendant 설정**의 단축 대상과 Pendant Loader는 각각 DualSense와 같은 선택 상태를 사용한다. DualSense에서 대상을 순환 선택하면 HMI에 반영한다. [Pendant 기본 키맵](pendant-interface.md#dualsense-기본-키맵)
 

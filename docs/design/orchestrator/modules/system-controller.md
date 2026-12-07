@@ -26,7 +26,7 @@ Init은 설정·통신·장치 준비 확인, Ready는 운전 요청 대기, Run
 | Init → Ready | 필수 초기화·통신·장치 정지·현재 모드 준비 확인, 운전 차단 Fault 없음 |
 | Ready → Running | 유효한 동작 요청과 실행 조건 충족 |
 | Running → Ready | 전체 동작·운전 종료 또는 통상 정지 완료 |
-| Ready → Init | PDO 적용으로 Motion Server의 계획된 재시작 시작 |
+| Ready → Init | Diagnostics에서 승인된 Motion Server 계획 재시작 시작 |
 | Init / Ready / Running → Fault | 운전 차단 이상 또는 초기화 후 필수 확인 실패 |
 | Fault → Ready | 원인 해소, 필요한 장치 Reset, 사용자 확인, 정지·준비 상태 확인 |
 | 모든 상태 → Init | 사용자 초기화 요청. 제한 시간 정지 시도 후 Init 진행 |
@@ -60,7 +60,7 @@ Stop 접수 이후 들어온 기존 완료 보고는 완료 횟수 집계, 다�
 
 Motion Server 소켓 종료 또는 Heartbeat 단절이 비계획적으로 발생하면 통신 Fault로 처리한다. 신규 동작을 막고 실행·반복·대기 지령을 취소한다. 재연결 후 마지막으로 적용이 확인된 Target Mode(DT/Sync)를 유지하고, 해당 모드의 운전 대상 범위에서 정지와 복구 준비를 확인한다. 제어권은 HMI에서 새로 요청하며 운전을 시작하려면 복구·준비 확인과 새 명령이 필요하다.
 
-PDO 적용을 위해 Motion Server를 재시작하면 계획된 연결 종료 후 Init을 유지하며 일반 운전 명령을 차단한다. Device Manager의 PDO 적용 검증과 현재 모드의 준비 상태 확인이 성공하면 Ready로 전환한다. 제한 시간 내 재연결하지 못하거나 검증에 실패하면 PDO 적용 실패 사유를 기록하고 Fault로 전환한다. Target Mode 유지와 제어권 재요청에는 동일한 재연결 정책을 적용한다.
+Diagnostics에서 Motion Server를 재시작하면 계획된 연결 종료 후 Init을 유지하며 일반 운전 명령을 차단한다. 재시작과 운전 복구 상태는 [Diagnostics 사양](hmi-interface.md#diagnostics의-motion-server-재시작)을 따른다.
 
 Diagnostics의 명시적 Motion Server 재시작에도 계획된 단절 정책을 적용한다. 연결·제어권, 다른 작업 중 여부와 전체 버스 축 정지·Servo Off, 등록된 운전 Loader의 정지를 접수 조건으로 확인한다. 새 연결에서 서버 초기화, 버스, 유효한 피드백과 장치 정지·Servo 상태를 확인해 Ready 또는 Fault로 전환한다.
 

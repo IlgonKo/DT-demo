@@ -298,8 +298,8 @@ class SystemController:
                            and (axis, side) == (self.pendant_parameter_axis, self.pendant_parameter_side)))
             if self.source != 'Pendant' or not self.pendant_input_neutral or not allowed:
                 raise CommandRejected('Pendant 모드와 대상, L2 해제 및 스틱 중립을 확인하세요.')
-        if action not in SETUP_ACTIONS or (action != 'alignment' and
-                                          (axis not in AXES or side not in SIDES['Sync'])):
+        if (action not in SETUP_ACTIONS or (action != 'alignment' and axis not in AXES)
+                or (action not in {'alignment', 'pdo_compare'} and side not in SIDES['Sync'])):
             raise CommandRejected('Device Setup 작업과 대상 축 또는 방향을 지정하세요.')
         issues = self.setup.issues(axis, side if action in {'parameter_save', 'parameter_edit'} else None,
                                    alignment=action == 'alignment')
@@ -607,7 +607,7 @@ class SystemController:
                     await self.setup.save_parameters(name, side)
                 elif action == 'pdo_compare':
                     progress('PDO Assignment와 Mapping 읽는 중')
-                    result = await self.setup.compare_pdo(name, side)
+                    result = await self.setup.compare_pdo(name)
                 else:
                     result = await self.setup.align(progress, servo_off_after=self.source == 'Pendant')
         except (ConnectionError, MotionRejected, ValueError, RuntimeError, TimeoutError) as error:

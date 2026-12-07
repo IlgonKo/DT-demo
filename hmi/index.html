@@ -173,20 +173,16 @@
             <button type="button" class="setup-review-link" id="show-parameter-result" aria-controls="setup-parameter-workspace" hidden>비교 결과 보기</button>
           </section>
           <section class="panel setup-operations" aria-labelledby="setup-pdo-title">
-            <div class="panel-heading"><h3 id="setup-pdo-title">PDO Sync</h3></div>
+            <div class="panel-heading"><h3 id="setup-pdo-title">PDO 확인</h3></div>
             <div class="mode-controls">
               <label class="mode-field">대상 축
                 <select id="setup-pdo-axis"><option>X</option><option>Y</option><option>Z</option></select>
-              </label>
-              <label class="mode-field">비교 방향
-                <select id="setup-pdo-direction"><option value="physical">실제 → 가상</option><option value="virtual">가상 → 실제</option></select>
               </label>
             </div>
             <div class="actions setup-buttons">
               <button type="button" id="pdo-compare" disabled>PDO 비교</button>
             </div>
             <ul id="setup-pdo-blockers" class="reason-list" hidden></ul>
-            <p class="reading-context">PDO 적용에는 Motion Server 시작 설정을 갱신하는 연동이 필요합니다.</p>
             <p id="setup-pdo-feedback" class="setup-command-feedback" role="status"></p>
             <p id="setup-pdo-state" role="status" hidden></p>
             <div id="setup-pdo-result" class="axis-table setup-operation-result" hidden></div>
