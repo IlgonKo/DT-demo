@@ -10,6 +10,7 @@ DT Demo와 Omniverse는 UDP로 JSON 평문을 교환한다. M1에서는 Device M
 |---|---|---|
 | M1 | DT Demo → Omniverse | 가상 X·Y·Z 위치 및 Loader1·Loader2의 센서·밸브 출력 |
 | M2 | Omniverse → DT Demo | 충돌 검출·해소 결과. JSON 형식은 M2에서 정의 |
+| M3 | DT Demo → Omniverse | 실제 장비의 Fault 발생·해제. JSON 형식은 M3에서 정의 |
 
 M1에서는 수동 운전 중 X부터 Y·Z와 Loader1·Loader2까지 동작 추종을 검증한다. Loader 양단 센서가 OFF일 때 추정한 중간 위치는 시각화에 사용한다. M2에서는 Auto 운전 중 Follow를 회귀 검증하고 충돌 경로를 통합한다.
 
@@ -81,3 +82,9 @@ UDP 목적지를 설정한 경우 DT Demo가 시작되면 송신을 시작한다
 충돌 검출·해소는 Omniverse에서 구현하고 DT Demo로 전달한다. 충돌 JSON의 메시지 종류·필드, 충돌 대상 이름의 모델 매핑과 짧은 검출의 전달 방식은 M2에서 정의한다.
 
 유효한 충돌 검출은 System Controller의 모드별 공통 Stop·Fault로 연계한다. 유효한 해소는 작업자가 Fault를 해제할 수 있는 복구 조건에 포함한다. 충돌 감시 미수신과 무효 결과는 HMI에 감시 상태로 표시한다. 첫 M2 충돌 시험은 위치를 확인할 수 있는 가상 축과 Loader 끝단을 사용한다. [시스템 사양 §11](../../../specifications/DT_Demo_System_Specification.md#11-digital-twin-udpjson-인터페이스)
+
+## 실제 장비 Fault 표시 · M3
+
+DT Demo는 Motion Server가 보고한 실제 장비의 Fault를 Device Manager의 실제 장치 매핑과 논리 이름으로 식별해 Omniverse에 전달한다. Omniverse는 해당 DT 장치에 실제 장비의 Fault임을 표시한다. 실제 장비의 Fault 해제가 확인되면 표시를 갱신한다.
+
+제어와 Fault Reset은 기존 Orchestrator·Motion Server 경로를 따른다. 표시 대상 Fault, JSON 필드와 구체적인 시각 표현은 M3에서 Omniverse 담당자와 정의한다. [M3 완료 기준](../../../planning/orchestrator-implementation-plan.md#96-m3-acceptance-criteria)

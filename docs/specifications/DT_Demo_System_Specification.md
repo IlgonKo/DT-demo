@@ -37,7 +37,7 @@
 |---|---|---|
 | M1 | 2026-12-11 | HMI·Pendant DT/Sync 수동 운전, Device Setup 조회, Parameter Sync·Parameter Save, Stop·Fault·초기화·복구, Omniverse 가상 축·Loader 동작 추종 |
 | M2 | 2026-12-30 | 티칭·Recipe, Auto·Repeat, PDO Pairing·State Alignment, Omniverse 충돌 검출·해소 JSON 정의와 통합 시험 |
-| M3 | 2027년 1월 말 | 기존 CMMT-AS FMU의 ovFMI 실행, Soft ESC 양방향 중계와 Time Gear 검증. §16 참조 |
+| M3 | 2027년 1월 말 | 기존 CMMT-AS FMU의 ovFMI 실행, Soft ESC 양방향 중계, Time Gear 및 DT의 실제 장비 Fault 표시. §16 참조 |
 
 단계별 일정은 목표다. 실장비와 Omniverse 담당자의 시험 가능 일정은 통합 시 확인한다. [개발 계획](../planning/orchestrator-implementation-plan.md)
 
@@ -538,6 +538,7 @@ DT Demo와 Omniverse는 UDP로 JSON 평문을 교환한다. M1에서는 DT Demo�
 |---|---|---|
 | M1 | DT Demo → Omniverse | Soft ESC의 가상 축 위치와 Loader I/O 상태 |
 | M2 | Omniverse → DT Demo | 충돌 검출·해소 결과. JSON 형식은 M2에서 정의 |
+| M3 | DT Demo → Omniverse | 실제 장비의 Fault 발생·해제 상태. JSON 형식은 M3에서 정의 |
 
 가상 축과 Loader 상태는 같은 Omniverse 수신 포트로 각각 별도의 UDP 패킷을 보낸다. 두 JSON은 `op`에 `publish`를 지정하고 `topic`과 `type`으로 상태를 구분한다. `msg`에 상태를 담는다. 두 패킷의 `msg.header`는 ROS 2 Header 구조를 따르며, `stamp`는 `sec`와 `nanosec`로 구성한다. M1에서는 `frame_id`를 빈 문자열로 둔다. DT Demo의 `DT_OMNIVERSE_HOST`와 `DT_OMNIVERSE_PORT`에 목적지를 설정한다. [Omniverse Interface 사양](../design/orchestrator/modules/omniverse-interface.md)
 
@@ -756,5 +757,7 @@ Soft ESC 기반 패키지는 완료했고, 준비된 Motion Server + Soft ESC �
 목표는 2027년 1월 말이다. 기존 CMMT-AS Drive FMU의 파일·FMI 방식·변수·단위 및 대상 OS와 Kit/Isaac Sim·ovFMI 호환성을 확인한 뒤 Omniverse에서 초기화·Step·Reset과 단일 축 연동을 검증한다.
 
 Soft ESC는 기존 Motion Server·EtherCAT의 지령을 Omniverse FMU로 전달하고 모델 위치·속도·도달 피드백을 제어 환경에 반환한다. 단일 축 PP의 완료, Stop·Fault와 재초기화를 첫 통합 범위로 삼는다.
+
+실제 장비에서 Fault가 발생하면 Motion Server 진단·피드백과 Device Manager의 실제 장치 매핑을 사용하여 Omniverse의 대응 DT 장치에 표시한다. 해당 장비의 해제가 확인되면 표시를 갱신한다. DT에서 실제 장비 Fault의 출처를 식별할 수 있어야 한다. 표시 대상과 상세 데이터는 M3 연동 설계에서 확정한다. [Omniverse Interface의 실제 장비 Fault 표시](../design/orchestrator/modules/omniverse-interface.md#실제-장비-fault-표시--m3)
 
 Time Gear는 실시간 통신·Heartbeat·Watchdog을 Wall-clock 기준으로 유지하면서 모델 진행 시간의 기준·감속·가속을 검증한다. 시험 배율·Step 범위와 FMU·PhysX 간 실행 책임은 호환성 및 계측 결과로 확정한다. [M3 개발 및 검증 계획](../planning/orchestrator-implementation-plan.md#9-m3--phase-2--ovfmiomniverse-통합-soft-esc-중계-및-time-gear)
