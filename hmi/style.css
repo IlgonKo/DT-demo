@@ -112,6 +112,20 @@ dd { margin: .14rem 0 0; font-weight: 650; font-variant-numeric: tabular-nums; o
 .manual-input-panel { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: .7rem 1.2rem; padding-block: .75rem; }
 .mode-controls { display: flex; flex-wrap: wrap; align-items: end; gap: .55rem .8rem; }
 .mode-field { display: flex; align-items: center; gap: .45rem; color: var(--muted); font-size: .9rem; }
+.pendant-speed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-self: end;
+  gap: .2rem .6rem;
+  min-height: 3rem;
+  padding: .4rem .75rem;
+  border-radius: .4rem;
+  background: var(--tint);
+  color: var(--muted);
+  font-size: .9rem;
+}
+.pendant-speed output { color: var(--text); font-weight: 700; font-variant-numeric: tabular-nums; }
 
 button, select, input { font: inherit; }
 button, select, input.target {

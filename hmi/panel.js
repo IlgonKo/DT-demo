@@ -556,10 +556,19 @@ function renderPendantStatus(ready) {
   find('pendant-axis').disabled = !ready || mode !== 'Single';
   status.hidden = snapshot.source !== 'Pendant';
   const text = [pendantModes[mode]];
-  if (mode === 'Multi' && Number.isFinite(snapshot.pendant_pv_max_speed)) {
-    text.push(speedFormat.format(snapshot.pendant_pv_scale * 100) + '%',
-      '축당 최대 요청 ' + speedFormat.format(snapshot.pendant_pv_max_speed) + ' mm/s');
+  const speedValue = find('pendant-speed-value');
+  const {pendant_pv_scale: scale, pendant_pv_max_speed: maxSpeed} = snapshot;
+  let speed = '—';
+  if (mode === 'Single') {
+    speed = '저속 (Jog Low)';
+  } else if (mode === 'Multi' && Number.isFinite(scale) && Number.isFinite(maxSpeed)) {
+    const setting = speedFormat.format(scale * 100) + '%';
+    const limit = speedFormat.format(maxSpeed) + ' mm/s';
+    speed = setting + ' · ' + limit;
+    if (document.body.dataset.page !== 'manual-control') text.push(setting, '축당 최대 요청 ' + limit);
   }
+  find('pendant-speed-setting').hidden = mode !== 'Single' && mode !== 'Multi';
+  if (speedValue.value !== speed) speedValue.value = speed;
   if (mode === 'ParameterSync') {
     const axis = snapshot.pendant_parameter_axis;
     const side = snapshot.pendant_parameter_side;

@@ -94,7 +94,7 @@ class PendantOutputTest(unittest.TestCase):
         self.device.set_led.assert_called_once_with((0, 63, 63))
         self.output.update(self.device, OutputIntent('moving', False, True), 0.1)
         self.output.update(self.device, OutputIntent('moving', False, True), 0.2)
-        self.device.rumble.assert_called_once_with(0.05, 0.10, 0)
+        self.device.rumble.assert_called_once_with(0.05, 0.10, 1000)
         self.output.update(self.device, OutputIntent('fault', True, True), 0.3)
         self.device.set_led.assert_called_with((89, 0, 0))
         self.output.update(self.device, OutputIntent('fault', True, True), 0.6)
@@ -102,9 +102,40 @@ class PendantOutputTest(unittest.TestCase):
         self.output.update(self.device, OutputIntent('fault', True, True), 2.4)
         self.output.update(self.device, OutputIntent('fault', True, False), 2.5)
         self.assertEqual(self.device.rumble.call_args_list, [
-            call(0.05, 0.10, 0), call(0.80, 1.00, 2000), call(0.05, 0.10, 0),
+            call(0.05, 0.10, 1000), call(0.80, 1.00, 2000), call(0.05, 0.10, 1000),
         ])
         self.device.stop_rumble.assert_called_once_with()
+
+    def test_axis_and_loader_rumble_remains_active_during_sustained_movement(self):
+        for intent, strengths in (
+            (OutputIntent('moving', False, True), (0.05, 0.10)),
+            (OutputIntent('authority', False, False, True), (0.30, 0.40)),
+        ):
+            with self.subTest(intent=intent):
+                device = Mock()
+                output = PendantOutput({})
+                expiration = 0.0
+                now = 0.0
+
+                def rumble(low, high, duration):
+                    nonlocal expiration
+                    self.assertEqual((low, high), strengths)
+                    self.assertGreater(duration, 0)
+                    expiration = now + duration / 1000
+
+                device.rumble.side_effect = rumble
+                for tick in range(501):
+                    now = tick * 0.02
+                    if tick:
+                        self.assertLess(now, expiration)
+                    output.update(device, intent, now)
+                self.assertGreater(device.rumble.call_count, 10)
+                self.assertLess(device.rumble.call_count, 50)
+                output.update(device, OutputIntent('authority', False), 10.01)
+                device.stop_rumble.assert_called_once_with()
+                count = device.rumble.call_count
+                output.update(device, OutputIntent('authority', False), 11.01)
+                self.assertEqual(device.rumble.call_count, count)
 
     def test_feedback_loss_stops_rumble_and_does_not_replay_latched_fault(self):
         self.output.update(self.device, OutputIntent('authority', False, False), 0)
@@ -126,8 +157,8 @@ class PendantOutputTest(unittest.TestCase):
         self.output.update(self.device, OutputIntent('moving', False, True), 2.6)
         self.output.update(self.device, OutputIntent('authority', False, False), 2.7)
         self.assertEqual(self.device.rumble.call_args_list, [
-            call(0.05, 0.10, 0), call(0.30, 0.40, 0), call(0.80, 1.00, 2000),
-            call(0.30, 0.40, 0), call(0.05, 0.10, 0),
+            call(0.05, 0.10, 1000), call(0.30, 0.40, 1000), call(0.80, 1.00, 2000),
+            call(0.30, 0.40, 1000), call(0.05, 0.10, 1000),
         ])
         self.device.stop_rumble.assert_called_once_with()
 
@@ -137,7 +168,7 @@ class PendantOutputTest(unittest.TestCase):
             self.output.update(self.device, OutputIntent('moving', False, True), 0.1)
             self.output.clear(self.device)
         self.assertEqual(len(logs.output), 1)
-        self.device.rumble.assert_called_once_with(0.05, 0.10, 0)
+        self.device.rumble.assert_called_once_with(0.05, 0.10, 1000)
         self.device.stop_rumble.assert_called_once_with()
         self.device.set_led.assert_called_with((0, 0, 0))
 

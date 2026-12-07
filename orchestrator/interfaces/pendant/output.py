@@ -6,6 +6,8 @@ from orchestrator.devices.device_manager import AXES
 
 
 LOG = logging.getLogger(__name__)
+MOTION_RUMBLE_DURATION_MS = 1000
+MOTION_RUMBLE_REFRESH_SECONDS = 0.25
 LIGHT_STATES = {
     'fault': ('#FF0000', 500),
     'warning': ('#FFB400', 1000),
@@ -106,8 +108,10 @@ class PendantOutput:
         if type(duration) is not int or duration <= 0:
             raise ValueError('haptics.alarm.duration_ms must be a positive integer')
         self.rumble_effects = {
-            'motion': (*rumble_strength(haptics.get('motion', {}), 'motion', 0.05, 0.10), 0),
-            'loader': (*rumble_strength(haptics.get('loader', {}), 'loader', 0.30, 0.40), 0),
+            'motion': (*rumble_strength(haptics.get('motion', {}), 'motion', 0.05, 0.10),
+                       MOTION_RUMBLE_DURATION_MS),
+            'loader': (*rumble_strength(haptics.get('loader', {}), 'loader', 0.30, 0.40),
+                       MOTION_RUMBLE_DURATION_MS),
             'alarm': (*rumble_strength(alarm, 'alarm', 0.80, 1.00), duration),
         }
         self.previous_axis_fault = None
@@ -116,6 +120,7 @@ class PendantOutput:
         self.light_since = 0.0
         self.applied_color = None
         self.rumble_mode = 'off'
+        self.rumble_refresh_at = 0.0
         self.alarm_until = 0.0
 
     def update(self, joystick, intent, now):
@@ -152,12 +157,15 @@ class PendantOutput:
             mode = 'motion'
         else:
             mode = 'off'
-        if mode == self.rumble_mode:
+        continuous = mode in ('motion', 'loader')
+        if mode == self.rumble_mode and (not continuous or now < self.rumble_refresh_at):
             return
         if mode == 'off':
             self.invoke(joystick, 'stop_rumble')
         else:
             self.invoke(joystick, 'rumble', *self.rumble_effects[mode])
+        if continuous:
+            self.rumble_refresh_at = now + MOTION_RUMBLE_REFRESH_SECONDS
         self.rumble_mode = mode
 
     def clear(self, joystick):
@@ -168,6 +176,7 @@ class PendantOutput:
         self.light_state = self.applied_color = None
         self.alarm_until = 0.0
         self.rumble_mode = 'off'
+        self.rumble_refresh_at = 0.0
         self.failed_methods.clear()
 
     def invoke(self, joystick, method, *args):
