@@ -1,9 +1,10 @@
 import asyncio
 import json
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, call, patch
 
 from orchestrator.core.system_controller import CommandRejected, SystemController
 from orchestrator.devices.device_manager import DeviceManager
@@ -46,8 +47,8 @@ class SyncRoutingTest(unittest.IsolatedAsyncioTestCase):
         if task:
             await asyncio.gather(task, return_exceptions=True)
 
-    def feed(self, *, positions=None, statuswords=None, valid=True, authority=True, server_fault=None,
-             runtime_state='normal'):
+    def feed(self, *, positions=None, statuswords=None, mode_displays=None, valid=True, authority=True,
+             server_fault=None, runtime_state='normal'):
         health = {'initialized': runtime_state != 'initialization_error', 'runtime_state': runtime_state}
         if server_fault:
             health |= {'diagnostic_level': 'fault', 'representative_diagnostic': {'title': server_fault}}
@@ -58,6 +59,7 @@ class SyncRoutingTest(unittest.IsolatedAsyncioTestCase):
             'actual_positions': [0] * 6 if positions is None else positions,
             'actual_velocities': [0] * 6,
             'statuswords': [0x27] * 6 if statuswords is None else statuswords,
+            'mode_displays': mode_displays,
         })
 
     async def wait_for_request(self, command):
@@ -188,6 +190,125 @@ class SyncRoutingTest(unittest.IsolatedAsyncioTestCase):
         controller.change_source('Pendant')
         self.assertEqual(controller.source, 'Pendant')
         self.devices.motion.request.assert_not_awaited()
+
+    def track_homing_feedback_wait(self):
+        checking = asyncio.Queue()
+        original = self.controller.manual.wait_feedback
+
+        async def wait(*args, **kwargs):
+            checking.put_nowait(asyncio.get_running_loop().time())
+            await original(*args, **kwargs)
+
+        self.controller.manual.wait_feedback = wait
+        return checking
+
+    async def test_home_waits_after_start_ack_and_requires_fresh_mode_feedback(self):
+        motion = self.devices.motion
+        controller = self.controller
+        checking = self.track_homing_feedback_wait()
+        acknowledged = None
+
+        async def request(command, **fields):
+            nonlocal acknowledged
+            await asyncio.sleep(0.02)
+            acknowledged = asyncio.get_running_loop().time()
+            return {}
+
+        motion.request.side_effect = request
+        with patch('orchestrator.operations.manual_controller.HOMING_FIRST_CHECK_SECONDS', 0.05):
+            controller.dispatch('home', axes=('X',))
+            await self.wait_for_request('system/axis/home')
+            self.feed(statuswords=[0x27] * 6, mode_displays=[1] * 6)
+            started = await asyncio.wait_for(checking.get(), 0.5)
+
+        self.assertGreaterEqual(started - acknowledged, 0.05)
+        self.assertEqual(controller.state, 'Running')
+        for mode, word in ((None, 0x8027), (0, 0x8027), (1, 0x8127)):
+            self.feed(statuswords=[0x27, 0x27, word, 0x27, 0x27, 0x27],
+                      mode_displays=[1, 1, mode, 1, 1, 1])
+            await asyncio.sleep(0)
+            self.assertEqual(controller.state, 'Running')
+        self.feed(statuswords=[0x27, 0x27, 0x8027, 0x27, 0x27, 0x27], mode_displays=[1] * 6)
+        await controller.task
+        self.assertEqual(controller.state, 'Ready')
+        motion.request.assert_awaited_once_with('system/axis/home', axis=2)
+
+    async def test_sync_home_waits_for_normal_mode_then_fails_if_actual_axis_is_unreferenced(self):
+        motion = self.devices.motion
+        controller = self.controller
+        checking = self.track_homing_feedback_wait()
+        controller.change_target_mode('Sync')
+        with patch('orchestrator.operations.manual_controller.HOMING_FIRST_CHECK_SECONDS', 0):
+            controller.dispatch('home', axes=('X',))
+            await asyncio.wait_for(checking.get(), 0.5)
+            self.feed(statuswords=[0x27, 0x27, 0x9427, 0x27, 0x27, 0x27],
+                      mode_displays=[1, 1, 6, 3, 3, 3])
+            await asyncio.sleep(0)
+            motion.request.assert_awaited_once_with('system/axis/home', axis=2)
+            self.feed(statuswords=[0x27, 0x27, 0x8027, 0x27, 0x27, 0x27],
+                      mode_displays=[1, 1, 1, 3, 3, 3])
+            await asyncio.wait_for(checking.get(), 0.5)
+            self.feed(mode_displays=[1, 1, 1, 3, 3, 3])
+
+        await self.wait_for_request('system/axes/stop')
+        self.feed()
+        await controller.task
+        self.assertEqual(controller.state, 'Fault')
+        self.assertEqual(controller.fault, 'Homing 실패 · 실제 X 원점 미확인')
+        self.assertEqual(motion.request.await_args_list, [
+            call('system/axis/home', axis=2), call('system/axis/home', axis=5),
+            call('system/axes/stop', axes=[2, 0, 1, 5, 3, 4]),
+        ])
+
+    async def test_home_reports_homing_mode_error_even_if_the_axis_is_referenced(self):
+        controller = self.controller
+        checking = self.track_homing_feedback_wait()
+        with patch('orchestrator.operations.manual_controller.HOMING_FIRST_CHECK_SECONDS', 0):
+            controller.dispatch('home', axes=('X',))
+            await asyncio.wait_for(checking.get(), 0.5)
+            self.feed(statuswords=[0x27, 0x27, 0xA027, 0x27, 0x27, 0x27],
+                      mode_displays=[1, 1, 6, 1, 1, 1])
+
+        await self.wait_for_request('system/axes/stop')
+        self.feed()
+        await controller.task
+        self.assertEqual(controller.fault, 'Homing 실패 · 가상 X Homing Error')
+        self.assertEqual(self.devices.motion.request.await_args_list, [
+            call('system/axis/home', axis=2), call('system/axes/stop', axes=[2, 0, 1]),
+        ])
+
+    async def test_homing_feedback_timeout_uses_the_existing_common_stop(self):
+        controller = self.controller
+        checking = self.track_homing_feedback_wait()
+        controller.motion_timeouts = replace(controller.motion_timeouts, homing=0.12)
+        with patch('orchestrator.operations.manual_controller.HOMING_FIRST_CHECK_SECONDS', 0):
+            controller.dispatch('home', axes=('X',))
+            await asyncio.wait_for(checking.get(), 0.5)
+            self.feed(mode_displays=[1, 1, 6, 1, 1, 1])
+            await self.wait_for_request('system/axes/stop')
+
+        self.feed()
+        await controller.task
+        self.assertEqual(controller.state, 'Fault')
+        self.assertEqual(controller.fault, 'Homing 실패 · 완료 확인 시간 초과')
+        self.assertEqual(self.devices.motion.request.await_args_list, [
+            call('system/axis/home', axis=2), call('system/axes/stop', axes=[2, 0, 1]),
+        ])
+
+    async def test_stop_during_homing_delay_cancels_the_next_sync_axis(self):
+        controller = self.controller
+        motion = self.devices.motion
+        controller.change_target_mode('Sync')
+        controller.dispatch('home', axes=('X',))
+        await self.wait_for_request('system/axis/home')
+        controller.dispatch('stop')
+        await self.wait_for_request('system/axes/stop')
+        self.feed(statuswords=[0x8027] * 6, mode_displays=[1] * 6)
+        await controller.task
+        self.assertEqual(controller.state, 'Ready')
+        self.assertEqual(motion.request.await_args_list, [
+            call('system/axis/home', axis=2), call('system/axes/stop', axes=[2, 0, 1, 5, 3, 4]),
+        ])
 
     async def test_pp_uses_same_targets_and_waits_for_both_sides(self):
         self.controller.change_target_mode('Sync')

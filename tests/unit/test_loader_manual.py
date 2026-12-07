@@ -60,6 +60,19 @@ class LoaderManualTest(LoaderTestCase):
         self.controller = SystemController(self.devices, stop_timeout=0.15)
         self.feed()
 
+    async def test_restart_reports_valve_outputs_separately_from_loader_stop(self):
+        self.feed(coils=(False, True))
+        self.assertTrue(self.devices.loader.stopped)
+        self.assertEqual(self.controller.snapshot()['diagnostics']['restart_blockers'],
+                         ['가상 Loader 밸브 출력 OFF 필요'])
+
+        self.feed(coils=())
+        self.assertEqual(self.controller.snapshot()['diagnostics']['restart_blockers'],
+                         ['가상 Loader I/O 피드백 미확인'])
+
+        self.feed()
+        self.assertEqual(self.controller.snapshot()['diagnostics']['restart_blockers'], [])
+
     async def test_loader_holds_direction_through_completion_and_changes_on_next_move(self):
         with self.assertRaises(CommandRejected):
             self.controller.dispatch('loader', 'Pendant', direction='opposite')

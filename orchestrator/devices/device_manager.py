@@ -41,6 +41,7 @@ class AxisState:
     position: float
     velocity: float
     statusword: int
+    mode_display: int | None = None
 
     @property
     def moving(self):
@@ -243,6 +244,7 @@ class DeviceManager:
         arrays = [sequence_field(feedback, name) for name in
                   ('actual_positions', 'actual_velocities', 'statuswords')]
         self.bus_statuswords = tuple(arrays[2])
+        mode_displays = sequence_field(feedback, 'mode_displays')
         by_side = {}
         for side, mapping in self.axis_mapping.items():
             axes = {}
@@ -251,7 +253,9 @@ class DeviceManager:
                     position, velocity, statusword = (values[index] for values in arrays)
                     if (finite_number(position) and finite_number(velocity)
                             and type(statusword) is int and 0 <= statusword <= 0xFFFF):
-                        axes[name] = AxisState(position, velocity, statusword)
+                        displayed = mode_displays[index] if index < len(mode_displays) else None
+                        axes[name] = AxisState(position, velocity, statusword,
+                                               mode_display=displayed if type(displayed) is int else None)
             by_side[side] = MappingProxyType(axes)
         self.axis_feedback = MappingProxyType(by_side)
         self.loaders = MappingProxyType({
@@ -391,8 +395,12 @@ class DeviceManager:
                 issues.append(f'Axis Index {index} Servo On')
             if not allow_drive_fault and axis.fault:
                 issues.append(f'Axis Index {index} Fault')
-        issues.extend(f'{target_label(*target)} 정지 미확인' for target in self.loader_mappings
-                      if not self.loader_outputs_off(target))
+        for target in self.loader_mappings:
+            loader = self.loaders.get(target)
+            if loader is None:
+                issues.append(f'{target_label(*target)} I/O 피드백 미확인')
+            elif not loader.outputs_off:
+                issues.append(f'{target_label(*target)} 밸브 출력 OFF 필요')
         return issues
 
     async def command_loader(self, direction=None, *, target=None):

@@ -55,7 +55,7 @@ Device Setup의 Parameter 비교 후에는 실제·가상 각각의 현재 값�
 
 ### Diagnostics의 Motion Server 재시작
 
-Diagnostics의 서비스 관리에는 Motion Server 재시작과 진행 상태를 표시한다. 재시작은 고정 조작의 Orchestrator 초기화와 독립된 명시적 요청이다. System Controller는 Motion Server 연결·제어권, 다른 작업의 종료, 현재 DT/Sync에 관계없이 전체 버스 축 정지·Servo Off와 연결된 운전 Loader의 정지 상태를 확인한다. HMI는 적용 대상과 연결·제어권 해제를 표시하고 확인을 받는다.
+Diagnostics의 서비스 관리에는 Motion Server 재시작과 진행 상태를 표시한다. 재시작은 고정 조작의 Orchestrator 초기화와 독립된 명시적 요청이다. System Controller는 Motion Server 연결·제어권, 다른 작업의 종료, 현재 DT/Sync에 관계없이 전체 버스 축 정지·Servo Off와 연결된 Loader의 밸브 출력 두 개가 모두 OFF인지 확인한다. HMI에는 Loader별로 **밸브 출력 OFF 필요** 또는 **I/O 피드백 미확인**을 표시한다. 재시작 확인창에는 적용 대상과 연결·제어권 해제를 표시한다.
 
 Motion Server가 버스 단절 또는 초기화 실패를 보고하고 유효한 버스 피드백을 제공하지 못하면 **Motion Server 복구 재시작**을 표시한다. 작업자는 현장에서 장비의 정지와 재기동 가능 상태를 확인한 뒤 요청한다. System Controller는 연결·제어권과 다른 작업의 종료를 확인하고, Motion Server에서 버스 장애 상태를 다시 조회한 뒤 재시작을 요청한다. 복구 후에는 새 연결의 정상 서버·버스 상태, 전체 축 정지·Servo Off, Loader 정지를 확인한 뒤 Ready로 전환한다.
 

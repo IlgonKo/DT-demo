@@ -541,6 +541,8 @@ class SystemController:
                 if action == 'loader':
                     _, name = execution.loader_targets[0]
                     detail = f'{name} 이동: {str(error) or "이동 완료 확인 시간 초과"}'
+                elif action == 'home' and isinstance(error, TimeoutError):
+                    detail = 'Homing 실패 · 완료 확인 시간 초과'
                 self.fault = detail
                 if action in OPERATING_ACTIONS:
                     self.stop_after_fault()

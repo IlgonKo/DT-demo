@@ -48,7 +48,9 @@ DT와 Sync에 공통으로 적용하는 환경 변수는 프로젝트 루트의 
 
 ## 완료·취소
 
-PP는 모든 대상 축의 목표 도달과 정지를 확인한다. Homing은 Homing 상태, Loader 이동은 해당 끝단 센서, Servo는 Enable/Disable 피드백을 사용한다. 1차 가상 Loader는 목표 끝단과 선택된 밸브 출력을 확인하면 이동을 완료한다. 정상 완료 후 밸브 출력은 다음 Loader 이동 지령 또는 공통 Stop까지 유지한다. DT는 가상 대상, Sync는 실제·가상 대상 모두에서 동작별 결과를 확인한다. PP·Homing 타임아웃의 공통 Stop과 Fault 전이는 System Controller가 처리한다. Jog·PV는 조작 입력이 유지되는 동안만 실행한다. HMI 또는 Pendant의 조작 입력이 끊기면 해당 Jog/PV 동작의 후속 지령을 중단하고 대상 장치에 정지를 요청한다. 입력이 복구되면 새 조작부터 시작한다. Jog·PV에는 목표 도달 완료 타임아웃을 두지 않는다. PP 허용 오차와 동작별 타임아웃은 구성 및 시험을 통해 정한다.
+PP는 모든 대상 축의 목표 도달과 정지를 확인한다. Homing은 주기 피드백의 Mode Display와 Statusword, Loader 이동은 해당 끝단 센서, Servo는 Enable/Disable 피드백을 사용한다. 1차 가상 Loader는 목표 끝단과 선택된 밸브 출력을 확인하면 이동을 완료한다. 정상 완료 후 밸브 출력은 다음 Loader 이동 지령 또는 공통 Stop까지 유지한다. DT는 가상 대상, Sync는 실제·가상 대상 모두에서 동작별 결과를 확인한다. PP·Homing 타임아웃의 공통 Stop과 Fault 전이는 System Controller가 처리한다. Jog·PV는 조작 입력이 유지되는 동안만 실행한다. HMI 또는 Pendant의 조작 입력이 끊기면 해당 Jog/PV 동작의 후속 지령을 중단하고 대상 장치에 정지를 요청한다. 입력이 복구되면 새 조작부터 시작한다. Jog·PV에는 목표 도달 완료 타임아웃을 두지 않는다. PP 허용 오차와 동작별 타임아웃은 구성 및 시험을 통해 정한다.
+
+Home 시작 성공 응답 후 2초가 지나 수신한 유효 피드백부터 현재 축 상태를 판정한다. Motion Server의 주기 피드백을 사용한다. 축 Fault(B3) 또는 Homing 모드(6)의 Homing Error(B13)는 실패다. Homing 모드에서는 일반 운전 모드(PP·PV·Jog·CSP)로 돌아올 때까지 대기한다. 일반 운전 모드에서 B8=0이고 B15=1이면 완료한다. 같은 조건에서 B15=0이면 대상 축과 원점 미확인 사유를 함께 보고한다. Sync는 각 대상이 완료된 뒤 다음 축의 Home을 요청한다. [DT-TD-003](../../../TD/details/TD-003-homing-feedback.md)
 
 완료 제한 시간은 `.env`에서 초 단위로 조정한다. 생략하면 기본값을 사용한다. Motion Server의 개별 지령 응답에는 `DT_MOTION_COMMAND_TIMEOUT`을 적용한다.
 

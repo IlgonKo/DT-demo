@@ -32,6 +32,12 @@ class PvLimitSettings:
 
 DEFAULT_PV_LIMIT_SETTINGS = PvLimitSettings()
 DEFAULT_PP_SPEED_MM_S = 5.0
+HOMING_MODE_DISPLAY = 6
+OPERATING_MODE_DISPLAYS = frozenset((-3, 1, 3, 8))
+HOMING_ERROR_MASK = 1 << 13
+REFERENCED_MASK = 1 << 15
+HOMING_START_RESPONSE_SECONDS = 3.0
+HOMING_FIRST_CHECK_SECONDS = 2.0
 
 
 @dataclass
@@ -165,20 +171,7 @@ class ManualController:
         elif action == 'home':
             # Motion Server exposes a single homing operation, so finish each target before starting the next.
             for target in self.devices.axis_targets(axes, mode):
-                await axis_command('home', target)
-                while True:
-                    status = await axis_command('status', target)
-                    homing = status.get('homing', {})
-                    if homing.get('state') == 'complete':
-                        break
-                    if homing.get('state') not in {'running', 'starting'} and not homing.get('active'):
-                        detail = homing.get('message') or 'Homing 완료를 확인하지 못함'
-                        raise RuntimeError(f'{target_label(target.side, target.name)}: {detail}')
-                    await asyncio.sleep(0.1)
-                await self.wait_feedback(
-                    (target.name,), lambda states: not states[target.side, target.name].moving,
-                    target_mode=mode,
-                )
+                await self.home_axis(target, mode)
         elif action == 'jog':
             for target in self.devices.axis_targets(axes, mode):
                 await axis_command('jog_start', target, direction=data['direction'], speed='slow',
@@ -186,6 +179,26 @@ class ManualController:
             await asyncio.Future()
         elif action == 'pv':
             await self.run_pv(execution, data.get('pv_speed', self.pv_speed))
+
+    async def home_axis(self, target, mode):
+        await self.devices.axis_command('home', target,
+                                        timeout=max(self.devices.command_timeout, HOMING_START_RESPONSE_SECONDS))
+        await asyncio.sleep(HOMING_FIRST_CHECK_SECONDS)
+        label = target_label(target.side, target.name)
+
+        def homing_finished(states):
+            axis = states[target.side, target.name]
+            if axis.fault:
+                raise RuntimeError(f'Homing 실패 · {label} 축 Fault')
+            if axis.mode_display == HOMING_MODE_DISPLAY and axis.statusword & HOMING_ERROR_MASK:
+                raise RuntimeError(f'Homing 실패 · {label} Homing Error')
+            if axis.mode_display not in OPERATING_MODE_DISPLAYS or axis.moving:
+                return False
+            if not axis.statusword & REFERENCED_MASK:
+                raise RuntimeError(f'Homing 실패 · {label} 원점 미확인')
+            return True
+
+        await self.wait_feedback((target.name,), homing_finished, target_mode=mode)
 
     async def run_pv(self, execution, pv_speed):
         names = execution.axes

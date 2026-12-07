@@ -1,5 +1,13 @@
 const find = (id) => document.getElementById(id);
 const names = ['X', 'Y', 'Z'];
+const HOMING_REFERENCED = 0x8000;
+const sideLabels = {virtual: '가상', physical: '실제'};
+const sides = ['physical', 'virtual'];
+const manual = find('manual-control');
+const compact = matchMedia('(max-width: 47.999rem)');
+const numericInput = '#move input.target, .parameter-value input';
+const panelTabs = document.querySelectorAll('[data-panel-tab]');
+let activeAxis = 'X';
 const receivedTime = new Intl.DateTimeFormat('ko-KR', {timeStyle: 'medium', hour12: false});
 const rows = new Map();
 const loaderCards = new Map();
@@ -27,24 +35,67 @@ let renderedEvents;
 const pages = ['manual-control', 'device-setup', 'diagnostics'];
 
 for (const name of names) {
-  const row = document.createElement('tr');
-  row.setAttribute('role', 'row');
-  row.innerHTML = `<th class="axis-name" scope="row" role="rowheader"><label><input class="selected" type="checkbox" aria-label="${name} 선택"> ${name}</label></th>
-    <td class="pos" data-label="위치 (mm)" role="cell">—</td>
-    <td class="vel" data-label="현재 속도 (mm/s)" role="cell">—</td>
-    <td class="status" role="cell">—</td>
-    <td class="goal" data-label="PP 목표 (mm)" role="cell"><input class="target" aria-label="${name} 목표 위치" type="number" step="any"></td>
-    <td class="pp-speed" data-label="PP 속도 (mm/s)" role="cell"><input class="target" aria-label="${name} PP 속도 (mm/s)" type="number" step="any" readonly></td>
-    <td class="axis-actions" role="cell"><div class="actions"><button type="button" data-motion="enable" disabled>On</button>
-    <button type="button" data-motion="disable" disabled>Off</button>
-    <button type="button" data-motion="home" disabled>Home</button>
-    <button type="button" data-jog="negative" disabled>Jog −</button>
-    <button type="button" data-jog="positive" disabled>Jog +</button></div></td>`;
+  const row = document.createElement('article');
+  row.className = 'axis-card';
+  row.id = 'axis-' + name;
+  row.setAttribute('aria-labelledby', 'axis-heading-' + name);
+  row.innerHTML = `<div class="axis-overview">
+      <h3 id="axis-heading-${name}"><label><input class="selected" type="checkbox" aria-label="${name} 선택"> ${name}</label></h3>
+      <div class="axis-feedback">
+        ${sides.map((side) => `<div class="manual-readback" data-side="${side}" ${side === 'physical' ? 'hidden' : ''}>
+          <div class="axis-readback-heading">
+            <span class="readback-label">${sideLabels[side]}</span>
+            <span class="state-pill axis-homing">원점 정보 없음</span>
+          </div>
+          <div class="axis-values">
+            <span class="axis-position">—</span>
+            <span class="axis-velocity">—</span>
+            <span class="state-pill axis-servo">—</span>
+            <span class="state-pill axis-motion">—</span>
+          </div>
+        </div>`).join('')}
+      </div>
+    </div>
+    <div class="axis-operation">
+      <label class="goal">PP 목표 (mm)
+        <input class="target" aria-label="${name} 목표 위치" type="number" inputmode="decimal" step="any">
+      </label>
+      <label class="pp-speed">PP 속도 (mm/s)
+        <input class="target" aria-label="${name} PP 속도 (mm/s)" type="number" inputmode="decimal" step="any" readonly>
+      </label>
+      <button type="button" class="primary axis-pp" disabled>PP 실행</button>
+      <div class="axis-actions">
+        <button type="button" data-motion="enable" disabled>On</button>
+        <button type="button" data-motion="disable" disabled>Off</button>
+        <button type="button" data-motion="home" disabled>Home</button>
+      </div>
+      <div class="axis-jog">
+        <button type="button" data-jog="negative" disabled>Jog −</button>
+        <button type="button" data-jog="positive" disabled>Jog +</button>
+      </div>
+    </div>`;
   find('axes').append(row);
   rows.set(name, row);
+  const tile = document.createElement('button');
+  tile.type = 'button';
+  tile.setAttribute('aria-controls', row.id);
+  tile.dataset.axis = name;
+  tile.append(description('strong', name), description('span', '—'));
+  find('axis-picker').append(tile);
+  tile.setAttribute('aria-pressed', String(name === activeAxis));
+  row.toggleAttribute('data-active', name === activeAxis);
+  tile.onclick = () => {
+    if (name === activeAxis) return;
+    release();
+    activeAxis = name;
+    for (const button of find('axis-picker').querySelectorAll('button')) {
+      button.setAttribute('aria-pressed', String(button.dataset.axis === activeAxis));
+    }
+    for (const [axis, card] of rows) card.toggleAttribute('data-active', axis === activeAxis);
+  };
   row.querySelector('.selected').onchange = render;
-  row.querySelector('.target').oninput = render;
-  row.querySelector('.pp-speed input').oninput = render;
+  for (const field of row.querySelectorAll('input.target')) field.oninput = render;
+  row.querySelector('.axis-pp').onclick = () => executePp([readTarget(name, row)]);
   for (const button of row.querySelectorAll('[data-motion]')) {
     button.onclick = () => send(button.dataset.motion, {axes: [name]});
   }
@@ -65,6 +116,19 @@ for (const name of names) {
     });
     button.addEventListener('keyup', release);
   }
+}
+
+function selectManualPanel(panel) {
+  if (manual.dataset.panel !== panel) release();
+  manual.dataset.panel = panel;
+  for (const button of panelTabs) {
+    button.setAttribute('aria-pressed', String(button.dataset.panelTab === panel));
+  }
+}
+
+function setViewMenu(expanded) {
+  document.body.toggleAttribute('data-menu-open', expanded);
+  find('view-menu').setAttribute('aria-expanded', String(expanded));
 }
 
 async function post(path, body) {
@@ -92,6 +156,8 @@ function showPage() {
   const requested = location.hash.slice(1);
   const page = pages.includes(requested) ? requested : 'manual-control';
   if (page !== 'manual-control') release();
+  setViewMenu(false);
+  document.body.dataset.page = page;
   for (const id of pages) find(id).hidden = id !== page;
   document.querySelectorAll('.views a').forEach((link) => {
     if (link.hash === `#${page}`) {
@@ -130,27 +196,40 @@ function renderLoaders(loaders, sync, allowed, ready) {
     }
   }
   find('loader-panel').hidden = !loaderNames.length;
+  manual.querySelector('[data-panel-tab="loaders"]').disabled = !loaderNames.length;
+  if (!loaderNames.length && manual.dataset.panel === 'loaders') selectManualPanel('axes');
   for (const [name, loader] of Object.entries(loaders)) {
     let card = loaderCards.get(name);
     if (!card) {
       card = find('loader-card').content.firstElementChild.cloneNode(true);
       card.querySelector('h3').textContent = name;
+      for (const side of sides) {
+        const block = find('loader-feedback').content.firstElementChild.cloneNode(true);
+        block.dataset.side = side;
+        block.querySelector('h4').textContent = sideLabels[side];
+        card.querySelector('.loader-feedback').append(block);
+      }
       for (const button of card.querySelectorAll('[data-loader]')) {
         button.onclick = () => send('loader', {loader_name: name, loader_direction: button.dataset.loader});
       }
       loaderCards.set(name, card);
       find('loader-cards').append(card);
     }
-    const feedback = loader.virtual?.feedback;
-    for (const signal of card.querySelectorAll('[data-signal]')) {
-      signal.textContent = feedback ? (feedback[signal.dataset.signal] ? 'ON' : 'OFF') : '—';
-    }
-    card.querySelector('.loader-endpoint').textContent = endpointText(feedback);
-    card.querySelector('.loader-stop').textContent = stopLabels[loader.virtual?.stop_confirmation] || '요청 없음';
-    const physical = card.querySelector('.physical-loader');
-    physical.hidden = !sync;
-    if (sync) {
-      physical.textContent = `실제 ${name} ${endpointText(loader.physical?.feedback)} · 공통 Stop ${stopLabels[loader.physical?.stop_confirmation] || '요청 없음'}`;
+    for (const side of sides) {
+      const block = card.querySelector(`[data-side="${side}"]`);
+      block.hidden = side === 'physical' && !sync;
+      const feedback = loader[side]?.feedback;
+      const stop = loader[side]?.stop_confirmation;
+      const output = feedback
+        ? [feedback.initial_output && 'Unload', feedback.opposite_output && 'Load'].filter(Boolean)
+        : [];
+      showTone(block.querySelector('.loader-endpoint'), endpointText(feedback),
+        feedback?.conflicting ? 'error' : feedback?.endpoint ? 'good' : 'muted');
+      showTone(block.querySelector('.loader-output'), feedback ? output.join(' / ') || '둘 다 OFF' : '—',
+        output.length === 2 ? 'error' : output.length ? 'good' : 'muted');
+      const stopLine = block.querySelector('.loader-stop');
+      stopLine.hidden = !stopLabels[stop];
+      showTone(stopLine.querySelector('dd'), stopLabels[stop] || '—', stop === 'confirmed' ? 'good' : 'warning');
     }
     for (const button of card.querySelectorAll('[data-loader]')) {
       button.disabled = !allowed || !loaderReady(loader.virtual) || (sync && !loaderReady(loader.physical));
@@ -280,8 +359,7 @@ const parameterLabels = {
   negative_limit: 'S/W 하한', positive_limit: 'S/W 상한',
   jog_low_velocity: 'Jog Low 속도', jog_high_velocity: 'Jog High 속도',
 };
-const sideLabels = {virtual: '가상', physical: '실제'};
-const parameterSides = ['physical', 'virtual'];
+const parameterSides = sides;
 const parameterFormat = new Intl.NumberFormat('ko-KR', {
   useGrouping: false, minimumFractionDigits: 2, maximumFractionDigits: 2,
 });
@@ -343,6 +421,7 @@ function createParameterEditor(preview) {
       const input = document.createElement('input');
       input.className = 'target';
       input.type = 'number';
+      input.inputMode = 'decimal';
       input.step = '0.01';
       input.setAttribute('aria-label', `${preview.axis} ${sideLabels[side]} ${label} 수정값`);
       input.oninput = render;
@@ -363,14 +442,13 @@ function createParameterEditor(preview) {
 
 function renderParameterEditor(setup, axis, direction, available) {
   const preview = setup?.parameter_preview;
-  const output = find('setup-parameter-result');
-  const visible = preview?.comparison_id && preview.axis === axis;
+  const visible = Boolean(preview?.comparison_id && preview.axis === axis);
   const usable = visible && preview.comparison_id !== disconnectedComparisonId;
   if (visible && parameterEditor?.preview.comparison_id !== preview.comparison_id) {
     parameterEditor = createParameterEditor(preview);
   }
-  output.hidden = !visible;
-  find('parameter-edit-actions').hidden = !visible;
+  find('setup-parameter-workspace').hidden = !visible;
+  find('show-parameter-result').hidden = !visible;
   for (const side of parameterSides) {
     const button = find(`parameter-edit-${side}`);
     button.disabled = true;
@@ -476,7 +554,7 @@ function renderPendantStatus(ready) {
   find('pendant-mode').disabled = !ready || (snapshot.source === 'Pendant' &&
     snapshot.pendant_connected && snapshot.pendant_input_neutral === false);
   find('pendant-axis').disabled = !ready || mode !== 'Single';
-  status.hidden = !snapshot.pendant_connected && snapshot.source !== 'Pendant';
+  status.hidden = snapshot.source !== 'Pendant';
   const text = [pendantModes[mode]];
   if (mode === 'Multi' && Number.isFinite(snapshot.pendant_pv_max_speed)) {
     text.push(speedFormat.format(snapshot.pendant_pv_scale * 100) + '%',
@@ -503,6 +581,12 @@ function renderPendantStatus(ready) {
   status.textContent = text.filter(Boolean).join(' · ');
 }
 
+function showHoming(node, axis) {
+  const referenced = axis && (axis.statusword & HOMING_REFERENCED);
+  showTone(node, axis ? (referenced ? '원점 확인' : '원점 미확인') : '원점 정보 없음',
+    axis ? (referenced ? 'good' : 'warning') : 'muted');
+}
+
 function axisDiagnostic(label, axis) {
   const cell = feedbackCell(label);
   if (!axis) {
@@ -519,6 +603,9 @@ function axisDiagnostic(label, axis) {
   meta.className = 'feedback-meta';
   meta.append(pill(axis.enabled ? 'Servo On' : 'Servo Off', axis.enabled ? 'good' : 'muted'),
     pill(axis.moving ? '이동 중' : '정지', axis.moving ? 'warning' : 'muted'));
+  const homing = pill('', 'muted');
+  showHoming(homing, axis);
+  meta.append(homing);
   if (axis.statusword & 0x08) meta.append(pill('축 Fault', 'error'));
   cell.append(reading, meta);
   return cell;
@@ -662,6 +749,7 @@ function renderEvents() {
 function render() {
   if (!snapshot) return;
   const hmi = snapshot.source === 'HMI';
+  manual.dataset.source = snapshot.source;
   const sync = snapshot.target_mode === 'Sync';
   const ready = fresh && snapshot.connected && snapshot.state === 'Ready' && !snapshot.activity;
   const hasPpSpeeds = Number.isFinite(snapshot.pp_default_speed_mm_s);
@@ -675,7 +763,9 @@ function render() {
     button.disabled = !ready;
     button.setAttribute('aria-pressed', String(button.dataset.targetMode === snapshot.target_mode));
   }
-  find('axis-heading').textContent = sync ? '실제·가상 축' : '가상 축';
+  find('compact-mode').textContent = snapshot.target_mode;
+  find('compact-source').textContent = snapshot.source;
+  find('compact-authority').textContent = snapshot.authority ? '제어권 보유' : '제어권 없음';
   find('authority').textContent = snapshot.authority ? '보유' : '없음';
   showTone(find('pendant'), snapshot.pendant_connected ? '연결' : '연결 안 됨',
     fresh && snapshot.pendant_connected ? 'good' : 'warning');
@@ -702,13 +792,11 @@ function render() {
     }
     const virtual = snapshot.virtual[name];
     const physical = snapshot.physical[name];
-    const format = (axis, value) => axis ? value(axis) : '—';
-    const compare = (value) => sync
-      ? `실제 ${format(physical, value)} / 가상 ${format(virtual, value)}` : format(virtual, value);
-    row.querySelector('.pos').textContent = compare((axis) => axis.position.toFixed(3));
-    row.querySelector('.vel').textContent = compare((axis) => axis.velocity.toFixed(3));
-    row.querySelector('.status').textContent = compare((axis) =>
-      (axis.enabled ? 'On' : 'Off') + (axis.moving ? ' · 이동' : ' · 정지'));
+    renderAxisFeedback(row, physical, virtual, sync);
+    const readback = sync ? physical : virtual;
+    find('axis-picker').querySelector(`[data-axis="${name}"] span`).textContent =
+      readback ? readback.position.toFixed(2) + ' mm' : '—';
+    row.querySelector('.axis-pp').disabled = !allowed || !hasPpSpeeds || !validPpTarget(readTarget(name, row));
     const hasFeedback = virtual && (!sync || physical);
     const enabled = virtual?.enabled && (!sync || physical?.enabled);
     for (const button of row.querySelectorAll('[data-motion]')) {
@@ -729,10 +817,7 @@ function render() {
   }
   const selection = selectedTargets();
   find('pp-speed-hint').hidden = !fresh || !snapshot.connected || hasPpSpeeds;
-  find('pp').disabled = !allowed || !hasPpSpeeds || !selection.length ||
-    selection.some(({name, position, speed}) => !snapshot.virtual[name]?.enabled
-      || (sync && !snapshot.physical[name]?.enabled) || !Number.isFinite(position)
-      || !Number.isFinite(speed) || speed <= 0);
+  find('pp').disabled = !allowed || !hasPpSpeeds || !selection.length || !selection.every(validPpTarget);
   find('enable-all').disabled = !allowed ||
     names.some((name) => !snapshot.virtual[name] || (sync && !snapshot.physical[name]));
   for (const button of document.querySelectorAll('[data-source]')) {
@@ -750,12 +835,44 @@ function render() {
   find('recover').disabled = !fresh || snapshot.state !== 'Fault' || Boolean(snapshot.activity);
 }
 
+function renderAxisFeedback(row, physical, virtual, sync) {
+  for (const [side, axis] of Object.entries({physical, virtual})) {
+    const block = row.querySelector(`[data-side="${side}"]`);
+    block.hidden = side === 'physical' && !sync;
+    block.querySelector('.axis-position').textContent = axis ? axis.position.toFixed(3) + ' mm' : '—';
+    block.querySelector('.axis-velocity').textContent = axis ? axis.velocity.toFixed(3) + ' mm/s' : '—';
+    showHoming(block.querySelector('.axis-homing'), axis);
+    showTone(block.querySelector('.axis-servo'), axis ? (axis.enabled ? 'Servo On' : 'Servo Off') : '—',
+      axis?.enabled ? 'good' : 'muted');
+    const faulted = axis && (axis.statusword & 0x08);
+    showTone(block.querySelector('.axis-motion'), axis ? (faulted ? '축 Fault' : axis.moving ? '이동 중' : '정지') : '—',
+      faulted ? 'error' : axis?.moving ? 'warning' : 'muted');
+  }
+}
+
+function readTarget(name, row) {
+  return {name, position: row.querySelector('.goal input').valueAsNumber,
+    speed: row.querySelector('.pp-speed input').valueAsNumber};
+}
+
 function selectedTargets() {
   return [...rows].filter(([, row]) => row.querySelector('.selected').checked)
-    .map(([name, row]) => ({
-      name, position: row.querySelector('.goal input').valueAsNumber,
-      speed: row.querySelector('.pp-speed input').valueAsNumber,
-    }));
+    .map(([name, row]) => readTarget(name, row));
+}
+
+function validPpTarget({name, position, speed}) {
+  return snapshot.virtual[name]?.enabled && (snapshot.target_mode !== 'Sync' || snapshot.physical[name]?.enabled)
+    && Number.isFinite(position) && Number.isFinite(speed) && speed > 0;
+}
+
+function executePp(targets) {
+  if (!fresh || !snapshot.connected || snapshot.state !== 'Ready' || snapshot.activity ||
+      snapshot.source !== 'HMI' || !snapshot.authority || !Number.isFinite(snapshot.pp_default_speed_mm_s) ||
+      !targets.length || !targets.every(validPpTarget)) return;
+  send('pp', {
+    positions: Object.fromEntries(targets.map(({name, position}) => [name, position])),
+    profile_velocities: Object.fromEntries(targets.map(({name, speed}) => [name, speed])),
+  });
 }
 
 function connect() {
@@ -818,6 +935,46 @@ function release() {
   render();
 }
 
+const commandBar = document.querySelector('.command-bar');
+const fixedFrame = document.querySelector('.fixed-frame');
+const viewport = window.visualViewport;
+const root = document.documentElement;
+function fitCommandBar() {
+  const offset = viewport ? Math.max(0, root.clientHeight - (viewport.height + viewport.offsetTop)) : 0;
+  root.style.setProperty('--dock-offset', offset + 'px');
+  root.toggleAttribute('data-dock-raised', offset > 40);
+  root.style.setProperty('--dock-space', commandBar.getBoundingClientRect().height + 'px');
+}
+function fitNumericInput() {
+  fitCommandBar();
+  const input = document.activeElement;
+  if (!root.hasAttribute('data-dock-raised') || !input?.matches(numericInput)) return;
+  const overlap = input.getBoundingClientRect().bottom - commandBar.getBoundingClientRect().top + 8;
+  if (overlap > 0) window.scrollBy(0, Math.ceil(overlap));
+}
+new ResizeObserver(fitCommandBar).observe(commandBar);
+new ResizeObserver(([entry]) => {
+  root.style.setProperty('--frame-space', entry.contentRect.height + 'px');
+}).observe(fixedFrame);
+viewport?.addEventListener('resize', fitNumericInput);
+viewport?.addEventListener('scroll', fitCommandBar);
+window.addEventListener('resize', fitCommandBar);
+fitCommandBar();
+
+for (const button of panelTabs) {
+  button.onclick = () => selectManualPanel(button.dataset.panelTab);
+}
+compact.addEventListener('change', () => { release(); setViewMenu(false); });
+find('view-menu').onclick = () => setViewMenu(!document.body.hasAttribute('data-menu-open'));
+for (const link of document.querySelectorAll('.views a')) {
+  link.addEventListener('click', () => setViewMenu(false));
+}
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape' || !document.body.hasAttribute('data-menu-open')) return;
+  setViewMenu(false);
+  find('view-menu').focus();
+});
+
 window.addEventListener('blur', release);
 window.addEventListener('hashchange', showPage);
 document.addEventListener('visibilitychange', () => { if (document.hidden) release(); });
@@ -828,10 +985,22 @@ find('claim').onclick = () => send('authority', {enabled: true});
 find('release').onclick = () => send('authority', {enabled: false});
 find('enable-all').onclick = () => send('enable', {axes: names});
 find('disable').onclick = () => send('disable', {axes: names});
+for (const button of [find('stop'), find('disable')]) {
+  button.addEventListener('pointerdown', (event) => {
+    // Keep the keyboard and control bar in place until the tap becomes a click.
+    if (root.hasAttribute('data-dock-raised') && document.activeElement?.matches(numericInput)) {
+      event.preventDefault();
+    }
+  });
+}
 find('stop').onclick = () => { release(); send('stop'); };
 find('initialize').onclick = () => send('initialize');
 find('recover').onclick = () => send('recover');
 for (const id of setupFields) find(id).onchange = render;
+find('show-parameter-result').onclick = () => {
+  find('parameter-workspace-title').focus({preventScroll: true});
+  find('setup-parameter-workspace').scrollIntoView({block: 'start'});
+};
 function comparisonFields(preview) {
   return {
     comparison_id: preview.comparison_id,
@@ -944,12 +1113,8 @@ find('pendant-axis').onchange = (event) => send('pendant_setup', {pendant_axis: 
 find('pendant-loader').onchange = (event) => send('pendant_setup', {pendant_loader: event.target.value});
 find('move').onsubmit = (event) => {
   event.preventDefault();
-  if (!fresh || find('pp').disabled) return;
-  const targets = selectedTargets();
-  send('pp', {
-    positions: Object.fromEntries(targets.map(({name, position}) => [name, position])),
-    profile_velocities: Object.fromEntries(targets.map(({name, speed}) => [name, speed])),
-  });
+  if (compact.matches || find('pp').disabled) return;
+  executePp(selectedTargets());
 };
 setInterval(() => {
   if (fresh && performance.now() - lastFrame >= snapshot.period_ms * snapshot.missed_frames) {
