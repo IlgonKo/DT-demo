@@ -45,6 +45,23 @@ System Controller가 명시적인 HMI·Pendant 요청의 Ready 상태와 Motion 
 
 일반 파라미터 Pairing은 대상 장치의 적용과 읽기 검증까지 수행한다. 재시작 후에도 유지할 값은 작업자가 HMI Device Setup의 **Parameter Save**로 대상 축에 명시적으로 저장한다. Device Manager는 Motion Server의 `system/axis/param_save`를 사용하고 저장 결과를 System Controller에 전달한다.
 
+### 비교값 직접 편집 — 2026-12-07
+
+Device Setup에서 비교로 읽은 실제·가상 축의 8개 파라미터를 각각 편집할 수 있다.
+편집값은 HMI의 임시 값이며, 실제 또는 가상 중 명시적으로 선택한 쪽만 적용한다.
+기존 비교값 복사와 직접 편집 적용은 구분하고 Parameter Save는 계속 별도 요청이다.
+
+- 비교 당시 읽은 값과 단위를 표시하고, 각 쪽의 수정값을 독립적으로 보관한다.
+- 선택한 쪽의 전체 입력값·단위·표현 가능한 범위를 쓰기 전에 확인한다.
+  적용 직전에 그 장치 값을 다시 읽고 비교 기준과 다르면 쓰지 않고 재비교를 요구한다.
+- 비교 결과 식별자로 다른 화면의 재비교나 오래된 요청을 구분한다. 연결 단절 후에는 재비교한다.
+- 적용은 기존 Motion Server API와 읽기 검증을 재사용한다. 반대쪽 장치와 범위 밖의
+  PP 지령 속도·가감속 한계는 변경하지 않으며 자동 저장하지 않는다.
+- 적용 성공 시 선택한 쪽은 읽기 확인값으로 갱신하고 반대쪽 미적용 편집값은 유지한다.
+  재비교 시에는 두 편집값을 새로 읽은 값으로 초기화한다.
+- API 또는 읽기 검증 실패 시 성공으로 표시하지 않는다. 여러 쓰기의 일부만 성공할 수 있으므로
+  실패 후 재비교로 실제 상태를 확인하며 자동 재시도·롤백하지 않는다.
+
 | 구분 | 적용 항목 |
 |---|---|
 | Parameter Sync | 정방향·역방향 최고속도, PP 가속도·감속도, S/W Limit 하한·상한, Jog Low·High 속도 |
@@ -71,4 +88,4 @@ System Controller의 승인에 따라 Device Manager가 절차를 실행하고, 
 
 DT에서 실제 Loader 초기 복귀 중 공통 Stop을 받으면 복귀를 중단하고 실제 Loader의 Stop을 실행한다. 이 경우 정렬 작업을 실패로 종료해 사유를 보고하고, 실제 Loader의 정지 여부도 System Controller에 전달할 피드백에 포함한다.
 
-Alignment는 기존 Motion Server의 PP·I/O 경로를 사용한다. 이동은 Running 상태로 처리한다. HMI는 작업 진행 상태와 읽기 확인 정보를 표시한다. 위치 허용 오차와 작업별 타임아웃은 구현 및 시험에서 확인한다. 자동 Pairing·Alignment는 M2 통합 범위다. [상세 시스템 사양](../../../specifications/DT_Demo_System_Specification.md#9-parameter-pairing-및-state-alignment)
+Alignment는 기존 Motion Server의 PP·I/O 경로를 사용한다. 이동은 Running 상태로 처리한다. HMI는 작업 진행 상태와 읽기 확인 정보를 표시한다. State Alignment 전체의 완료 제한은 `.env`의 `DT_STATE_ALIGNMENT_SECONDS`로 설정하며 기본값은 120초다. 위치 허용 오차는 시험에서 확인한다. 자동 Pairing·Alignment는 M2 통합 범위다. [상세 시스템 사양](../../../specifications/DT_Demo_System_Specification.md#9-parameter-pairing-및-state-alignment)

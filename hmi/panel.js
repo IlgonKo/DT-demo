@@ -16,6 +16,9 @@ let fresh = false;
 let hold;
 let renderedSetup;
 let renderedSetupOperation;
+let parameterEditor;
+let parameterRequestPending = false;
+let disconnectedComparisonId;
 let renderedDiagnostics;
 let omniversePending = false;
 let pendantPair;
@@ -28,9 +31,10 @@ for (const name of names) {
   row.setAttribute('role', 'row');
   row.innerHTML = `<th class="axis-name" scope="row" role="rowheader"><label><input class="selected" type="checkbox" aria-label="${name} 선택"> ${name}</label></th>
     <td class="pos" data-label="위치 (mm)" role="cell">—</td>
-    <td class="vel" data-label="속도 (mm/s)" role="cell">—</td>
+    <td class="vel" data-label="현재 속도 (mm/s)" role="cell">—</td>
     <td class="status" role="cell">—</td>
     <td class="goal" data-label="PP 목표 (mm)" role="cell"><input class="target" aria-label="${name} 목표 위치" type="number" step="any"></td>
+    <td class="pp-speed" data-label="PP 속도 (mm/s)" role="cell"><input class="target" aria-label="${name} PP 속도 (mm/s)" type="number" step="any" readonly></td>
     <td class="axis-actions" role="cell"><div class="actions"><button type="button" data-motion="enable" disabled>On</button>
     <button type="button" data-motion="disable" disabled>Off</button>
     <button type="button" data-motion="home" disabled>Home</button>
@@ -40,6 +44,7 @@ for (const name of names) {
   rows.set(name, row);
   row.querySelector('.selected').onchange = render;
   row.querySelector('.target').oninput = render;
+  row.querySelector('.pp-speed input').oninput = render;
   for (const button of row.querySelectorAll('[data-motion]')) {
     button.onclick = () => send(button.dataset.motion, {axes: [name]});
   }
@@ -263,6 +268,7 @@ const setupActions = {
   alignment: {button: 'state-alignment', group: 'alignment'},
   parameter_compare: {button: 'parameter-compare', group: 'parameter'},
   parameter_apply: {button: 'parameter-apply', group: 'parameter'},
+  parameter_edit: {group: 'parameter'},
   parameter_save: {button: 'parameter-save', group: 'parameter'},
   pdo_compare: {button: 'pdo-compare', group: 'pdo'},
 };
@@ -275,6 +281,10 @@ const parameterLabels = {
   jog_low_velocity: 'Jog Low 속도', jog_high_velocity: 'Jog High 속도',
 };
 const sideLabels = {virtual: '가상', physical: '실제'};
+const parameterSides = ['physical', 'virtual'];
+const parameterFormat = new Intl.NumberFormat('ko-KR', {
+  useGrouping: false, minimumFractionDigits: 2, maximumFractionDigits: 2,
+});
 
 function setupTable(headings, rows) {
   const table = document.createElement('table');
@@ -304,6 +314,99 @@ function pdoEntries(entries) {
   return entries.length ? list : document.createTextNode('Assignment 없음');
 }
 
+function parameterReadback(preview, side) {
+  const column = side === preview.source_side ? 'source' : 'target';
+  return {values: preview[column], units: preview[column + '_units']};
+}
+
+function parameterInputValue(input) {
+  const value = input.valueAsNumber;
+  return Number.isFinite(value) ? Number(parameterFormat.format(value)) : value;
+}
+
+function parameterChanged(input) {
+  return !input.hidden && parameterInputValue(input) !== Number(input.defaultValue);
+}
+
+function parameterDirty(side) {
+  return Boolean(parameterEditor && Object.values(parameterEditor.fields[side])
+    .some(({input}) => parameterChanged(input)));
+}
+
+function createParameterEditor(preview) {
+  const fields = {physical: {}, virtual: {}};
+  const rows = Object.entries(parameterLabels).map(([key, label]) => [
+    label, ...parameterSides.map((side) => {
+      const cell = document.createElement('div');
+      cell.className = 'parameter-value';
+      const current = document.createElement('output');
+      const input = document.createElement('input');
+      input.className = 'target';
+      input.type = 'number';
+      input.step = '0.01';
+      input.setAttribute('aria-label', `${preview.axis} ${sideLabels[side]} ${label} 수정값`);
+      input.oninput = render;
+      input.onblur = () => {
+        if (Number.isFinite(input.valueAsNumber)) input.value = parameterFormat.format(input.valueAsNumber);
+        render();
+      };
+      fields[side][key] = {current, input};
+      cell.append(current, input);
+      return cell;
+    }),
+  ]);
+  const table = setupTable([preview.axis, '실제 값 및 수정', '가상 값 및 수정'], rows);
+  table.className = 'parameter-values';
+  find('setup-parameter-result').replaceChildren(table);
+  return {fields, preview, revisions: {}};
+}
+
+function renderParameterEditor(setup, axis, direction, available) {
+  const preview = setup?.parameter_preview;
+  const output = find('setup-parameter-result');
+  const visible = preview?.comparison_id && preview.axis === axis;
+  const usable = visible && preview.comparison_id !== disconnectedComparisonId;
+  if (visible && parameterEditor?.preview.comparison_id !== preview.comparison_id) {
+    parameterEditor = createParameterEditor(preview);
+  }
+  output.hidden = !visible;
+  find('parameter-edit-actions').hidden = !visible;
+  for (const side of parameterSides) {
+    const button = find(`parameter-edit-${side}`);
+    button.disabled = true;
+    if (!visible) continue;
+    parameterEditor.preview = preview;
+    const {values, units} = parameterReadback(preview, side);
+    const blockers = setup.axis_blockers?.[axis]?.[side];
+    const editable = usable && blockers?.length === 0 && Object.keys(parameterLabels).every((key) =>
+      Number.isFinite(values[key]) && units[key]);
+    const revision = preview.revisions[side];
+    const refresh = parameterEditor.revisions[side] !== revision;
+    for (const [key, {current, input}] of Object.entries(parameterEditor.fields[side])) {
+      const valid = Number.isFinite(values[key]) && Boolean(units[key]);
+      if (refresh) {
+        const displayValue = valid ? parameterFormat.format(values[key]) : '';
+        current.textContent = valid ? `${displayValue} ${units[key]}` : '—';
+        input.defaultValue = displayValue;
+        input.value = displayValue;
+        input.hidden = !valid;
+      }
+      input.readOnly = !editable || !available;
+    }
+    parameterEditor.revisions[side] = revision;
+    button.disabled = !available || !editable || !parameterDirty(side) ||
+      Object.values(parameterEditor.fields[side]).some(({input}) => !Number.isFinite(input.valueAsNumber));
+  }
+  const dirty = visible && parameterSides.some(parameterDirty);
+  renderReasons('setup-parameter-issues', visible ? [
+    ...(preview.issues ?? []),
+    ...(!usable ? ['연결 복구 후 파라미터를 다시 비교하세요.'] : []),
+    ...(dirty && usable ? ['미적용 수정값이 있어 비교값 복사가 차단됩니다.'] : []),
+  ] : []);
+  find('parameter-apply').disabled = find('parameter-compare').disabled || !usable ||
+    preview.source_side !== direction || Boolean(preview.issues?.length) || dirty;
+}
+
 function renderSetupOperation(setup, ready) {
   const axis = find('setup-axis').value;
   const direction = find('setup-direction').value;
@@ -314,13 +417,9 @@ function renderSetupOperation(setup, ready) {
   const save = setup?.axis_blockers?.[axis]?.[saveSide];
   const pdo = setup?.axis_blockers?.[find('setup-pdo-axis').value]?.pair;
   const alignment = setup?.alignment_blockers;
-  const available = ready && snapshot.authority;
-  const preview = setup && Object.hasOwn(setup, 'parameter_preview')
-    ? setup.parameter_preview : result;
-  const matches = preview?.axis === axis && preview?.source_side === direction;
+  const available = ready && snapshot.authority && !parameterRequestPending;
   find('parameter-compare').disabled = !available || !pair || Boolean(pair.length);
-  find('parameter-apply').disabled = find('parameter-compare').disabled ||
-    operation?.action !== 'parameter_compare' || operation.phase !== 'complete' || !matches;
+  renderParameterEditor(setup, axis, direction, available);
   find('parameter-save').disabled = !available || !save || Boolean(save.length);
   find('pdo-compare').disabled = !available || !pdo || Boolean(pdo.length);
   find('state-alignment').disabled = !available || !alignment || Boolean(alignment.length);
@@ -347,11 +446,13 @@ function renderSetupOperation(setup, ready) {
       find(`setup-${group}-feedback`).textContent = '';
       showTone(state, operation.detail, {running: 'warning', failed: 'error', complete: 'good'}[operation.phase]);
     }
-    const output = find(`setup-${group}-result`);
-    output.hidden = !active || !result;
-    output.replaceChildren();
+    if (group !== 'parameter') {
+      const output = find(`setup-${group}-result`);
+      output.hidden = !active || !result;
+      output.replaceChildren();
+    }
   }
-  if (!activeGroup || !result) return;
+  if (!activeGroup || !result || activeGroup === 'parameter') return;
   const output = find(`setup-${activeGroup}-result`);
   if (operation.action === 'alignment') {
     output.append(setupTable(['대상', '정렬 결과'], [
@@ -363,24 +464,8 @@ function renderSetupOperation(setup, ready) {
   const from = sideLabels[result.source_side];
   const to = sideLabels[result.source_side === 'physical' ? 'virtual' : 'physical'];
   const headings = [result.axis, '원본 · ' + from, '대상 · ' + to];
-  if (operation.action === 'pdo_compare') {
-    output.append(setupTable(headings, ['RxPDO', 'TxPDO'].map((name) =>
-      [name, pdoEntries(result.source[name]), pdoEntries(result.target[name])])));
-  } else {
-    const format = (side, key) => {
-      const value = result[side][key];
-      const unit = (result[`${side}_units`] ?? result.units)?.[key];
-      return Number.isFinite(value) && unit ? `${speedFormat.format(value)} ${unit}` : '—';
-    };
-    output.append(setupTable(headings, Object.entries(parameterLabels).map(([key, label]) =>
-      [label, format('source', key), format('target', key)])));
-    if (result.issues?.length) {
-      const issues = document.createElement('ul');
-      issues.className = 'reason-list';
-      issues.append(...result.issues.map((reason) => description('li', reason)));
-      output.append(issues);
-    }
-  }
+  output.append(setupTable(headings, ['RxPDO', 'TxPDO'].map((name) =>
+    [name, pdoEntries(result.source[name]), pdoEntries(result.target[name])])));
 }
 
 function renderPendantStatus(ready) {
@@ -487,7 +572,9 @@ function renderDiagnostics(loaders) {
     restart.phase === 'failed' ? 'error' : restart.phase === 'complete' ? 'good' : 'warning');
   const issues = !fresh ? ['최신 HMI 상태 수신 필요']
     : diagnostics?.restart_blockers ?? ['서비스 상태를 받지 못했습니다.'];
-  find('server-restart').disabled = issues.length !== 0;
+  const restartButton = find('server-restart');
+  restartButton.textContent = diagnostics?.restart_recovery ? 'Motion Server 복구 재시작' : 'Motion Server 재시작';
+  restartButton.disabled = issues.length !== 0;
   renderReasons('service-restart-blocker', issues);
   renderEvents();
 
@@ -577,6 +664,7 @@ function render() {
   const hmi = snapshot.source === 'HMI';
   const sync = snapshot.target_mode === 'Sync';
   const ready = fresh && snapshot.connected && snapshot.state === 'Ready' && !snapshot.activity;
+  const hasPpSpeeds = Number.isFinite(snapshot.pp_default_speed_mm_s);
   const allowed = ready && hmi && snapshot.authority;
   showTone(find('connection'), snapshot.connected ? '연결' : '단절', fresh && snapshot.connected ? 'good' : 'warning');
   showTone(find('hmi-stream'), fresh ? '정상' : '중단 · ' + receivedTime.format(lastReceivedAt), fresh ? 'good' : 'warning');
@@ -606,6 +694,12 @@ function render() {
     name + ' PV ' + s.requested.toFixed(1) + ' → ' + s.commanded.toFixed(1) + ' mm/s').join(' · ');
 
   for (const [name, row] of rows) {
+    const ppSpeed = row.querySelector('.pp-speed input');
+    ppSpeed.readOnly = !hasPpSpeeds;
+    if (hasPpSpeeds && !ppSpeed.dataset.initialized) {
+      ppSpeed.value = String(snapshot.pp_default_speed_mm_s);
+      ppSpeed.dataset.initialized = 'true';
+    }
     const virtual = snapshot.virtual[name];
     const physical = snapshot.physical[name];
     const format = (axis, value) => axis ? value(axis) : '—';
@@ -634,9 +728,11 @@ function render() {
     renderSetupOperation(snapshot.device_setup, ready);
   }
   const selection = selectedTargets();
-  find('pp').disabled = !allowed || !selection.length ||
-    selection.some(([name, position]) => !snapshot.virtual[name]?.enabled
-      || (sync && !snapshot.physical[name]?.enabled) || !Number.isFinite(position));
+  find('pp-speed-hint').hidden = !fresh || !snapshot.connected || hasPpSpeeds;
+  find('pp').disabled = !allowed || !hasPpSpeeds || !selection.length ||
+    selection.some(({name, position, speed}) => !snapshot.virtual[name]?.enabled
+      || (sync && !snapshot.physical[name]?.enabled) || !Number.isFinite(position)
+      || !Number.isFinite(speed) || speed <= 0);
   find('enable-all').disabled = !allowed ||
     names.some((name) => !snapshot.virtual[name] || (sync && !snapshot.physical[name]));
   for (const button of document.querySelectorAll('[data-source]')) {
@@ -649,13 +745,17 @@ function render() {
   find('release').disabled = !changeAuthority || !snapshot.authority;
   find('claim').hidden = snapshot.authority;
   find('release').hidden = !snapshot.authority;
-  find('initialize').disabled = !fresh || ['initialize', 'restart_server'].includes(snapshot.activity);
+  find('initialize').disabled = !fresh ||
+    ['initialize', 'restart_server', 'restart_server_recovery'].includes(snapshot.activity);
   find('recover').disabled = !fresh || snapshot.state !== 'Fault' || Boolean(snapshot.activity);
 }
 
 function selectedTargets() {
   return [...rows].filter(([, row]) => row.querySelector('.selected').checked)
-    .map(([name, row]) => [name, row.querySelector('.target').valueAsNumber]);
+    .map(([name, row]) => ({
+      name, position: row.querySelector('.goal input').valueAsNumber,
+      speed: row.querySelector('.pp-speed input').valueAsNumber,
+    }));
 }
 
 function connect() {
@@ -681,6 +781,7 @@ function connect() {
 function interruptStateUpdates() {
   if (!fresh) return;
   fresh = false;
+  disconnectedComparisonId = snapshot?.device_setup?.parameter_preview?.comparison_id;
   recordEvent('HMI 상태 갱신 중단');
   release();
   render();
@@ -731,8 +832,40 @@ find('stop').onclick = () => { release(); send('stop'); };
 find('initialize').onclick = () => send('initialize');
 find('recover').onclick = () => send('recover');
 for (const id of setupFields) find(id).onchange = render;
+function comparisonFields(preview) {
+  return {
+    comparison_id: preview.comparison_id,
+    revision: Object.values(preview.revisions).reduce((total, revision) => total + revision, 0),
+  };
+}
+
+async function requestSetupAction(action, group, fields) {
+  const feedback = find(`setup-${group}-feedback`);
+  feedback.textContent = '';
+  parameterRequestPending = group === 'parameter';
+  render();
+  try {
+    await post('/api/device-setup', {action, ...fields});
+  } catch (error) {
+    let message = error.message;
+    if (error instanceof TypeError) {
+      message = '접수 여부 미확인';
+      if (fields.comparison_id) {
+        disconnectedComparisonId = fields.comparison_id;
+        message += '. 다시 비교하세요.';
+      }
+    }
+    showTone(feedback, message, 'error');
+  } finally {
+    parameterRequestPending = false;
+    render();
+  }
+}
+
 for (const [action, {button, group}] of Object.entries(setupActions)) {
+  if (!button) continue;
   find(button).onclick = async () => {
+    if (find(button).disabled) return;
     const fields = {};
     if (group === 'parameter') {
       fields.axis = find('setup-axis').value;
@@ -742,29 +875,48 @@ for (const [action, {button, group}] of Object.entries(setupActions)) {
       fields.side = find('setup-pdo-direction').value;
     }
     const confirmations = {
+      parameter_compare: parameterSides.some(parameterDirty) ? '다시 비교하면 미적용 수정값이 초기화됩니다. 비교할까요?' : null,
       parameter_apply: fields.axis + ' ' + (fields.side === 'physical' ? '가상' : '실제') +
-        ' 축에 비교한 파라미터 8개 항목을 적용할까요?',
+        ' 축에 비교값 8개를 복사할까요?',
       parameter_save: sideLabels[fields.side] + ' ' + fields.axis + '의 현재 파라미터를 영구 저장할까요?',
       alignment: '실제 위치를 기준으로 가상 축과 Loader를 정렬할까요? 끝단이 감지되지 않은 실제 Loader는 Unload로 복귀합니다.',
     };
     if (confirmations[action] && !window.confirm(confirmations[action])) return;
-    const feedback = find(`setup-${group}-feedback`);
-    feedback.textContent = '';
-    try {
-      await post('/api/device-setup', {action, ...fields});
-    } catch (error) {
-      showTone(feedback, error instanceof TypeError ? '접수 여부 미확인' : error.message, 'error');
-    }
+    if (action === 'parameter_apply') Object.assign(fields, comparisonFields(parameterEditor.preview));
+    await requestSetupAction(action, group, fields);
+  };
+}
+for (const side of parameterSides) {
+  const button = find(`parameter-edit-${side}`);
+  button.onclick = async () => {
+    if (button.disabled) return;
+    const {preview, fields} = parameterEditor;
+    const {values, units} = parameterReadback(preview, side);
+    if (!window.confirm(`${sideLabels[side]} ${preview.axis} 축에 수정값을 적용할까요?`)) return;
+    const parameters = Object.fromEntries(Object.entries(fields[side]).map(([key, {input}]) =>
+      [key, {value: parameterChanged(input) ? parameterInputValue(input) : values[key], unit: units[key]}]));
+    await requestSetupAction('parameter_edit', 'parameter', {
+      axis: preview.axis, side, parameters, ...comparisonFields(preview),
+    });
   };
 }
 const restartDialog = find('restart-dialog');
 find('server-restart').onclick = () => {
+  const recovery = snapshot.diagnostics?.restart_recovery === true;
+  find('restart-title').textContent = find('server-restart').textContent;
+  find('restart-recovery-note').hidden = !recovery;
+  restartDialog.dataset.recovery = String(recovery);
   restartDialog.returnValue = '';
   restartDialog.showModal();
 };
 restartDialog.addEventListener('close', () => {
   if (restartDialog.returnValue === 'restart' && fresh && !find('server-restart').disabled) {
-    send('restart_server');
+    const recovery = restartDialog.dataset.recovery === 'true';
+    if (recovery !== (snapshot.diagnostics?.restart_recovery === true)) {
+      showTone(find('notice'), '서버 상태가 바뀌었습니다. 재시작을 다시 선택하세요.', 'warning');
+      return;
+    }
+    send(recovery ? 'restart_server_recovery' : 'restart_server');
   }
 });
 find('omniverse-toggle').onclick = async () => {
@@ -792,7 +944,12 @@ find('pendant-axis').onchange = (event) => send('pendant_setup', {pendant_axis: 
 find('pendant-loader').onchange = (event) => send('pendant_setup', {pendant_loader: event.target.value});
 find('move').onsubmit = (event) => {
   event.preventDefault();
-  if (fresh && !find('pp').disabled) send('pp', {positions: Object.fromEntries(selectedTargets())});
+  if (!fresh || find('pp').disabled) return;
+  const targets = selectedTargets();
+  send('pp', {
+    positions: Object.fromEntries(targets.map(({name, position}) => [name, position])),
+    profile_velocities: Object.fromEntries(targets.map(({name, speed}) => [name, speed])),
+  });
 };
 setInterval(() => {
   if (fresh && performance.now() - lastFrame >= snapshot.period_ms * snapshot.missed_frames) {

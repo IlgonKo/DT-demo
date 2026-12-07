@@ -20,7 +20,7 @@ class PendantMappingTest(unittest.TestCase):
             get_button=lambda index: index in {0, 2, 11, 12, 13, 14, 15},
             set_led=Mock(return_value=True),
         )
-        self.assertEqual(reader.poll(), ((-0.8, 0.4, 0.5), 0.4, True, {
+        self.assertEqual(reader.poll(), ((-0.8, 0.4, -0.5), 0.4, True, {
             'parameter_direction', 'fault_reset', 'speed_up', 'speed_down', 'select_left', 'select_right',
             'mode_toggle',
         }))

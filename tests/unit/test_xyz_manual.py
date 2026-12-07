@@ -1,7 +1,13 @@
 import asyncio
+import os
 import unittest
-from unittest.mock import AsyncMock, Mock, call
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock, call, patch
 
+from orchestrator.app import lifespan
+from orchestrator.core.system_controller import MotionTimeouts
 from orchestrator.devices.device_manager import AxisLimits, AxisState, DeviceManager
 from orchestrator.operations.manual_controller import Execution, ManualController, PvAxisLimitState
 
@@ -68,6 +74,98 @@ class AxisGroupTest(unittest.IsolatedAsyncioTestCase):
                                    ('virtual', 'Z'): AxisState(7, 1, 0x100)}))
         self.assertTrue(complete({('virtual', 'X'): AxisState(5, 0, 0),
                                   ('virtual', 'Z'): AxisState(7, 0, 0)}))
+
+
+class StartupSettingsTest(unittest.IsolatedAsyncioTestCase):
+    async def test_startup_settings_reach_the_pv_setpoints(self):
+        app = SimpleNamespace(state=SimpleNamespace())
+        with TemporaryDirectory() as directory, patch.dict(
+            os.environ, {'DT_PV_APPROACH_SPEED_MM_S': '7'}, clear=True
+        ), patch(
+            'orchestrator.app.MotionServerInterface.run', new_callable=AsyncMock
+        ), patch(
+            'orchestrator.app.ENV_FILE', Path(directory) / '.env'
+        ) as env_file:
+            env_file.write_text(
+                'DT_MOTION_HOST=127.0.0.1\nDT_MOTION_PORT=15005\n'
+                'DT_PV_APPROACH_SPEED_MM_S=4\nDT_PV_APPROACH_MARGIN_MM=2\n'
+                'DT_PV_STOP_MARGIN_MM=1\nDT_PV_REACTION_SECONDS=0.1\n'
+                'DT_HMI_PERIOD_MS=80\nDT_HMI_MISSED_FRAMES=4\n',
+                encoding='utf-8-sig',
+            )
+            async with lifespan(app):
+                controller = app.state.controller
+                self.assertEqual(controller.motion_timeouts, MotionTimeouts(30, 30, 5, 5, 120))
+                self.assertEqual(controller.restart_timeout, 15)
+                manual = controller.manual
+                devices = manual.devices
+                self.assertEqual((devices.motion.host, devices.motion.port), ('127.0.0.1', 15005))
+                self.assertEqual((app.state.period, app.state.missed_frames), (0.08, 4))
+                devices.read_pv_limits = AsyncMock(return_value={'X': AxisLimits(-100, 100, 80, 1000)})
+                devices.motion.request = AsyncMock()
+                samples = iter(((0, 0), (85, 50), (91.1, 50), (98.4, 7)))
+
+                async def wait_feedback(*args, **kwargs):
+                    sample = next(samples, None)
+                    if sample is None:
+                        raise asyncio.CancelledError
+                    position, velocity = sample
+                    devices.update({'process_data_valid': True, 'server_health': {'initialized': True},
+                                    'actual_positions': [position], 'actual_velocities': [velocity],
+                                    'statuswords': [0x127 if velocity else 0x27]})
+
+                manual.wait_feedback = wait_feedback
+                with self.assertRaises(asyncio.CancelledError):
+                    await manual.run_pv(Execution('pv', 'Pendant', axes=('X',), inputs={'X': 1}), 50)
+                speeds = [entry.kwargs['velocities'] for entry in devices.motion.request.await_args_list
+                          if entry.args[0] == 'system/axes/move_vel']
+                self.assertEqual(speeds, [[0], [50], [7], [0]])
+
+    async def test_motion_timeouts_from_env_are_applied_to_the_individual_operations(self):
+        app = SimpleNamespace(state=SimpleNamespace())
+        with TemporaryDirectory() as directory, patch.dict(os.environ, {}, clear=True), patch(
+            'orchestrator.app.MotionServerInterface.run', new_callable=AsyncMock
+        ), patch('orchestrator.app.ENV_FILE', Path(directory) / '.env') as env_file:
+            env_file.write_text(
+                'DT_MOTION_HOST=127.0.0.1\nDT_PP_SECONDS=41.5\nDT_HOMING_SECONDS=52\n'
+                'DT_LOADER_SECONDS=6.5\nDT_SERVO_ON_SECONDS=7\nDT_STATE_ALIGNMENT_SECONDS=135\n'
+                'DT_RESTART_SECONDS=45\n',
+                encoding='utf-8',
+            )
+            async with lifespan(app):
+                controller = app.state.controller
+                self.assertEqual(controller.restart_timeout, 45)
+                controller.execute_axes_or_manual = AsyncMock()
+                loop = asyncio.get_running_loop()
+                for action, expected in (('pp', 41.5), ('home', 52), ('loader', 6.5), ('enable', 7)):
+                    with self.subTest(action=action), patch.object(asyncio, 'timeout_at',
+                                                                  wraps=asyncio.timeout_at) as timeout_at:
+                        started_at = loop.time()
+                        controller.start(Execution(action, 'HMI'), {})
+                        await controller.task
+                        timeout_at.assert_called_once()
+                        deadline = timeout_at.call_args.args[0]
+                        self.assertGreaterEqual(deadline, started_at + expected)
+                        self.assertLessEqual(deadline, loop.time() + expected)
+                controller.setup.align = AsyncMock(return_value={})
+                controller.setup_operation = {'action': 'alignment', 'phase': 'running'}
+                with patch.object(asyncio, 'timeout', wraps=asyncio.timeout) as timeout:
+                    controller.start(Execution('alignment', 'HMI'), {'axis': None, 'side': None})
+                    await controller.task
+                    timeout.assert_called_once_with(135)
+                self.assertEqual(controller.setup_operation['phase'], 'complete')
+
+    async def test_startup_rejects_invalid_settings(self):
+        app = SimpleNamespace(state=SimpleNamespace())
+        with TemporaryDirectory() as directory, patch('orchestrator.app.ENV_FILE', Path(directory) / '.env'):
+            for name, value in (('DT_PV_APPROACH_SPEED_MM_S', '0'), ('DT_PV_APPROACH_MARGIN_MM', '-1'),
+                                ('DT_PV_STOP_MARGIN_MM', 'nan'), ('DT_PV_REACTION_SECONDS', 'bad'),
+                                ('DT_PP_SECONDS', '0'), ('DT_HOMING_SECONDS', 'nan'), ('DT_LOADER_SECONDS', '-1'),
+                                ('DT_SERVO_ON_SECONDS', 'inf'), ('DT_STATE_ALIGNMENT_SECONDS', 'bad')):
+                with self.subTest(name=name), patch.dict(os.environ, {name: value}, clear=True):
+                    with self.assertRaisesRegex(ValueError, name):
+                        async with lifespan(app):
+                            self.fail('Invalid configuration was accepted')
 
 
 class SyncPvTest(unittest.IsolatedAsyncioTestCase):

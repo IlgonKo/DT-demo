@@ -1,16 +1,21 @@
 import asyncio
 import math
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
+from uuid import uuid4
 
-from orchestrator.devices.device_manager import AXES, SIDES, target_label
-from orchestrator.devices.setup_operations import DeviceSetupOperations
+from orchestrator.devices.device_manager import AXES, SIDES, finite_number, target_label
+from orchestrator.devices.setup_operations import PARAMETER_KEYS, DeviceSetupOperations, StaleParameterComparison
 from orchestrator.interfaces.motion_server.client import MotionRejected
-from orchestrator.operations.manual_controller import Execution, ManualController
+from orchestrator.operations.manual_controller import (
+    DEFAULT_PP_SPEED_MM_S, DEFAULT_PV_LIMIT_SETTINGS, Execution, ManualController,
+)
 
 MOTION_ACTIONS = {'home', 'pp', 'jog', 'pv', 'loader'}
 AXIS_MOTION_ACTIONS = MOTION_ACTIONS - {'loader'}
 OPERATING_ACTIONS = MOTION_ACTIONS | {'enable', 'alignment'}
-SETUP_ACTIONS = {'parameter_compare', 'parameter_apply', 'parameter_save', 'pdo_compare', 'alignment'}
+PARAMETER_WRITES = {'parameter_apply', 'parameter_edit'}
+SETUP_ACTIONS = PARAMETER_WRITES | {'parameter_compare', 'parameter_save', 'pdo_compare', 'alignment'}
+SERVER_RESTART_ACTIONS = {'restart_server', 'restart_server_recovery'}
 PENDANT_MODES = ('Single', 'Multi', 'Alignment', 'ParameterSync')
 
 
@@ -18,21 +23,36 @@ class CommandRejected(Exception):
     pass
 
 
+@dataclass(frozen=True)
+class MotionTimeouts:
+    pp: float = 30.0
+    homing: float = 30.0
+    loader: float = 5.0
+    servo_on: float = 5.0
+    alignment: float = 120.0
+
+
+DEFAULT_MOTION_TIMEOUTS = MotionTimeouts()
+
+
 class SystemController:
     def __init__(self, devices, stop_timeout=2.0, hold_timeout=0.5, pv_speed=10.0,
                  init_timeout=5.0, restart_timeout=15.0, speed_scales=(0.05, 0.1, 0.25, 0.5, 1.0),
-                 speed_scale_default=0.1):
+                 speed_scale_default=0.1, *, pv_limit_settings=DEFAULT_PV_LIMIT_SETTINGS,
+                 motion_timeouts=DEFAULT_MOTION_TIMEOUTS):
         if not math.isfinite(init_timeout) or init_timeout <= 0:
             raise ValueError('DT_INIT_SECONDS must be positive and finite')
         self.devices = devices
         self.stop_timeout = stop_timeout
+        self.motion_timeouts = motion_timeouts
         self.init_timeout = init_timeout
         if not math.isfinite(restart_timeout) or restart_timeout <= 0:
             raise ValueError('DT_RESTART_SECONDS must be positive and finite')
         self.restart_timeout = restart_timeout
         self.restart_status = None
         self.hold_timeout = hold_timeout
-        self.manual = ManualController(devices, self.wait_feedback, hold_timeout, pv_speed)
+        self.manual = ManualController(devices, self.wait_feedback, hold_timeout, pv_speed,
+                                       pv_limit_settings=pv_limit_settings)
         self.setup = DeviceSetupOperations(devices, self.wait_feedback)
         self.setup_operation = None
         self.parameter_preview = None
@@ -97,7 +117,7 @@ class SystemController:
     def receive_feedback(self, payload):
         self.devices.update(payload)
         self.signal_feedback()
-        if self.execution and self.execution.action in {'initialize', 'restart_server'}:
+        if self.execution and self.execution.action in SERVER_RESTART_ACTIONS | {'initialize'}:
             return
         aligning = self.execution and self.execution.action == 'alignment'
         mode = 'Sync' if aligning else self.target_mode
@@ -109,6 +129,8 @@ class SystemController:
         issues = self.devices.feedback_issues(AXES, mode, loaders)
         executing = self.execution and self.execution.action in OPERATING_ACTIONS
         fault = ', '.join(issues) if executing and issues else self.devices.server_fault
+        if not fault and self.devices.restart_recovery_needed:
+            fault = 'Motion Server 버스 단절 또는 초기화 실패'
         if not fault and faulted:
             fault = '축 Fault: ' + ', '.join(target_label(axis.side, axis.name) for axis in faulted)
         if not fault and aligning and any(axis and axis.moving for (side, _), axis in axes.items()
@@ -141,7 +163,7 @@ class SystemController:
         self.devices.disconnect()
         self.parameter_preview = None
         self.signal_feedback()
-        if self.execution and self.execution.action in {'initialize', 'restart_server'}:
+        if self.execution and self.execution.action in SERVER_RESTART_ACTIONS | {'initialize'}:
             return
         if self.state != 'Init':
             self.disconnected_execution()
@@ -177,7 +199,8 @@ class SystemController:
                 self.setup_operation = self.setup_operation | {
                     'phase': 'failed', 'detail': self.fault or '설정 작업이 중단됐습니다.',
                 }
-            if previous.action == 'parameter_apply':
+            if previous.action in PARAMETER_WRITES:
+                self.parameter_preview = None
                 self.fault = self.fault or '중단된 Parameter Pairing의 적용 상태를 확인하세요.'
                 self.state = 'Fault'
         return previous
@@ -263,7 +286,8 @@ class SystemController:
         if speed_step is not None:
             self.speed_index = max(0, min(self.speed_index + speed_step, len(self.speed_scales) - 1))
 
-    def configure_devices(self, action, axis=None, side=None, *, source='HMI'):
+    def configure_devices(self, action, axis=None, side=None, *, source='HMI', comparison_id=None,
+                          revision=None, parameters=None):
         self.require_ready()
         if not self.devices.motion.connected or not self.devices.authority:
             raise CommandRejected('Device Setup 작업에 Motion Server 연결과 제어권이 필요합니다.')
@@ -277,20 +301,30 @@ class SystemController:
         if action not in SETUP_ACTIONS or (action != 'alignment' and
                                           (axis not in AXES or side not in SIDES['Sync'])):
             raise CommandRejected('Device Setup 작업과 대상 축 또는 방향을 지정하세요.')
-        issues = self.setup.issues(axis, side if action == 'parameter_save' else None,
+        issues = self.setup.issues(axis, side if action in {'parameter_save', 'parameter_edit'} else None,
                                    alignment=action == 'alignment')
         if issues:
             raise CommandRejected(', '.join(issues))
         preview = self.parameter_preview
-        if action == 'parameter_apply' and (
-            not preview or (preview['axis'], preview['source_side']) != (axis, side)
-        ):
-            raise CommandRejected('같은 축과 방향의 파라미터를 먼저 비교하세요.')
-        self.parameter_preview = None
+        if action in PARAMETER_WRITES:
+            if (not preview or preview['axis'] != axis
+                    or (action == 'parameter_apply' and preview['source_side'] != side)):
+                raise CommandRejected('같은 축의 최신 파라미터를 먼저 비교하세요.')
+            if source == 'HMI' and (comparison_id != preview['comparison_id']
+                                    or revision != sum(preview['revisions'].values())):
+                raise CommandRejected('비교 결과가 바뀌었습니다. 최신 값을 확인한 뒤 다시 요청하세요.')
+            if action == 'parameter_apply' and preview.get('issues'):
+                raise CommandRejected('복사할 수 없는 항목이 있습니다. 비교 결과를 확인하세요.')
+            if action == 'parameter_edit':
+                column = 'source' if side == preview['source_side'] else 'target'
+                if preview[column].keys() != PARAMETER_KEYS or not parameters or parameters.keys() != PARAMETER_KEYS:
+                    raise CommandRejected('선택한 축의 파라미터 8개와 각 단위를 확인하세요.')
+        if action == 'parameter_compare':
+            self.parameter_preview = None
         self.setup_operation = {'action': action, 'phase': 'running', 'detail': '장치 상태 확인 중'}
         self.state = 'Running'
         self.start(Execution(action, source, target_mode=self.target_mode),
-                   {'axis': axis, 'side': side, 'preview': preview})
+                   {'axis': axis, 'side': side, 'preview': preview, 'parameters': parameters})
 
     def include_reference_loader(self, loaders):
         reference = self.setup.reference_loader
@@ -303,14 +337,18 @@ class SystemController:
         if action == 'initialize':
             self.initialize(source)
             return
-        if action == 'restart_server':
-            issues = self.restart_blockers()
+        if action in SERVER_RESTART_ACTIONS:
+            issues = self.restart_blockers(recovery=(action == 'restart_server_recovery'))
             if issues:
                 raise CommandRejected(', '.join(issues))
             self.start(Execution(action, source, target_mode=self.target_mode), {})
             return
         if action == 'pp':
             axes = tuple(data['positions'])
+            speeds = data.get('profile_velocities')
+            if speeds is not None and (not isinstance(speeds, dict) or speeds.keys() != data['positions'].keys()
+                                       or any(not finite_number(speed) or speed <= 0 for speed in speeds.values())):
+                raise CommandRejected('선택한 모든 축의 PP 속도를 0보다 큰 값으로 입력하세요.')
         if action in {'stop', 'recover', 'pv'}:
             axes = AXES
         mode = self.target_mode
@@ -391,7 +429,7 @@ class SystemController:
                                                  for side in SIDES[mode]))
 
     def initialize(self, source):
-        if self.execution and self.execution.action == 'restart_server':
+        if self.execution and self.execution.action in SERVER_RESTART_ACTIONS:
             raise CommandRejected('Motion Server 재시작이 진행 중입니다.')
         if self.execution and self.execution.action == 'initialize':
             return
@@ -405,7 +443,7 @@ class SystemController:
                              target_mode=mode, loader_targets=loaders), {})
 
     def stop(self, source, action='stop', axes=AXES, common=True):
-        if self.execution and self.execution.action == 'restart_server':
+        if self.execution and self.execution.action in SERVER_RESTART_ACTIONS:
             raise CommandRejected('Motion Server 재시작이 진행 중입니다.')
         if not self.devices.motion.connected or (source != 'System' and not self.devices.authority):
             raise CommandRejected('정지 요청에 Motion Server 연결과 제어권이 필요합니다.')
@@ -449,9 +487,12 @@ class SystemController:
         self.notice = None
         self.execution = execution
         now = asyncio.get_running_loop().time()
-        duration = {'stop': self.stop_timeout, 'disable': self.stop_timeout,
-                    'home': 30.0, 'pp': 30.0, 'jog': None, 'pv': None,
-                    'initialize': None}.get(execution.action, 5.0)
+        timeouts = self.motion_timeouts
+        duration = {
+            'stop': self.stop_timeout, 'disable': self.stop_timeout,
+            'pp': timeouts.pp, 'home': timeouts.homing, 'loader': timeouts.loader, 'enable': timeouts.servo_on,
+            'jog': None, 'pv': None, 'initialize': None,
+        }.get(execution.action, 5.0)
         self.task = asyncio.create_task(
             self.execute(execution, data, None if duration is None else now + duration)
         )
@@ -461,9 +502,9 @@ class SystemController:
         if action in SETUP_ACTIONS:
             await self.execute_setup(execution, data)
             return
-        if action == 'restart_server':
+        if action in SERVER_RESTART_ACTIONS:
             try:
-                await self.run_server_restart(execution.target_mode)
+                await self.run_server_restart(execution.target_mode, recovery=(action == 'restart_server_recovery'))
             finally:
                 if self.execution is execution:
                     self.execution = None
@@ -533,19 +574,32 @@ class SystemController:
 
         result = None
         try:
-            async with asyncio.timeout(120 if action == 'alignment' else 20):
+            async with asyncio.timeout(self.motion_timeouts.alignment if action == 'alignment' else 20):
                 if action == 'parameter_compare':
                     progress('원본과 대상 파라미터 읽는 중')
                     result = await self.setup.parameter_comparison(name, side)
+                    self.parameter_preview = result | {'comparison_id': uuid4().hex,
+                                                       'revisions': dict.fromkeys(SIDES['Sync'], 0)}
                     if result.get('issues'):
                         self.setup_operation = self.setup_operation | {
-                            'phase': 'failed', 'detail': '파라미터 비교 일부 미확인 · 적용 차단', 'result': result,
+                            'phase': 'failed', 'detail': '일부 항목 복사 불가 · 비교 결과 확인', 'result': result,
                         }
                         return
-                    self.parameter_preview = result
-                elif action == 'parameter_apply':
+                elif action in PARAMETER_WRITES:
                     progress('대상 적용 및 읽기 확인 중')
-                    result = await self.setup.apply_parameters(data['preview'])
+                    preview = data['preview']
+                    if action == 'parameter_edit':
+                        target_side = side
+                        result = await self.setup.apply_edited_parameters(preview, side, data['parameters'])
+                    else:
+                        target_side = 'virtual' if side == 'physical' else 'physical'
+                        result = await self.setup.apply_parameters(preview)
+                    if execution.source == 'Pendant':
+                        self.parameter_preview = None
+                    else:
+                        revisions = preview['revisions'] | {target_side: preview['revisions'][target_side] + 1}
+                        self.parameter_preview = result | {'comparison_id': preview['comparison_id'],
+                                                           'revisions': revisions}
                 elif action == 'parameter_save':
                     progress(f'{target_label(side, name)} 저장 중')
                     await self.setup.save_parameters(name, side)
@@ -557,7 +611,10 @@ class SystemController:
         except (ConnectionError, MotionRejected, ValueError, RuntimeError, TimeoutError) as error:
             detail = str(error) or '작업 확인 시간 초과'
             self.setup_operation = self.setup_operation | {'phase': 'failed', 'detail': detail}
-            if action == 'alignment' or (action == 'parameter_apply' and not isinstance(error, ValueError)):
+            if action in PARAMETER_WRITES and (not isinstance(error, ValueError)
+                                               or isinstance(error, StaleParameterComparison)):
+                self.parameter_preview = None
+            if action == 'alignment' or (action in PARAMETER_WRITES and not isinstance(error, ValueError)):
                 self.fault = detail
                 self.state = 'Fault'
                 if action == 'alignment':
@@ -566,6 +623,7 @@ class SystemController:
             messages = {
                 'parameter_compare': '파라미터 비교 완료',
                 'parameter_apply': '파라미터 적용 및 읽기 확인 완료',
+                'parameter_edit': f'{target_label(side, name)} 수정값 적용 및 읽기 확인 완료' if side else '',
                 'parameter_save': f'{target_label(side, name)} Parameter Save 완료' if side else '',
                 'pdo_compare': 'PDO Assignment·Mapping 비교 완료',
                 'alignment': 'State Alignment 완료',
@@ -577,29 +635,56 @@ class SystemController:
                 self.execution = None
                 self.state = 'Fault' if self.fault else 'Ready'
 
-    def restart_blockers(self):
+    def restart_blockers(self, *, recovery=False):
         if self.execution or self.state not in {'Ready', 'Fault'}:
             return ['현재 작업이 끝난 뒤 재시작할 수 있습니다.']
         if not self.devices.motion.connected:
             return ['Motion Server 연결이 필요합니다.']
         if not self.devices.authority:
             return ['Motion Server 제어권을 먼저 획득하세요.']
-        return self.devices.restart_issues(servo_off=True)
+        if recovery:
+            return [] if self.devices.restart_recovery_needed else ['복구 재시작이 필요한 서버 상태가 아닙니다.']
+        return self.devices.restart_issues(servo_off=True, allow_drive_fault=True)
 
     async def service_request(self, command):
         async with asyncio.timeout(self.devices.command_timeout):
             return await self.devices.motion.request(command)
 
-    async def run_server_restart(self, mode):
+    async def restart_readiness_issues(self, mode, *, recovery):
         motion = self.devices.motion
         generation = motion.connection_generation
-        self.restart_status = {'phase': 'checking', 'detail': '전체 버스 축과 Loader의 정지 상태 확인'}
+        server = await self.service_request('system/server/status')
+        if not motion.connected or motion.connection_generation != generation:
+            raise ConnectionError('상태 확인 중 Motion Server 연결이 변경됐습니다.')
+        bus = await self.service_request('system/bus/status')
+        if not motion.connected or motion.connection_generation != generation:
+            raise ConnectionError('상태 확인 중 Motion Server 연결이 변경됐습니다.')
+        if server.get('initialized') is not True or server.get('runtime_state') != 'normal':
+            raise RuntimeError('Motion Server 초기화 또는 정상 상태 미확인')
+        if bus.get('connected') is not True or bus.get('wkc_ok') is not True:
+            raise RuntimeError('정상 EtherCAT 버스 상태 미확인')
+        issues = self.devices.restart_issues(bus, servo_off=recovery)
+        issues += self.mode_readiness_issues(mode, confirm_loader_stop=True)
+        if self.devices.server_runtime != 'normal':
+            issues.append('피드백의 정상 서버 상태 미확인')
+        if self.devices.authority:
+            issues.append('이전 제어권 해제 미확인')
+        if self.devices.server_fault:
+            issues.append(self.devices.server_fault)
+        return list(dict.fromkeys(issues))
+
+    async def run_server_restart(self, mode, *, recovery=False):
+        motion = self.devices.motion
+        generation = motion.connection_generation
+        detail = 'Motion Server의 버스 장애 상태 확인' if recovery else '전체 버스 축과 Loader의 정지 상태 확인'
+        self.restart_status = {'phase': 'checking', 'detail': detail}
         errors = (MotionRejected, OSError, RuntimeError, ValueError, TimeoutError)
         try:
             bus = await self.service_request('system/bus/status')
             if motion.connection_generation != generation or not self.devices.authority:
                 raise RuntimeError('Motion Server 연결 또는 제어권이 변경됐습니다.')
-            issues = self.devices.restart_issues(bus, servo_off=True)
+            issues = (self.devices.restart_recovery_issues(bus) if recovery
+                      else self.devices.restart_issues(bus, servo_off=True, allow_drive_fault=True))
             if issues:
                 raise RuntimeError(', '.join(issues))
         except errors as error:
@@ -612,34 +697,31 @@ class SystemController:
         self.state = 'Init'
         self.restart_status = {'phase': 'requesting', 'detail': 'Motion Server 재시작 요청 중'}
         try:
-            async with asyncio.timeout(self.restart_timeout):
-                await self.service_request('system/server/restart')
-                self.restart_status = {'phase': 'reconnecting', 'detail': '서버 재연결 대기'}
-                await self.wait_feedback((), lambda _: motion.connected
-                                         and motion.connection_generation > generation
-                                         and self.devices.server_initialized
-                                         and self.devices.process_data_valid
-                                         and self.devices.server_runtime == 'normal')
-                self.restart_status = {'phase': 'verifying', 'detail': '서버·버스·장치 피드백 확인 중'}
-                server = await self.service_request('system/server/status')
-                bus = await self.service_request('system/bus/status')
-                if (server.get('initialized') is not True or server.get('runtime_state') != 'normal'
-                        or self.devices.authority):
-                    raise RuntimeError('새 연결의 서버 초기화 상태 또는 제어권을 확인하세요.')
-                issues = self.devices.restart_issues(bus)
-                issues += self.mode_readiness_issues(mode, confirm_loader_stop=True)
-                if issues:
-                    raise RuntimeError(', '.join(dict.fromkeys(issues)))
+            await self.service_request('system/server/restart')
+            self.restart_status = {
+                'phase': 'reconnecting',
+                'detail': f'재시작 접수 · {self.restart_timeout:g}초 후 상태 확인',
+            }
+            await asyncio.sleep(self.restart_timeout)
+            if not motion.connected or motion.connection_generation <= generation:
+                raise ConnectionError('새 Motion Server 연결 미확인')
+            self.restart_status = {'phase': 'verifying', 'detail': '서버·버스·장치 피드백 확인 중'}
+            issues = await self.restart_readiness_issues(mode, recovery=recovery)
         except errors as error:
-            self.fault = f'Motion Server 재시작 확인 실패 · {str(error) or "응답 또는 재연결 시간 초과"}'
+            detail = str(error) or 'Motion Server 응답 시간 초과'
+            self.fault = f'Motion Server 재시작 확인 실패 · {detail}'
             self.state = 'Fault'
             self.restart_status = {'phase': 'failed', 'detail': self.fault}
             return
 
-        self.fault = None
-        self.stop_unconfirmed = []
-        self.state = 'Ready'
-        self.restart_status = {'phase': 'complete', 'detail': '정상 재연결 · 제어권 재획득 필요'}
+        if issues:
+            self.fault = ', '.join(issues)
+            self.state = 'Fault'
+        else:
+            self.fault = None
+            self.stop_unconfirmed = []
+            self.state = 'Ready'
+        self.restart_status = {'phase': 'complete', 'detail': '재시작 완료'}
 
     async def execute_stop(self, execution):
         execution.stop_after = self.devices.version
@@ -894,8 +976,7 @@ class SystemController:
             'device_setup': {
                 'devices': self.devices.setup_devices(), 'sync_blockers': self.sync_blockers(),
                 'operation': self.setup_operation,
-                'parameter_preview': ({key: self.parameter_preview[key] for key in ('axis', 'source_side')}
-                                      if self.parameter_preview else None),
+                'parameter_preview': self.parameter_preview,
                 'alignment_blockers': self.setup.issues(None, alignment=True),
                 'axis_blockers': {name: {
                     'pair': self.setup.issues(name),
@@ -909,10 +990,12 @@ class SystemController:
                     index for index, word in enumerate(self.devices.bus_statuswords)
                     if type(word) is int and word & 0x006F == 0x0027
                 ],
-                'restart_blockers': self.restart_blockers(),
+                'restart_recovery': self.devices.restart_recovery_needed,
+                'restart_blockers': self.restart_blockers(recovery=self.devices.restart_recovery_needed),
                 'restart': self.restart_status,
             },
             'stop_unconfirmed': list(self.stop_unconfirmed),
+            'pp_default_speed_mm_s': DEFAULT_PP_SPEED_MM_S,
             'pendant_mode': self.pendant_mode, 'pendant_axis': self.pendant_axis,
             'pendant_loader': self.pendant_loader,
             'pendant_parameter_axis': self.pendant_parameter_axis,

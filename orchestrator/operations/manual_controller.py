@@ -19,14 +19,19 @@ class Execution:
     stop_after: int | None = None
 
 
-PV_APPROACH_SPEED = 5.0
-PV_APPROACH_MARGIN = 5.0
-PV_STOP_MARGIN = 3.0
-PV_REACTION_SECONDS = 0.25
+@dataclass(frozen=True)
+class PvLimitSettings:
+    approach_speed: float = 5.0
+    approach_margin: float = 5.0
+    stop_margin: float = 3.0
+    reaction_seconds: float = 0.25
+
+    def braking_distance(self, speed, deceleration):
+        return speed * self.reaction_seconds + speed**2 / (2 * deceleration)
 
 
-def pv_braking_distance(speed, deceleration):
-    return speed * PV_REACTION_SECONDS + speed**2 / (2 * deceleration)
+DEFAULT_PV_LIMIT_SETTINGS = PvLimitSettings()
+DEFAULT_PP_SPEED_MM_S = 5.0
 
 
 @dataclass
@@ -35,6 +40,7 @@ class PvAxisLimitState:
     stop_direction: int = 0
     reversal_armed: bool = False
     stop_feedback_version: int = -1
+    settings: PvLimitSettings = DEFAULT_PV_LIMIT_SETTINGS
 
     def observe_input(self, request, stopped):
         if not stopped or request * self.stop_direction > 0:
@@ -59,31 +65,34 @@ class PvAxisLimitState:
         deceleration = limits.deceleration
         actual = max(0.0, direction * feedback.velocity)
         wanted = min(abs(request), limits.max_velocity)
-        slow = min(PV_APPROACH_SPEED, limits.max_velocity)
+        slow = min(self.settings.approach_speed, limits.max_velocity)
         starting = direction * previous <= 0
-        stop_distance = pv_braking_distance(actual, deceleration)
+        stop_distance = self.settings.braking_distance(actual, deceleration)
         if starting:
             # A new command must have room to stop even if its first feedback still reports zero speed.
-            stop_distance = max(stop_distance, pv_braking_distance(min(wanted, slow), deceleration))
-        if distance <= stop_distance + PV_STOP_MARGIN:
+            stop_distance = max(stop_distance, self.settings.braking_distance(min(wanted, slow), deceleration))
+        if distance <= stop_distance + self.settings.stop_margin:
             self.stop_direction = direction
             self.reversal_armed = False
             return 0.0
 
         speeding_up = wanted > direction * previous
         approach_speed = max(actual, wanted) if speeding_up else actual
-        approach_distance = pv_braking_distance(approach_speed, deceleration) + pv_braking_distance(slow, deceleration)
-        if distance <= approach_distance + PV_APPROACH_MARGIN:
+        approach_distance = (self.settings.braking_distance(approach_speed, deceleration)
+                             + self.settings.braking_distance(slow, deceleration))
+        if distance <= approach_distance + self.settings.approach_margin:
             self.slow_direction = direction
         return direction * (min(wanted, slow) if self.slow_direction else wanted)
 
 
 class ManualController:
-    def __init__(self, devices, wait_feedback, jog_ack_timeout, pv_speed=10.0):
+    def __init__(self, devices, wait_feedback, jog_ack_timeout, pv_speed=10.0, *,
+                 pv_limit_settings=DEFAULT_PV_LIMIT_SETTINGS):
         self.devices = devices
         self.wait_feedback = wait_feedback
         self.jog_ack_timeout = jog_ack_timeout
         self.pv_speed = pv_speed
+        self.pv_limit_settings = pv_limit_settings
         self.pv_status = {}
         self.pv_limit_states = {}
 
@@ -120,11 +129,14 @@ class ManualController:
             ))
         elif action == 'pp':
             positions = data['positions']
+            speeds = data.get('profile_velocities')
             targets = self.devices.axis_targets(axes, mode)
+            speed_fields = ({'profile_velocity': DEFAULT_PP_SPEED_MM_S} if speeds is None else
+                            {'profile_velocities': [speeds[target.name] for target in targets]})
             await self.devices.set_modes(targets, 'pp')
             await self.devices.command_axis_group(
                 'move_abs', targets, positions=[positions[target.name] for target in targets],
-                profile_velocity=5.0,
+                **speed_fields,
             )
             await wait(lambda states: all(
                 not axis.moving and abs(axis.position - positions[name]) <= 0.02
@@ -182,8 +194,10 @@ class ManualController:
         reference_side = 'physical' if mode == 'Sync' else 'virtual'
         try:
             limits = await self.devices.read_pv_limits(names, reference_side)
-            limit_states = {name: self.pv_limit_states.setdefault((mode, name), PvAxisLimitState())
-                            for name in names}
+            limit_states = {
+                name: self.pv_limit_states.setdefault((mode, name), PvAxisLimitState(settings=self.pv_limit_settings))
+                for name in names
+            }
             for limit_state in limit_states.values():
                 limit_state.slow_direction = 0
             await self.devices.set_modes(targets, 'pv')

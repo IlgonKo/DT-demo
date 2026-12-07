@@ -11,6 +11,7 @@ from orchestrator.interfaces.motion_server.client import MotionRejected
 AXES = ('X', 'Y', 'Z')
 SIDES = {'DT': ('virtual',), 'Sync': ('virtual', 'physical')}
 SIDE_LABELS = {'virtual': '가상', 'physical': '실제'}
+RESTART_RECOVERY_STATES = {'bus_disconnected', 'initialization_error'}
 
 
 @dataclass(frozen=True)
@@ -360,7 +361,17 @@ class DeviceManager:
         loader = self.loaders.get(target)
         return loader is not None and loader.outputs_off
 
-    def restart_issues(self, bus=None, *, servo_off=False):
+    @property
+    def restart_recovery_needed(self):
+        return not self.process_data_valid and self.server_runtime in RESTART_RECOVERY_STATES
+
+    def restart_recovery_issues(self, bus):
+        if not (self.restart_recovery_needed and bus.get('connected') is False
+                and bus.get('runtime_state') in RESTART_RECOVERY_STATES):
+            return ['버스 단절 또는 초기화 실패 상태가 확인되지 않습니다. 현재 상태에서 다시 선택하세요.']
+        return []
+
+    def restart_issues(self, bus=None, *, servo_off=False, allow_drive_fault=False):
         if not self.process_data_valid:
             return ['유효한 버스 피드백이 필요합니다.']
         words = self.bus_statuswords
@@ -378,7 +389,7 @@ class DeviceManager:
                 issues.append(f'Axis Index {index} 정지 미확인')
             if servo_off and axis.enabled:
                 issues.append(f'Axis Index {index} Servo On')
-            if not servo_off and axis.fault:
+            if not allow_drive_fault and axis.fault:
                 issues.append(f'Axis Index {index} Fault')
         issues.extend(f'{target_label(*target)} 정지 미확인' for target in self.loader_mappings
                       if not self.loader_outputs_off(target))

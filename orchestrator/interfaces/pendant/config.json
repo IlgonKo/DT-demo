@@ -31,7 +31,7 @@
   "invert": {
     "x": false,
     "y": false,
-    "z": true
+    "z": false
   },
   "speed_scales": [0.05, 0.1, 0.25, 0.5, 1.0],
   "speed_scale_default": 0.1,

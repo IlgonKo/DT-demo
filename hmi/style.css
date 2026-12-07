@@ -143,6 +143,7 @@ thead th { background: var(--tint); color: var(--muted); font-size: .85rem; }
 .axis-name label { display: inline-flex; align-items: center; gap: .4rem; min-height: 3rem; white-space: nowrap; }
 input.selected { width: 1.2rem; height: 1.2rem; margin: 0; accent-color: var(--accent); }
 input.target { width: 6rem; max-width: 100%; }
+.axis-controls .pp-speed input { width: 5rem; }
 .status { color: var(--muted); }
 .axis-actions .actions { gap: .35rem; }
 .axis-actions button { min-width: 3rem; padding-inline: .55rem; white-space: nowrap; }
@@ -184,6 +185,11 @@ input.target { width: 6rem; max-width: 100%; }
 .setup-operation-result { margin-top: .65rem; }
 .setup-operation-result ul { margin: .35rem 0; padding-left: 1.25rem; }
 .setup-operation-result td { vertical-align: top; }
+.parameter-values { min-width: 19rem; }
+.parameter-value { display: grid; gap: .3rem; }
+.parameter-value input.target { width: 100%; }
+.parameter-value output { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.parameter-value input[readonly] { background: var(--tint); }
 .feedback-reading { display: flex; align-items: baseline; flex-wrap: wrap; gap: .15rem .6rem; }
 .feedback-reading .attention { margin: 0; font-weight: 650; }
 .feedback-meta { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .28rem; }
@@ -327,21 +333,22 @@ dialog::backdrop { background: rgb(23 43 59 / 50%); }
   :is(.axis-controls, .setup-table, .diagnostics-table, #axes, #setup-devices, .diagnostics-table tbody) { display: block; }
   :is(#axes, #setup-devices, .diagnostics-table tbody) tr { display: grid; gap: .45rem; border-bottom: 1px solid var(--line); padding: .65rem 0; }
   #axes tr {
-    grid-template-areas: "name state state" "pos vel goal" "actions actions actions";
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-areas: "name state" "pos vel" "goal pp-speed" "actions actions";
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   #axes .axis-name { grid-area: name; }
   #axes .status { grid-area: state; align-self: center; justify-self: end; }
   #axes .pos { grid-area: pos; }
   #axes .vel { grid-area: vel; }
   #axes .goal { grid-area: goal; }
+  #axes .pp-speed { grid-area: pp-speed; }
   #axes .axis-actions { grid-area: actions; }
   :is(#axes, #setup-devices, .diagnostics-table tbody) :is(th, td) { min-width: 0; padding: 0; border: 0; }
   #axes .axis-actions .actions { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
   #axes .axis-actions button { min-width: 0; padding-inline: .2rem; font-size: .92rem; }
   :is(#axes, #setup-devices, .diagnostics-table tbody) [data-label] { padding: .4rem; background: var(--tint); border-radius: .3rem; }
   [data-label]::before { display: block; content: attr(data-label); color: var(--muted); font-size: .78rem; margin-bottom: .15rem; }
-  input.target { width: 100%; }
+  input.target, .axis-controls .pp-speed input { width: 100%; }
   :is(#setup-devices, .diagnostics-table tbody) tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   :is(#setup-devices, .diagnostics-table tbody) th, .axis-comparison tbody td:last-child { grid-column: 1 / -1; }
   :is(#setup-devices, .diagnostics-table tbody) td { width: auto; overflow-wrap: anywhere; }

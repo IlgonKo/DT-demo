@@ -85,10 +85,10 @@
       </section>
       <section class="panel axes-panel">
         <h2 id="axis-heading">가상 축</h2>
-        <form id="move">
+        <form id="move" novalidate>
           <div class="axis-table">
             <table class="axis-controls" role="table" aria-labelledby="axis-heading">
-              <thead role="rowgroup"><tr role="row"><th scope="col">대상</th><th scope="col">위치 (mm)</th><th scope="col">속도 (mm/s)</th><th scope="col">상태</th><th scope="col">PP 목표 (mm)</th><th scope="col">축 조작</th></tr></thead>
+              <thead role="rowgroup"><tr role="row"><th scope="col">대상</th><th scope="col">위치 (mm)</th><th scope="col">현재 속도 (mm/s)</th><th scope="col">상태</th><th scope="col">PP 목표 (mm)</th><th scope="col">PP 속도 (mm/s)</th><th scope="col">축 조작</th></tr></thead>
               <tbody id="axes" role="rowgroup"></tbody>
             </table>
           </div>
@@ -96,6 +96,7 @@
             <button id="enable-all" type="button" disabled>전체 Servo On</button>
             <button id="pp" disabled>선택 축 PP 실행</button>
           </div>
+          <p id="pp-speed-hint" class="reading-context" role="status" hidden>축별 PP 속도를 적용하려면 DT Demo를 재시작하세요.</p>
         </form>
       </section>
       <section class="panel" id="loader-panel" hidden>
@@ -145,13 +146,18 @@
             </div>
             <div class="actions setup-buttons">
               <button type="button" id="parameter-compare" disabled>Parameter 비교</button>
-              <button type="button" id="parameter-apply" disabled>Parameter 적용</button>
+              <button type="button" id="parameter-apply" disabled>비교값 복사</button>
               <button type="button" id="parameter-save" disabled>Parameter Save</button>
             </div>
             <ul id="setup-parameter-blockers" class="reason-list" hidden></ul>
             <p id="setup-parameter-feedback" class="setup-command-feedback" role="status"></p>
             <p id="setup-parameter-state" role="status" hidden></p>
             <div id="setup-parameter-result" class="axis-table setup-operation-result" hidden></div>
+            <ul id="setup-parameter-issues" class="reason-list" hidden></ul>
+            <div id="parameter-edit-actions" class="actions setup-buttons" hidden>
+              <button type="button" id="parameter-edit-physical" disabled>실제 수정값 적용</button>
+              <button type="button" id="parameter-edit-virtual" disabled>가상 수정값 적용</button>
+            </div>
           </section>
           <section class="panel setup-operations" aria-labelledby="setup-pdo-title">
             <div class="panel-heading"><h3 id="setup-pdo-title">PDO Sync</h3></div>
@@ -264,6 +270,7 @@
       <form method="dialog">
         <h2 id="restart-title">Motion Server 재시작</h2>
         <p>서버가 전체 EtherCAT 버스를 초기화하며 연결과 제어권이 해제됩니다. 재연결 후 제어권을 다시 요청하세요.</p>
+        <p id="restart-recovery-note" hidden>버스 피드백을 읽을 수 없습니다. 장비에서 정지와 재기동 가능 상태를 확인한 뒤 복구 재시작을 선택하세요.</p>
         <div class="actions">
           <button value="cancel" autofocus>취소</button>
           <button value="restart">재시작</button>

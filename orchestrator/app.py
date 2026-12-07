@@ -5,22 +5,56 @@ import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
-from orchestrator.core.system_controller import SystemController
+from orchestrator.core.system_controller import DEFAULT_MOTION_TIMEOUTS, MotionTimeouts, SystemController
 from orchestrator.devices.device_manager import AXES, DeviceManager, LoaderMapping
 from orchestrator.interfaces.hmi.api import router
 from orchestrator.interfaces.motion_server.client import MotionServerInterface
 from orchestrator.interfaces.omniverse.publisher import OmniverseInterface
 from orchestrator.interfaces.pendant.input import load_pendant_config, read_pendant
+from orchestrator.operations.manual_controller import DEFAULT_PV_LIMIT_SETTINGS, PvLimitSettings
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+ENV_FILE = PROJECT_ROOT / '.env'
+
+
+def float_setting(name, default, *, allow_zero=False):
+    requirement = 'non-negative' if allow_zero else 'positive'
+    error = f'{name} must be {requirement} and finite'
+    try:
+        value = float(os.environ.get(name, default))
+    except ValueError as exc:
+        raise ValueError(error) from exc
+    if not math.isfinite(value) or value < 0 or (value == 0 and not allow_zero):
+        raise ValueError(error)
+    return value
 
 
 @asynccontextmanager
 async def lifespan(app):
-    pv_speed = float(os.environ.get('DT_PV_SPEED_MM_S', '10'))
-    if not math.isfinite(pv_speed) or pv_speed <= 0:
-        raise ValueError('DT_PV_SPEED_MM_S must be positive and finite')
+    load_dotenv(ENV_FILE, override=False, encoding='utf-8-sig')
+    app.state.period = float(os.environ.get('DT_HMI_PERIOD_MS', '100')) / 1000
+    app.state.missed_frames = int(os.environ.get('DT_HMI_MISSED_FRAMES', '5'))
+    pv_speed = float_setting('DT_PV_SPEED_MM_S', 10.0)
+    defaults = DEFAULT_PV_LIMIT_SETTINGS
+    pv_limit_settings = PvLimitSettings(
+        approach_speed=float_setting('DT_PV_APPROACH_SPEED_MM_S', defaults.approach_speed),
+        approach_margin=float_setting('DT_PV_APPROACH_MARGIN_MM', defaults.approach_margin, allow_zero=True),
+        stop_margin=float_setting('DT_PV_STOP_MARGIN_MM', defaults.stop_margin, allow_zero=True),
+        reaction_seconds=float_setting('DT_PV_REACTION_SECONDS', defaults.reaction_seconds, allow_zero=True),
+    )
+    timeouts = DEFAULT_MOTION_TIMEOUTS
+    motion_timeouts = MotionTimeouts(
+        pp=float_setting('DT_PP_SECONDS', timeouts.pp),
+        homing=float_setting('DT_HOMING_SECONDS', timeouts.homing),
+        loader=float_setting('DT_LOADER_SECONDS', timeouts.loader),
+        servo_on=float_setting('DT_SERVO_ON_SECONDS', timeouts.servo_on),
+        alignment=float_setting('DT_STATE_ALIGNMENT_SECONDS', timeouts.alignment),
+    )
     command_timeout = float(os.environ.get('DT_MOTION_COMMAND_TIMEOUT', '2'))
     device_config = os.environ.get('DT_DEVICE_CONFIG')
     if device_config:
@@ -41,7 +75,8 @@ async def lifespan(app):
     controller = SystemController(
         devices, stop_timeout=float(os.environ.get('DT_STOP_SECONDS', '2')), pv_speed=pv_speed,
         init_timeout=float(os.environ.get('DT_INIT_SECONDS', '5')),
-        restart_timeout=float(os.environ.get('DT_RESTART_SECONDS', '15')),
+        restart_timeout=float_setting('DT_RESTART_SECONDS', 15.0),
+        pv_limit_settings=pv_limit_settings, motion_timeouts=motion_timeouts,
         **speed_settings,
     )
     devices.motion = MotionServerInterface(
@@ -78,7 +113,5 @@ async def lifespan(app):
 
 
 app = FastAPI(lifespan=lifespan)
-app.state.period = float(os.environ.get('DT_HMI_PERIOD_MS', '100')) / 1000
-app.state.missed_frames = int(os.environ.get('DT_HMI_MISSED_FRAMES', '5'))
 app.include_router(router)
-app.mount('/', StaticFiles(directory=Path(__file__).resolve().parents[1] / 'hmi', html=True))
+app.mount('/', StaticFiles(directory=PROJECT_ROOT / 'hmi', html=True))

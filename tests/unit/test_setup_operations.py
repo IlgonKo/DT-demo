@@ -109,6 +109,16 @@ class DeviceSetupTest(unittest.IsolatedAsyncioTestCase):
         self.devices.motion.request.side_effect = request
         return records
 
+    def comparison_fields(self):
+        preview = self.controller.parameter_preview
+        return {'comparison_id': preview['comparison_id'], 'revision': sum(preview['revisions'].values())}
+
+    def edited_values(self, side, **edits):
+        preview = self.controller.parameter_preview
+        column = 'source' if side == preview['source_side'] else 'target'
+        return {key: {'value': edits.get(key, value), 'unit': preview[column + '_units'][key]}
+                for key, value in preview[column].items()}
+
     async def test_eight_parameter_sync_preserves_target_pp_speed_and_applies_in_pp_and_pv(self):
         for side, source, target in (('physical', 3, 0), ('virtual', 0, 3)):
             with self.subTest(source=side):
@@ -122,7 +132,7 @@ class DeviceSetupTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(len(preview['source']), 8)
                 self.assertAlmostEqual(preview['source']['jog_low_velocity'], source_before[0x2186, 2] * 1000)
                 self.assertEqual(preview['issues'], [])
-                self.controller.configure_devices('parameter_apply', 'X', side)
+                self.controller.configure_devices('parameter_apply', 'X', side, **self.comparison_fields())
                 await self.controller.task
                 self.assertEqual(self.controller.setup_operation['phase'], 'complete', self.controller.setup_operation)
                 self.assertEqual(records[source], source_before)
@@ -130,7 +140,7 @@ class DeviceSetupTest(unittest.IsolatedAsyncioTestCase):
                 for key, value in records[target].items():
                     self.assertEqual(value, target_before[key] if key in preserved else source_before[key])
 
-    async def test_missing_jog_parameter_keeps_comparison_values_and_blocks_all_writes(self):
+    async def test_missing_jog_parameter_blocks_copy_and_edit_of_the_incomplete_side(self):
         records = self.mock_parameter_devices()
         del records[0][0x2186, 5]
         self.controller.configure_devices('parameter_compare', 'X', 'physical')
@@ -139,10 +149,13 @@ class DeviceSetupTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(operation['phase'], 'failed')
         self.assertIn('가상 X Jog High 속도', operation['result']['issues'][0])
         self.assertEqual(len(operation['result']['target']), 7)
-        self.assertIsNone(self.controller.parameter_preview)
+        self.assertEqual(len(self.controller.parameter_preview['target']), 7)
         self.assertEqual(self.controller.state, 'Ready')
         with self.assertRaises(CommandRejected):
-            self.controller.configure_devices('parameter_apply', 'X', 'physical')
+            self.controller.configure_devices('parameter_apply', 'X', 'physical', **self.comparison_fields())
+        with self.assertRaises(CommandRejected):
+            self.controller.configure_devices('parameter_edit', 'X', 'virtual',
+                                              parameters=self.edited_values('virtual'), **self.comparison_fields())
         self.assertTrue(all(call.args[0] in {'system/axis/status', 'system/axis/param_read'}
                             for call in self.devices.motion.request.await_args_list))
 
@@ -151,10 +164,10 @@ class DeviceSetupTest(unittest.IsolatedAsyncioTestCase):
         self.controller.configure_devices('parameter_compare', 'X', 'physical')
         await self.controller.task
         records[3][0x6083, 0] += 1
-        self.controller.configure_devices('parameter_apply', 'X', 'physical')
+        self.controller.configure_devices('parameter_apply', 'X', 'physical', **self.comparison_fields())
         await self.controller.task
         self.assertEqual(self.controller.state, 'Ready')
-        self.assertIn('다시 비교', self.controller.setup_operation['detail'])
+        self.assertIn('재비교', self.controller.setup_operation['detail'])
         self.assertTrue(all(call.args[0] in {'system/axis/status', 'system/axis/param_read'}
                             for call in self.devices.motion.request.await_args_list))
 
@@ -182,7 +195,7 @@ class DeviceSetupTest(unittest.IsolatedAsyncioTestCase):
         self.devices.motion.request.side_effect = ignore_jog_high
         self.controller.configure_devices('parameter_compare', 'X', 'physical')
         await self.controller.task
-        self.controller.configure_devices('parameter_apply', 'X', 'physical')
+        self.controller.configure_devices('parameter_apply', 'X', 'physical', **self.comparison_fields())
         await self.controller.task
         self.assertNotEqual(records[0][0x2186, 5], records[3][0x2186, 5])
         self.assertEqual(self.controller.state, 'Fault')
@@ -225,16 +238,108 @@ class DeviceSetupTest(unittest.IsolatedAsyncioTestCase):
         self.controller.setup.apply_parameters = AsyncMock()
         self.controller.configure_devices('parameter_compare', 'X', 'physical', source='Pendant')
         await self.controller.task
-        self.assertEqual(self.controller.snapshot()['device_setup']['parameter_preview'], compare('X', 'physical'))
+        preview = self.controller.snapshot()['device_setup']['parameter_preview']
+        self.assertEqual((preview['axis'], preview['source_side']), ('X', 'physical'))
         self.controller.change_pendant(parameter_axis='Y', parameter_side='virtual', source='Pendant')
         self.assertIsNone(self.controller.snapshot()['device_setup']['parameter_preview'])
         with self.assertRaisesRegex(CommandRejected, '먼저 비교'):
             self.controller.configure_devices('parameter_apply', 'Y', 'virtual', source='Pendant')
         self.controller.configure_devices('parameter_compare', 'Y', 'virtual', source='Pendant')
         await self.controller.task
+        preview = self.controller.parameter_preview
         self.controller.configure_devices('parameter_apply', 'Y', 'virtual', source='Pendant')
         await self.controller.task
-        self.controller.setup.apply_parameters.assert_awaited_once_with(compare('Y', 'virtual'))
+        self.controller.setup.apply_parameters.assert_awaited_once_with(preview)
+
+    async def test_direct_edit_uses_only_the_selected_side_and_refreshes_its_readback(self):
+        records = self.mock_parameter_devices()
+        self.controller.configure_devices('parameter_compare', 'X', 'virtual')
+        await self.controller.task
+        virtual = self.edited_values('virtual', jog_low_velocity=11)
+        self.devices.motion.request.reset_mock()
+        for side, index in (('physical', 3), ('virtual', 0)):
+            other_index = 3 if index == 0 else 0
+            other_before, selected_before = records[other_index].copy(), records[index].copy()
+            values = virtual if side == 'virtual' else self.edited_values(
+                side, positive_velocity_limit=400, profile_acceleration=500, negative_limit=-8)
+            self.controller.configure_devices('parameter_edit', 'X', side, parameters=values,
+                                              **self.comparison_fields())
+            await self.controller.task
+            self.assertEqual(self.controller.setup_operation['phase'], 'complete', self.controller.setup_operation)
+            self.assertEqual(records[other_index], other_before)
+            for key in ((0x6081, 0), (0x60C5, 0), (0x60C6, 0)):
+                self.assertEqual(records[index][key], selected_before[key])
+            self.assertNotIn('system/axis/param_save', [entry.args[0]
+                             for entry in self.devices.motion.request.await_args_list])
+        preview = self.controller.parameter_preview
+        self.assertEqual(preview['revisions'], {'physical': 1, 'virtual': 1})
+        self.assertAlmostEqual(preview['source']['jog_low_velocity'], 11, places=5)
+        self.assertEqual(preview['target']['profile_acceleration'], 500)
+
+    async def test_direct_edit_rejects_stale_comparison_id_revision_and_changed_drive_value(self):
+        records = self.mock_parameter_devices()
+        self.controller.configure_devices('parameter_compare', 'X', 'physical')
+        await self.controller.task
+        old = self.comparison_fields()
+        self.controller.configure_devices('parameter_compare', 'X', 'physical')
+        await self.controller.task
+        current = self.comparison_fields()
+        values = self.edited_values('virtual', profile_acceleration=500)
+        for fields in (old, current | {'revision': 1}):
+            with self.assertRaisesRegex(CommandRejected, '비교 결과가 바뀌었습니다'):
+                self.controller.configure_devices('parameter_edit', 'X', 'virtual', parameters=values, **fields)
+        records[0][0x6083, 0] += 1
+        self.devices.motion.request.reset_mock()
+        self.controller.configure_devices('parameter_edit', 'X', 'virtual', parameters=values, **current)
+        await self.controller.task
+        self.assertIsNone(self.controller.parameter_preview)
+        self.assertIn('재비교', self.controller.setup_operation['detail'])
+        self.assertTrue(all(entry.args[0] in {'system/axis/status', 'system/axis/param_read'}
+                            for entry in self.devices.motion.request.await_args_list))
+
+    async def test_direct_edit_validates_all_values_before_any_write(self):
+        self.mock_parameter_devices()
+        self.controller.configure_devices('parameter_compare', 'X', 'physical')
+        await self.controller.task
+        invalid = [
+            self.edited_values('virtual', profile_acceleration=-20),
+            self.edited_values('virtual', positive_velocity_limit=4294967296),
+            self.edited_values('virtual', negative_limit=-0.0005),
+            self.edited_values('virtual', negative_limit=21),
+            self.edited_values('virtual') | {'jog_low_velocity': {'value': 11, 'unit': 'm/s'}},
+        ]
+        for values in invalid:
+            self.controller.configure_devices('parameter_edit', 'X', 'virtual', parameters=values,
+                                              **self.comparison_fields())
+            await self.controller.task
+            self.assertEqual(self.controller.setup_operation['phase'], 'failed')
+            self.assertEqual(self.controller.state, 'Ready')
+        self.assertTrue(all(entry.args[0] in {'system/axis/status', 'system/axis/param_read'}
+                            for entry in self.devices.motion.request.await_args_list))
+
+    async def test_direct_edit_readback_failure_invalidates_preview_without_retry_or_save(self):
+        records = self.mock_parameter_devices()
+        reply = self.devices.motion.request.side_effect
+
+        async def reply_without_jog_update(command, axis, **fields):
+            if command == 'system/axis/param_write':
+                return {}
+            return await reply(command, axis, **fields)
+
+        self.devices.motion.request.side_effect = reply_without_jog_update
+        self.controller.configure_devices('parameter_compare', 'X', 'physical')
+        await self.controller.task
+        values = self.edited_values('virtual', profile_acceleration=500, jog_high_velocity=25)
+        self.controller.configure_devices('parameter_edit', 'X', 'virtual', parameters=values,
+                                          **self.comparison_fields())
+        await self.controller.task
+        self.assertEqual(records[0][0x6083, 0], 500)
+        self.assertAlmostEqual(records[0][0x2186, 5], 0.020)
+        self.assertIsNone(self.controller.parameter_preview)
+        self.assertEqual(self.controller.setup_operation['phase'], 'failed')
+        commands = [entry.args[0] for entry in self.devices.motion.request.await_args_list]
+        self.assertEqual(commands.count('system/axis/param_write'), 1)
+        self.assertNotIn('system/axis/param_save', commands)
 
     async def test_alignment_enables_and_moves_only_virtual_axes(self):
         self.devices.motion.request.return_value = {'software_position_limits': [-50, 50]}

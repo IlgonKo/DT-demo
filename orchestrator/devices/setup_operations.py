@@ -23,6 +23,11 @@ UINT32_MAX = (1 << 32) - 1
 # Convert drive user units to the millimetres or degrees used by the Motion Server API.
 DRIVE_UNITS_PER_API_UNIT = {0x0100: 0.001, 0x1000: math.pi / 180, 0x4100: 1.0, 0xB400: 1 / 360}
 ALIGNMENT_TOLERANCE_MM = 0.02
+PARAMETER_KEYS = frozenset(entry[0] for entry in PAIRING_OBJECTS)
+
+
+class StaleParameterComparison(ValueError):
+    pass
 
 
 @dataclass
@@ -145,44 +150,91 @@ class DeviceSetupOperations:
         target_side = 'virtual' if source_side == 'physical' else 'physical'
         source, target = self.target(name, source_side), self.target(name, target_side)
         original, current = await self.parameters(source), await self.parameters(target)
-        issues = original.issues + current.issues
+        result = {'axis': name, 'source_side': source_side, 'source': original.values, 'target': current.values,
+                  'source_units': original.units, 'target_units': current.units,
+                  'source_scales': original.scales, 'target_scales': current.scales,
+                  'read_issues': original.issues + current.issues}
+        return result | {'issues': self.parameter_copy_issues(result)}
+
+    def parameter_copy_issues(self, comparison):
+        name, side = comparison['axis'], comparison['source_side']
+        target_side = 'virtual' if side == 'physical' else 'physical'
         label = target_label(target_side, name)
+        issues = list(comparison['read_issues'])
+        original, current = comparison['source'], comparison['target']
         for key, _, _, data_type, _, field_label in PAIRING_OBJECTS:
-            if key not in original.values or key not in current.values:
+            if key not in original or key not in current:
                 continue
-            if original.units[key] != current.units[key]:
+            if comparison['source_units'][key] != comparison['target_units'][key]:
                 issues.append(f'{label} {field_label}: 원본과 대상의 단위가 다릅니다.')
                 continue
             try:
-                encode_parameter(original.values[key], current.scales[key], data_type)
+                encode_parameter(original[key], comparison['target_scales'][key], data_type)
             except ValueError as error:
                 issues.append(f'{label} {field_label}: {error}')
-        lower, upper = (original.values.get(key) for key in POSITION_FIELDS)
+        return issues + self.parameter_value_issues(original, target_label(side, name))
+
+    @staticmethod
+    def parameter_value_issues(values, label):
+        issues = []
+        lower, upper = (values.get(key) for key in POSITION_FIELDS)
         if lower is not None and upper is not None and lower > upper:
-            issues.append(f'{target_label(source_side, name)} S/W 하한이 상한보다 높습니다.')
-        reverse_speed = original.values.get('negative_velocity_limit')
-        if reverse_speed is not None and reverse_speed > 0:
-            issues.append(f'{target_label(source_side, name)} 역방향 최고속도가 양수입니다.')
-        for key, field_label in (('jog_low_velocity', 'Jog Low 속도'), ('jog_high_velocity', 'Jog High 속도')):
-            if original.values.get(key, 0) < 0:
-                issues.append(f'{target_label(source_side, name)} {field_label}가 음수입니다.')
-        return {'axis': name, 'source_side': source_side, 'source': original.values, 'target': current.values,
-                'source_units': original.units, 'target_units': current.units, 'target_scales': current.scales,
-                'issues': issues}
+            issues.append(f'{label} S/W 하한이 상한보다 높습니다.')
+        for key, _, _, data_type, _, field_label in PAIRING_OBJECTS:
+            value = values.get(key, 0)
+            if key == 'negative_velocity_limit':
+                if value > 0:
+                    issues.append(f'{label} {field_label}는 0 이하여야 합니다.')
+            elif (data_type == 'uint32' or key.startswith('jog_')) and value < 0:
+                issues.append(f'{label} {field_label}는 0 이상이어야 합니다.')
+        return issues
 
     async def apply_parameters(self, comparison):
         name, side = comparison['axis'], comparison['source_side']
         current = await self.parameter_comparison(name, side)
+        if any(comparison.get(key) != value for key, value in current.items()):
+            raise StaleParameterComparison('파라미터 값이 바뀌었거나 다시 읽을 수 없습니다. 재비교 후 적용하세요.')
         if current['issues']:
             raise ValueError(' · '.join(current['issues']))
-        if current != comparison:
-            raise ValueError('파라미터 값이 바뀌었습니다. 다시 비교한 뒤 적용하세요.')
-        self.require_ready_targets(name)
-        wanted, previous = current['source'], current['target']
-        scales = current['target_scales']
         target = self.target(name, 'virtual' if side == 'physical' else 'physical')
-        encoded = {key: encode_parameter(wanted[key], scales[key], data_type)
-                   for key, _, _, data_type, _, _ in PAIRING_OBJECTS}
+        verified = await self.write_parameters(
+            target, current['source'], current['target'], current['target_units'], current['target_scales'],
+            paired=True,
+        )
+        return current | {'target': verified.values}
+
+    async def apply_edited_parameters(self, comparison, side, parameters):
+        name = comparison['axis']
+        target = self.target(name, side)
+        column = 'source' if side == comparison['source_side'] else 'target'
+        previous, units, scales = (comparison[column + suffix] for suffix in ('', '_units', '_scales'))
+        if previous.keys() != PARAMETER_KEYS or parameters.keys() != PARAMETER_KEYS:
+            raise ValueError('선택한 축의 파라미터 8개와 각 단위를 입력하세요.')
+        wanted = {key: entry['value'] for key, entry in parameters.items()}
+        for key, _, _, _, _, label in PAIRING_OBJECTS:
+            if not finite_number(wanted[key]) or parameters[key]['unit'] != units[key]:
+                raise ValueError(f'{target_label(side, name)} {label} 값과 단위를 확인하세요.')
+        self.require_ready_targets(name, side)
+        current = await self.parameters(target)
+        if current.issues or (current.values, current.units, current.scales) != (previous, units, scales):
+            raise StaleParameterComparison(f'{target_label(side, name)} 비교 기준이 바뀌었거나 읽을 수 없습니다. 재비교하세요.')
+        verified = await self.write_parameters(target, wanted, previous, units, scales)
+        result = comparison | {column: verified.values}
+        return result | {'issues': self.parameter_copy_issues(result)}
+
+    async def write_parameters(self, target, wanted, previous, units, scales, *, paired=False):
+        name, side = target.name, target.side
+        self.require_ready_targets(name, None if paired else side)
+        label = target_label(side, name)
+        issues = self.parameter_value_issues(wanted, label)
+        if issues:
+            raise ValueError(' · '.join(issues))
+        encoded = {}
+        for key, _, _, data_type, _, field_label in PAIRING_OBJECTS:
+            try:
+                encoded[key] = encode_parameter(wanted[key], scales[key], data_type)
+            except ValueError as error:
+                raise ValueError(f'{label} {field_label}: {error}') from error
         changed = {key for key, raw in encoded.items() if raw * scales[key] != previous[key]}
 
         writes = []
@@ -198,7 +250,9 @@ class DeviceSetupOperations:
                 try:
                     value = await self.read_parameter(target, index, 0, 'uint32')
                 except (MotionRejected, RuntimeError, ValueError) as error:
-                    raise ValueError(f'{target_label(target.side, name)} 기존 가감속 한계 확인 실패: {error}') from error
+                    raise StaleParameterComparison(
+                        f'{label} 기존 가감속 한계 확인 실패: {error}. 재비교하세요.'
+                    ) from error
                 limits[key] = unsigned_command_value(value, scale)
             writes.append(('motion_limits', limits))
         if changed.intersection(PROFILE_FIELDS):
@@ -211,17 +265,17 @@ class DeviceSetupOperations:
                 writes.append(('param_write', dict(index=index, subindex=subindex, data_type=data_type,
                                                    value=encoded[key])))
         for command, fields in writes:
-            self.require_ready_targets(name)
+            self.require_ready_targets(name, None if paired else side)
             await self.devices.axis_command(command, target, **fields)
         verified = await self.parameters(target)
         if verified.issues:
             raise RuntimeError(' · '.join(verified.issues))
         mismatches = [field_label for key, _, _, _, _, field_label in PAIRING_OBJECTS
-                      if verified.units[key] != current['target_units'][key] or verified.scales[key] != scales[key]
+                      if verified.units[key] != units[key] or verified.scales[key] != scales[key]
                       or verified.values[key] != encoded[key] * scales[key]]
         if mismatches:
             raise RuntimeError(f'{target_label(target.side, name)} 적용 후 읽기 불일치: {", ".join(mismatches)}')
-        return current | {'target': verified.values}
+        return verified
 
     async def save_parameters(self, name, side):
         self.require_ready_targets(name, side)
