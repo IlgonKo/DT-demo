@@ -14,9 +14,14 @@ MOTION_ACTIONS = {'home', 'pp', 'jog', 'pv', 'loader'}
 AXIS_MOTION_ACTIONS = MOTION_ACTIONS - {'loader'}
 OPERATING_ACTIONS = MOTION_ACTIONS | {'enable', 'alignment'}
 PARAMETER_WRITES = {'parameter_apply', 'parameter_edit'}
-SETUP_ACTIONS = PARAMETER_WRITES | {'parameter_compare', 'parameter_save', 'pdo_compare', 'alignment'}
+SETUP_ACTIONS = PARAMETER_WRITES | {'parameter_compare', 'parameter_save', 'pdo_compare', 'alignment', 'sync_stop'}
 SERVER_RESTART_ACTIONS = {'restart_server', 'restart_server_recovery'}
 PENDANT_MODES = ('Single', 'Multi', 'Alignment', 'ParameterSync')
+PENDANT_SOURCES = ('Pendant 1', 'Pendant 2')
+
+
+def is_pendant(source):
+    return bool(source and source.startswith('Pendant'))
 
 
 class CommandRejected(Exception):
@@ -58,7 +63,10 @@ class SystemController:
         self.parameter_preview = None
         self.state = 'Init'
         self.target_mode = 'DT'
-        self.source = 'HMI'
+        self.source = None
+        self.operator_revision = 0
+        self.connected_sources = {}
+        self.jog_speeds = dict.fromkeys(AXES, 'slow')
         self.pendant_mode = 'Single'
         self.pendant_axis = AXES[0]
         self.pendant_loader = devices.default_loader
@@ -113,6 +121,17 @@ class SystemController:
             reasons.append(self.devices.server_fault)
         reasons.extend(self.mode_readiness_issues('Sync', confirm_loader_stop=True))
         return reasons
+
+    def sync_stop_targets(self):
+        if self.target_mode != 'DT' or not self.devices.process_data_valid:
+            return []
+        axes = self.devices.axis_feedback['physical']
+        targets = [{'kind': 'axis', 'name': name} for name in AXES
+                   if (axis := axes.get(name)) is not None and axis.moving and not axis.fault]
+        targets.extend({'kind': 'loader', 'name': name} for name in self.devices.loader_names
+                       if (loader := self.devices.loaders.get(('physical', name))) is not None
+                       and not loader.stopped and not loader.outputs_off)
+        return targets
 
     def receive_feedback(self, payload):
         self.devices.update(payload)
@@ -196,9 +215,10 @@ class SystemController:
         previous, self.execution = self.execution, None
         if previous and previous.action in SETUP_ACTIONS:
             if self.setup_operation['phase'] == 'running':
-                self.setup_operation = self.setup_operation | {
-                    'phase': 'failed', 'detail': self.fault or '설정 작업이 중단됐습니다.',
-                }
+                detail = self.fault or '설정 작업이 중단됐습니다.'
+                if previous.action == 'sync_stop':
+                    detail = f"{self.setup_operation['target']} 정지 미확인 · {detail}"
+                self.setup_operation = self.setup_operation | {'phase': 'failed', 'detail': detail}
             if previous.action in PARAMETER_WRITES:
                 self.parameter_preview = None
                 self.fault = self.fault or '중단된 Parameter Pairing의 적용 상태를 확인하세요.'
@@ -209,26 +229,46 @@ class SystemController:
         if self.state != 'Ready' or self.execution:
             raise CommandRejected('Ready 상태에서 조작 설정을 변경할 수 있습니다.')
 
+    def connect_source(self, source):
+        self.connected_sources.setdefault(source, object())
+
+    def disconnect_source(self, source):
+        self.connected_sources.pop(source, None)
+        if self.source == source:
+            self.set_operator(None)
+            self.input_lost(source)
+
+    def set_operator(self, source):
+        self.source = source
+        self.operator_revision += 1
+        self.pendant_input_neutral = False
+
+    def require_operator(self, source):
+        if source is None or source != self.source:
+            raise CommandRejected('다른 조작 소스가 선택되어 있습니다. 조작권을 확인하세요.')
+
     def change_source(self, source):
         self.require_ready()
+        connection = self.connected_sources.get(source)
+        if connection is None:
+            raise CommandRejected('연결된 조작 장치를 선택하세요.')
         if source == self.source:
             return
         if not self.devices.motion.connected:
             raise CommandRejected('Motion Server 연결이 필요합니다.')
         mode = self.target_mode
-        issues = self.devices.mapping_issues(AXES, mode) + self.devices.feedback_issues(AXES, mode)
+        issues = self.mode_readiness_issues(mode, confirm_loader_stop=True)
         if issues:
-            raise CommandRejected(', '.join(dict.fromkeys(issues)))
+            raise CommandRejected('운전 대상의 정지와 정상 상태를 확인하세요. ' + ', '.join(dict.fromkeys(issues)))
         states = self.devices.axis_states(AXES, mode)
-        if any(axis.moving or axis.fault for axis in states.values()):
-            raise CommandRejected('운전 대상 축의 정지와 정상 상태를 확인하세요.')
         if all(not axis.enabled for axis in states.values()):
-            self.source = source
+            self.set_operator(source)
             return
         if not self.devices.authority:
             raise CommandRejected('조작 소스 변경 전 Servo Off에 Motion Server 제어권이 필요합니다.')
         self.state = 'Running'
-        self.start(Execution('disable', 'HMI', axes=AXES, target_mode=mode), {'next_source': source})
+        self.start(Execution('disable', 'System', axes=AXES, target_mode=mode),
+                   {'next_source': source, 'next_connection': connection})
 
     def change_target_mode(self, mode):
         if mode not in SIDES:
@@ -250,15 +290,13 @@ class SystemController:
     def change_pendant(self, mode=None, axis=None, loader=None, *, source='HMI',
                        speed_step=None, parameter_axis=None, parameter_side=None):
         self.require_ready()
-        if source == 'Pendant':
-            if self.source != 'Pendant':
-                raise CommandRejected('Pendant가 조작 소스로 선택되어 있어야 합니다.')
+        self.require_operator(source)
         if mode is not None and mode not in PENDANT_MODES:
             raise CommandRejected('유효한 Pendant 모드를 선택하세요.')
         if mode is not None and mode != self.pendant_mode:
-            if self.source == 'Pendant' and self.pendant_connected and not self.pendant_input_neutral:
+            if is_pendant(self.source) and self.pendant_connected and not self.pendant_input_neutral:
                 raise CommandRejected('L2를 놓고 조작 스틱을 중립에 두세요.')
-            if source == 'Pendant':
+            if is_pendant(source):
                 issues = self.mode_readiness_issues(self.target_mode)
                 if issues:
                     raise CommandRejected(', '.join(issues))
@@ -287,17 +325,21 @@ class SystemController:
             self.speed_index = max(0, min(self.speed_index + speed_step, len(self.speed_scales) - 1))
 
     def configure_devices(self, action, axis=None, side=None, *, source='HMI', comparison_id=None,
-                          revision=None, parameters=None):
+                          revision=None, parameters=None, loader_name=None):
         self.require_ready()
+        self.require_operator(source)
         if not self.devices.motion.connected or not self.devices.authority:
             raise CommandRejected('Device Setup 작업에 Motion Server 연결과 제어권이 필요합니다.')
-        if source == 'Pendant':
+        if is_pendant(source):
             allowed = ((self.pendant_mode == 'Alignment' and action == 'alignment')
                        or (self.pendant_mode == 'ParameterSync'
                            and action in {'parameter_compare', 'parameter_apply'}
                            and (axis, side) == (self.pendant_parameter_axis, self.pendant_parameter_side)))
-            if self.source != 'Pendant' or not self.pendant_input_neutral or not allowed:
+            if not self.pendant_input_neutral or not allowed:
                 raise CommandRejected('Pendant 모드와 대상, L2 해제 및 스틱 중립을 확인하세요.')
+        if action == 'sync_stop':
+            self.start_sync_stop(source, axis, loader_name)
+            return
         if (action not in SETUP_ACTIONS or (action != 'alignment' and axis not in AXES)
                 or (action not in {'alignment', 'pdo_compare'} and side not in SIDES['Sync'])):
             raise CommandRejected('Device Setup 작업과 대상 축 또는 방향을 지정하세요.')
@@ -310,7 +352,7 @@ class SystemController:
             if (not preview or preview['axis'] != axis
                     or (action == 'parameter_apply' and preview['source_side'] != side)):
                 raise CommandRejected('같은 축의 최신 파라미터를 먼저 비교하세요.')
-            if source == 'HMI' and (comparison_id != preview['comparison_id']
+            if not is_pendant(source) and (comparison_id != preview['comparison_id']
                                     or revision != sum(preview['revisions'].values())):
                 raise CommandRejected('비교 결과가 바뀌었습니다. 최신 값을 확인한 뒤 다시 요청하세요.')
             if action == 'parameter_apply' and preview.get('issues'):
@@ -326,18 +368,39 @@ class SystemController:
         self.start(Execution(action, source, target_mode=self.target_mode),
                    {'axis': axis, 'side': side, 'preview': preview, 'parameters': parameters})
 
+    def start_sync_stop(self, source, axis, loader_name):
+        if (axis is None) == (loader_name is None):
+            raise CommandRejected('정지할 실제 축 또는 Loader 한 대를 지정하세요.')
+        target = {'kind': 'axis', 'name': axis} if axis is not None else {'kind': 'loader', 'name': loader_name}
+        if target not in self.sync_stop_targets():
+            raise CommandRejected('DT에서 정지 확인이 필요한 실제 장치와 유효한 피드백을 확인하세요.')
+        name = target['name']
+        label = f'실제 {name}축' if axis is not None else target_label('physical', name)
+        self.setup_operation = {'action': 'sync_stop', 'target': label, 'phase': 'running',
+                                'detail': f'{label} 정지 확인 중'}
+        self.state = 'Running'
+        self.start(Execution('sync_stop', source, target_mode=self.target_mode,
+                             axes=(axis,) if axis is not None else (),
+                             loader_targets=(('physical', loader_name),) if loader_name is not None else ()),
+                   {'axis': axis, 'side': 'physical'})
+
     def include_reference_loader(self, loaders):
         reference = self.setup.reference_loader
         return (*loaders, reference) if reference and reference not in loaders else loaders
 
     def dispatch(self, action, source='HMI', axes=None, **data):
-        if (source == 'Pendant' and self.pendant_mode in {'Alignment', 'ParameterSync'}
+        if action == 'jog_speed':
+            self.change_jog_speed(axes, data.get('jog_speed'), source=source)
+            return
+        if (is_pendant(source) and self.pendant_mode in {'Alignment', 'ParameterSync'}
                 and action in MOTION_ACTIONS | {'enable'}):
             raise CommandRejected('현재 Pendant 모드에서는 수동 이동과 Servo On이 차단됩니다.')
         if action == 'initialize':
             self.initialize(source)
             return
         if action in SERVER_RESTART_ACTIONS:
+            if action == 'restart_server':
+                self.require_operator(source)
             issues = self.restart_blockers(recovery=(action == 'restart_server_recovery'))
             if issues:
                 raise CommandRejected(', '.join(issues))
@@ -360,8 +423,8 @@ class SystemController:
                 or (action in {'home', 'jog'} and len(axes) != 1)):
             raise CommandRejected('유효한 축을 선택하세요.')
         if action in {'stop', 'disable'}:
-            if action == 'disable' and source != self.source:
-                raise CommandRejected('다른 조작 소스가 선택되어 있습니다.')
+            if action == 'disable':
+                self.require_operator(source)
             self.stop(source, action, axes)
             return
         if not self.devices.motion.connected:
@@ -372,7 +435,7 @@ class SystemController:
         if action == 'loader':
             name = data.get('loader_name')
             if name is None:
-                name = self.pendant_loader if source == 'Pendant' else self.devices.default_loader
+                name = self.pendant_loader if is_pendant(source) else self.devices.default_loader
             if name not in self.devices.loader_names:
                 raise CommandRejected('유효한 Loader를 선택하세요.')
             loaders = self.devices.loader_targets(mode, (name,))
@@ -395,7 +458,7 @@ class SystemController:
         elif action == 'authority':
             if self.state not in {'Ready', 'Fault'}:
                 raise CommandRejected('현재 상태에서 제어권을 변경할 수 없습니다.')
-        elif self.state != 'Ready' or source != self.source or not self.devices.authority:
+        elif self.state != 'Ready' or source is None or source != self.source or not self.devices.authority:
             raise CommandRejected('Ready 상태, 선택된 조작 소스 및 제어권을 확인하세요.')
         if action in AXIS_MOTION_ACTIONS and any(not axis.enabled for axis in states.values()):
             raise CommandRejected('대상 축의 Servo를 모두 켜세요.')
@@ -412,9 +475,11 @@ class SystemController:
                 self.loader_stops.pop(target, None)
         inputs = data.get('inputs', {})
         if action == 'pv':
-            if source != 'Pendant' or not valid_pv_inputs(inputs, axes):
+            if not is_pendant(source) or not valid_pv_inputs(inputs, axes):
                 raise CommandRejected('올바른 Pendant PV 입력이 필요합니다.')
             data['pv_speed'] = self.manual.pv_speed * self.speed_scales[self.speed_index]
+        elif action == 'jog':
+            data['jog_speed'] = self.jog_speeds[axes[0]]
         execution = Execution(action, source, hold=data.get('hold'), axes=axes,
                               jog_axis=axes[0] if action == 'jog' else None, inputs=inputs,
                               target_mode=mode, loader_targets=loaders)
@@ -423,6 +488,23 @@ class SystemController:
         if action in MOTION_ACTIONS:
             self.state = 'Running'
         self.start(execution, data)
+
+    def change_jog_speed(self, axes, speed, *, source):
+        self.require_ready()
+        self.require_operator(source)
+        if is_pendant(source):
+            if self.pendant_mode != 'Single' or not self.pendant_connected or not self.pendant_input_neutral:
+                raise CommandRejected('단축 Jog에서 L2를 놓고 스틱을 중립에 두세요.')
+            axis = self.pendant_axis
+        else:
+            if not axes or len(axes) != 1 or axes[0] not in AXES:
+                raise CommandRejected('Jog 속도를 설정할 축을 하나 선택하세요.')
+            axis = axes[0]
+        if speed is None:
+            speed = 'fast' if self.jog_speeds[axis] == 'slow' else 'slow'
+        if speed not in ('slow', 'fast'):
+            raise CommandRejected('Jog Low 또는 Jog High를 지정하세요.')
+        self.jog_speeds[axis] = speed
 
     def mapped_axes(self, axes, mode):
         return tuple(name for name in axes if all(name in self.devices.axis_mapping[side]
@@ -561,7 +643,13 @@ class SystemController:
                 completed = {target_label(*target) for target in execution.loader_targets}
                 self.stop_unconfirmed = [label for label in self.stop_unconfirmed if label not in completed]
             if not self.fault and self.execution is execution and 'next_source' in data:
-                self.source = data['next_source']
+                source = data['next_source']
+                if self.connected_sources.get(source) is not data['next_connection']:
+                    self.notice = '조작권을 받을 장치의 연결이 끊겼습니다.'
+                elif issues := self.mode_readiness_issues(execution.target_mode, confirm_loader_stop=True):
+                    self.notice = ', '.join(issues)
+                else:
+                    self.set_operator(source)
             self.state = 'Fault' if self.fault else 'Ready'
         finally:
             if self.execution is execution:
@@ -575,9 +663,12 @@ class SystemController:
             self.setup_operation = self.setup_operation | {'detail': detail}
 
         result = None
+        timeout = {'alignment': self.motion_timeouts.alignment, 'sync_stop': self.stop_timeout}.get(action, 20)
         try:
-            async with asyncio.timeout(self.motion_timeouts.alignment if action == 'alignment' else 20):
-                if action == 'parameter_compare':
+            async with asyncio.timeout(timeout):
+                if action == 'sync_stop':
+                    await self.execute_sync_stop(execution)
+                elif action == 'parameter_compare':
                     progress('원본과 대상 파라미터 읽는 중')
                     result = await self.setup.parameter_comparison(name, side)
                     self.parameter_preview = result | {'comparison_id': uuid4().hex,
@@ -596,7 +687,7 @@ class SystemController:
                     else:
                         target_side = 'virtual' if side == 'physical' else 'physical'
                         result = await self.setup.apply_parameters(preview)
-                    if execution.source == 'Pendant':
+                    if is_pendant(execution.source):
                         self.parameter_preview = None
                     else:
                         revisions = preview['revisions'] | {target_side: preview['revisions'][target_side] + 1}
@@ -609,9 +700,11 @@ class SystemController:
                     progress('PDO Assignment와 Mapping 읽는 중')
                     result = await self.setup.compare_pdo(name)
                 else:
-                    result = await self.setup.align(progress, servo_off_after=self.source == 'Pendant')
+                    result = await self.setup.align(progress, servo_off_after=is_pendant(execution.source))
         except (ConnectionError, MotionRejected, ValueError, RuntimeError, TimeoutError) as error:
             detail = str(error) or '작업 확인 시간 초과'
+            if action == 'sync_stop':
+                detail = f"{self.setup_operation['target']} 정지 미확인 · {str(error) or '정지 확인 시간 초과'}"
             self.setup_operation = self.setup_operation | {'phase': 'failed', 'detail': detail}
             if action in PARAMETER_WRITES and (not isinstance(error, ValueError)
                                                or isinstance(error, StaleParameterComparison)):
@@ -629,6 +722,7 @@ class SystemController:
                 'parameter_save': f'{target_label(side, name)} Parameter Save 완료' if side else '',
                 'pdo_compare': 'PDO Assignment·Mapping 비교 완료',
                 'alignment': 'State Alignment 완료',
+                'sync_stop': f"{self.setup_operation.get('target', '')} 정지 확인",
             }
             self.setup_operation = self.setup_operation | {'phase': 'complete', 'result': result,
                                                            'detail': messages[action]}
@@ -880,6 +974,19 @@ class SystemController:
         if issues:
             raise RuntimeError(', '.join(dict.fromkeys(issues)))
 
+    async def execute_sync_stop(self, execution):
+        if execution.loader_targets:
+            await self.stop_loader(execution.loader_targets[0])
+            return
+        name = execution.axes[0]
+        await self.devices.stop_physical_axis(name)
+
+        def stopped(_):
+            axis = self.devices.axis_feedback['physical'].get(name)
+            return axis is not None and not axis.moving and not axis.fault
+
+        await self.wait_feedback((), stopped)
+
     async def stop_loader(self, target):
         await self.devices.command_loader(target=target)
         await self.wait_feedback((), lambda _: self.devices.loader_outputs_off(target))
@@ -965,6 +1072,8 @@ class SystemController:
         return {
             'state': self.state, 'target_mode': self.target_mode, 'operation_mode': 'Manual',
             'source': self.source, 'connected': self.devices.motion.connected,
+            'hmi_sources': [source for source in self.connected_sources if source.startswith('HMI ')],
+            'pendant_sources': {source: source in self.connected_sources for source in PENDANT_SOURCES},
             'authority': self.devices.authority, 'fault': self.fault,
             'notice': self.notice, 'activity': self.execution.action if self.execution else None,
             'pendant_connected': self.pendant_connected,
@@ -977,6 +1086,7 @@ class SystemController:
             'physical_loader': default.get('physical'),
             'device_setup': {
                 'devices': self.devices.setup_devices(), 'sync_blockers': self.sync_blockers(),
+                'sync_stop_targets': self.sync_stop_targets(),
                 'operation': self.setup_operation,
                 'parameter_preview': self.parameter_preview,
                 'alignment_blockers': self.setup.issues(None, alignment=True),
@@ -998,6 +1108,7 @@ class SystemController:
             },
             'stop_unconfirmed': list(self.stop_unconfirmed),
             'pp_default_speed_mm_s': DEFAULT_PP_SPEED_MM_S,
+            'jog_speeds': dict(self.jog_speeds),
             'pendant_mode': self.pendant_mode, 'pendant_axis': self.pendant_axis,
             'pendant_loader': self.pendant_loader,
             'pendant_parameter_axis': self.pendant_parameter_axis,

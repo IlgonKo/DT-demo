@@ -18,6 +18,10 @@ System Controller가 승인한 수동 동작을 실행하고, 논리 장치 대�
 
 PP 지령 속도는 선택한 축마다 양수로 입력한다. DT는 가상축에, Sync는 실제·가상 축 쌍에 해당 논리 축의 목표 위치와 속도를 동일하게 전달한다.
 
+## Jog 속도 선택
+
+System Controller는 HMI와 Pendant가 공유하는 Jog Low·High 선택을 논리 축마다 관리한다. Jog 시작을 승인할 때 지령 대상 축의 선택값을 해당 실행에 담는다. Manual Controller는 `system/axis/jog_start`의 `speed`에 Jog Low는 `slow`, Jog High는 `fast`를 넣어 전달한다. DT에서는 가상축에, Sync에서는 같은 논리 축에 매핑된 실제·가상 축에 동일한 선택값을 보낸다. 각 축의 실제 Jog 속도는 장치의 Jog Low·High 파라미터로 결정된다.
+
 ## Pendant 속도 제어
 
 Trigger 누름·해제는 Servo On/Off에 직접 연결한다. Manual Controller가 스틱을 축별 목표 속도로 변환하고 두 단계의 감속·정지 및 반대 방향 재출발을 판단한다. Pendant Interface는 정규화된 스틱 값과 중립 입력을 전달한다. Device Manager는 S/W Limit, 프로파일 감속값 및 축 피드백을 제공하고 계산된 지령을 전달한다.

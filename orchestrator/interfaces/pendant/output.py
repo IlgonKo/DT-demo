@@ -123,8 +123,8 @@ class PendantOutput:
         self.rumble_refresh_at = 0.0
         self.alarm_until = 0.0
 
-    def update(self, joystick, intent, now):
-        if joystick is None or intent.axis_fault is None:
+    def update(self, joystick, intent, now, *, allow_haptics=True):
+        if not allow_haptics or joystick is None or intent.axis_fault is None:
             self.alarm_until = 0.0
         elif intent.axis_fault and self.previous_axis_fault is False:
             self.alarm_until = now + self.rumble_effects['alarm'][2] / 1000
@@ -136,7 +136,7 @@ class PendantOutput:
         if self.lightbar_enabled:
             self.update_light(joystick, intent.light, now)
         if self.haptics_enabled:
-            self.update_rumble(joystick, intent, now)
+            self.update_rumble(joystick, intent if allow_haptics else OutputIntent(), now)
 
     def update_light(self, joystick, state, now):
         if state != self.light_state:
@@ -177,6 +177,7 @@ class PendantOutput:
         self.alarm_until = 0.0
         self.rumble_mode = 'off'
         self.rumble_refresh_at = 0.0
+        self.previous_axis_fault = None
         self.failed_methods.clear()
 
     def invoke(self, joystick, method, *args):

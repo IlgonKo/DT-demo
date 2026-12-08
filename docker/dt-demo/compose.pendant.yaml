@@ -1,0 +1,10 @@
+services:
+  dt-demo:
+    user: "0:0"
+    environment:
+      SDL_JOYSTICK_HIDAPI: "1"
+      SDL_JOYSTICK_HIDAPI_PS5: "1"
+    devices:
+      - ${DT_PENDANT_HIDRAW:?Set DT_PENDANT_HIDRAW to the host DualSense hidraw node}:${DT_PENDANT_HIDRAW}:rw
+    volumes:
+      - /run/udev:/run/udev:ro

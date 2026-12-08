@@ -1,6 +1,6 @@
 # DT Demo — Orchestrator Implementation Plan
 
-**2026-12-07 · v0.15 · M1 Omniverse 화면 통합과 Docker 전환**
+**2026-12-08 · v0.16 · Windows Docker 선행 검증과 Edge #1 배포 준비**
 관련 문서: [DT Demo Overall 및 모듈 사양](../design/orchestrator/architecture.md), [Soft ESC Gap Analysis](https://chatgpt.com/space/page_03103215e4088191bbc5aaf06940a026).
 
 ## 1. Milestones
@@ -19,7 +19,7 @@ Omniverse만 별도 담당자. 사용자와 ChatGPT/Codex가 Orchestrator, HMI, 
 
 ## 3. 진행 현황 및 통합 개발 일정
 
-### 3.1 진행 현황 (2026-12-07 기준)
+### 3.1 진행 현황 (2026-12-08 기준)
 
 Soft ESC 기반 패키지는 사용자 확인에 따라 완료로 기록한다. Orchestrator의 상위 구조와 모듈별 운전 사양은 문서화했다. 장치 구성과 외부 인터페이스 계약은 통합 준비에서 확인한다. 기반 패키지 완료와 DT Demo 통합 검증은 각각 기록한다.
 
@@ -38,7 +38,7 @@ Soft ESC 기반 패키지는 사용자 확인에 따라 완료로 기록한다. 
 | 실장비 DT/Sync | 혼합 구성 준비 · 통합 완료 기록 대기 | 혼합 설정을 기준으로 DT의 가상 전용 구동, Sync의 실제·가상 동시 구동, 독립 피드백과 모드별 공통 Stop을 확인한다. |
 | Omniverse Follow | DT Demo 송신 구현 · 가상 동작의 UDP 에뮬레이터 검증 | 초기 송신 형식으로 가상 축과 두 Loader의 상태 변화와 50 ms 기본 주기를 확인했다. 최신 형식은 축 이름 소문자 `x`·`y`·`z`, 두 패킷의 `op`·`topic`·`type`·`msg`를 사용한다. 최신 형식과 송신 중단·재개는 UDP 소켓 단위 시험으로 확인했다. 실제 Omniverse 수신과 USD 모델의 홈·방향·동작 추종은 통합 시험에 남았다. [초기 검증](../validation/2026-11-30-m1-omniverse-udp.md) · [현행 형식](../design/orchestrator/modules/omniverse-interface.md) |
 | HMI Omniverse 탭 | M1 · 계획 | HMI에 전용 탭을 추가해 운영 Omniverse 화면을 표시하고 탭에서의 조작 입력을 Omniverse에 전달한다. |
-| DT Demo Docker 전환 | M1 · 계획 | Orchestrator와 HMI의 이미지 빌드·실행 절차를 마련한다. 외부 설정 주입과 컨테이너에서 Motion Server·Omniverse 및 DualSense에 접근하는 경로를 확인한다. |
+| DT Demo Docker 전환 | M1 · Windows에서 선행 시험 · Edge #1 전환 대기 | Windows Docker에서 HMI LAN 접속, Motion Server 피드백 및 Omniverse UDP 송신을 확인했다. Windows에 Bluetooth로 연결된 DualSense는 현재 WSL 컨테이너에서 감지되지 않으므로 Windows Docker 시험은 `DT_PENDANT=0`으로 진행한다. Edge #1에서는 같은 호스트의 Motion Server TCP와 운영 주소로의 UDP 송신을 사전 확인했다. 실제 DualSense 시험은 Edge #1 배포 시 진행한다. [Windows 시험](../../README.md#windows-pc의-docker-시험) · [Edge 실행](../../README.md#edge-1의-docker-실행) |
 | HMI · Pendant 개선 | 구현 · 설정 속도 표시와 이동 햅틱 사용자 시험 완료 | Manual Control의 Pendant 설정에 다축 PV의 선택 비율과 축당 최대 요청 속도를 표시한다. 축·Loader의 유효한 이동 피드백이 유지되는 동안 햅틱을 갱신한다. 사용자가 [구현 커밋 `befe05d`](https://github.com/IlgonKo/DT-demo/commit/befe05d0f105b54cffe781b8f3b55aee2e9ee5da)의 속도 표시와 햅틱 시험 완료를 확인했다. 가상 환경의 HMI↔Pendant 전환 전 Servo Off 검증도 완료했다. [Servo·소스 전환 검증](../validation/2026-12-01-m1-soft-esc-servo-source-switch.md) |
 | 수동 운전 설정 | 구현 · 단위 시험 통과 | HMI에서 축별 PP 목표와 지령 속도를 입력한다. Pendant 다축 PV는 S/W Limit 접근에서 감속·정지를 두 단계로 적용하며 Sync는 실제축을 기준으로 같은 속도를 양쪽에 전달한다. `.env`로 PV 기준 속도·감속/정지 조건, PP·Homing·Loader·Servo On·State Alignment 타임아웃을 설정한다. [수동 운전 사양](../design/orchestrator/modules/manual-controller.md) |
 | Diagnostics · Motion Server 재시작 | 구현 · 단위 시험 통과 | 계획·복구 재시작 요청 접수 후 `DT_RESTART_SECONDS`(기본 15초) 대기, 새 연결에서 서버·버스 상태를 각각 한 번 조회한다. 서버·버스 정상 시 `재시작 완료`를 표시하고 남은 축 Fault는 시스템 상태에 표시한다. 실제 서버에서 수정 버전을 검증한다. [HMI 사양](../design/orchestrator/modules/hmi-interface.md#diagnostics의-motion-server-재시작) |
@@ -58,7 +58,7 @@ Pendant 속도 표시·햅틱의 검증 기준은 `befe05d`다. 이 커밋 기�
 | 11/27~30 | 기반 통합·Device Manager | 준비된 Motion Server + Soft ESC에서 가상 축·Loader와 운전 경로 확인 | 가상 시험 완료, 실장비 미검증 |
 | 12/1~4 | M1 Device Setup·복구 | 매핑과 피드백 조회, Sync 준비 상태·거절 사유, HMI 초기화·복구 경로 | 구현 완료, 혼합 장비 검증 대기 |
 | 12/7~9 | M1 가상 회귀 | 최신 HMI·Pendant, 두 Loader·공통 Stop, Motion Server 재시작·재연결, 시험 기록 | 최신 단위 시험 완료, 가상 통합 회귀 대기 |
-| 12/8~11 | M1 Docker 전환 | DT Demo 이미지 빌드·실행, 외부 설정, LAN HMI 및 기존 장치 연결·재시작 검증 | 목표 구간. 배포 호스트에서 DualSense 입력·출력 접근 방식 확인 |
+| 12/8~11 | M1 Docker 전환 | Windows Docker에서 `DT_PENDANT=0`으로 HMI·통신을 검증한 뒤 Edge #1으로 전환 | Windows LAN·통신 시험 완료. Edge #1 배포 시 실제 DualSense 시험 |
 | M1 연동 기간 | Omniverse Follow | X 수신·추종 → Y·Z와 Loader1·Loader2 상태 표시·동작 추종 | Omniverse 담당자와 모델 매핑·실행 환경을 확인해 시험일 확정 |
 | 12/9~11 | M1 HMI Omniverse 탭 | HMI에 전용 탭을 추가하고 PC와 Galaxy Tab S8 Ultra에서 Omniverse 화면 확인·조작 검증 | 목표 구간. Omniverse 담당자와 화면 제공 및 조작 입력 전달 방식 확인 |
 | M1 연동 기간 | Parameter Sync | 실제·가상 X·Y·Z의 8개 항목 양방향 적용·읽기 검증과 별도 Parameter Save 확인 | 사용자 동기 시험 완료 보고, 축별·방향별 적용과 저장 결과 기록 대기 |
@@ -127,27 +127,29 @@ M1 Device Setup에서 현재 매핑을 조회하고 Parameter Sync·Parameter Sa
 
 - [ ] PC와 Galaxy Tab S8 Ultra에서 HMI의 Omniverse 탭을 열어 운영 화면을 확인한다. 탭 안에서 사용자가 조작하면 입력이 Omniverse에 전달되고 그 결과가 화면에 반영되는지 검증한다.
 
-- [ ] Docker로 DT Demo를 빌드·실행하고 이미지 재빌드 없이 주소·포트·장치 매핑 설정을 바꿀 수 있는지 확인한다. 컨테이너에서 HMI HTTP·WebSocket, Motion Server TCP, Omniverse UDP 전송과 DualSense 입력·LED·햅틱을 검증한다. 새 컨테이너에서도 기존 설정을 불러오는 실행 절차를 기록한다.
+- [ ] Windows Docker에서 `DT_PENDANT=0`으로 DT Demo를 실행한다. HMI HTTP·WebSocket과 수동 HMI 조작, Motion Server TCP, Omniverse UDP 및 컨테이너 재생성 후 외부 설정 적용을 검증한다.
+
+- [ ] Ubuntu Edge #1에 Docker로 배포해 기존 HMI·통신 경로를 확인한다. 실제 DualSense의 HID 접근, 연결·재연결, 버튼·스틱·트리거, LED·햅틱을 검증한다. Jog/PV 중 입력 단절 시 정지하고 복구 후 새 입력으로만 움직이는지 확인한다.
 
 가상 단독 시험, Parameter Sync, 혼합 운전, Omniverse Follow·HMI 화면 통합과 Docker 배포의 검증 결과를 기록하고 M1 완료 판정에 포함한다.
 
 ### 4.3 M1 완료까지 남은 작업과 검증
 
-M1 수동 운전 기능은 구현되어 있다. HMI의 Omniverse 탭과 Docker 전환은 구현과 검증이 남아 있다. 시험에 사용한 DT Demo·Motion Server·Soft ESC 버전, 컨테이너 이미지와 장치 구성을 기록하고, 항목별 확인 결과로 M1 완료를 판단한다. 목표일은 **2026-12-11**이다.
+M1 수동 운전 기능은 구현되어 있다. HMI Omniverse 탭 구현, Windows Docker의 수동 HMI 회귀 및 Ubuntu Edge #1 Docker의 실제 DualSense 시험이 남아 있다. 시험에 사용한 DT Demo·Motion Server·Soft ESC 버전, 컨테이너 이미지와 장치 구성을 기록하고, 항목별 확인 결과로 M1 완료를 판단한다. 목표일은 **2026-12-11**이다.
 
 Pendant 설정 속도·이동 햅틱과 Homing 수동 시험은 사용자 확인을 받았다. Parameter Sync는 사용자가 동기 시험 완료를 보고했으며, 아래 표의 적용·저장 확인 범위를 기준으로 결과를 정리한다. [Homing 검증](../TD/details/TD-003-homing-feedback.md)
 
 | 남은 작업 | 완료에 필요한 확인 |
 |---|---|
-| 가상 운전 최종 회귀 및 태블릿 HMI | Galaxy Tab S8 Ultra 가로 화면에서 Manual Control, Device Setup, Diagnostics를 확인한다. 태블릿과 소형 화면에서 PP 입력 키보드가 열려 있을 때 공통 Stop 접근을 확인한다. 최신 HMI·DualSense에서 축별 PP 속도, Servo Off 후 조작 소스 전환, 두 Loader 개별 Load/Unload·출력 유지·공통 Stop, 다축 PV 감속·정지 및 입력 복구를 확인한다. |
+| 가상 운전 최종 회귀 및 태블릿 HMI | Windows Docker의 HMI에서 축별 PP·Jog와 두 Loader의 Load/Unload·출력 유지·공통 Stop을 확인한다. Galaxy Tab S8 Ultra 가로 화면의 Manual Control, Device Setup, Diagnostics와 PP 입력 키보드가 열린 상태의 공통 Stop 접근을 확인한다. DualSense의 조작 소스 전환, 다축 PV 감속·정지와 입력 복구는 Edge #1 Docker에서 확인한다. |
 | 실제·가상 혼합 DT/Sync 수동 운전 | Device Setup의 실·가상 매핑과 Sync 차단 사유를 확인한다. HMI·Pendant로 DT의 실제 장치 비구동, Sync의 실제·가상 동일 지령과 독립 피드백을 확인한다. 실제축 기준 PV 감속·정지 및 양쪽 공통 Stop을 확인한다. 양단 DI가 OFF인 Loader도 두 DO OFF이면 정지로 판정하고, 타임아웃 후 Fault Reset과 새 끝단 이동으로 복구 가능한지 확인한다. |
 | Parameter Sync · Save | 사용자가 완료한 동기 시험 결과를 축·방향별로 대조한다. 기록이 없는 적용·읽기 일치 항목과 실제/가상 별도 Save 및 재시작 후 유지 여부를 확인한다. HMI에서 소수 둘째 자리 표시와 선택한 쪽만 수정·적용되는 것을 확인한다. 필수 항목 누락 시 쓰기 전 차단은 단위 시험을 근거로 기록한다. |
 | Motion Server 재시작 · 실장비 통신/축 Fault 복구 | Diagnostics에서 계획·복구 재시작을 각각 확인한다. 기본 15초 뒤 두 조회가 한 번씩 수행되고, 정상 복구 후 남은 축 Fault와 별개로 `재시작 완료`가 표시되는지 확인한다. 혼합 Sync 운전 중 연결 단절의 Fault, 재연결 후 모드 유지, 제어권 재획득·새 지령 전 자동 재개 방지, DT에서 실축 Fault Reset 후 Sync 전환을 확인한다. |
 | 실제 Omniverse Follow | 운영 주소에서 최신 UDP/JSON을 수신하고 `x`·`y`·`z`의 위치·홈·방향 및 두 Loader의 센서·밸브·동작이 USD에 반영되는지 확인한다. DT와 Sync에서 가상 상태를 추종하고 송신을 껐다 켠 뒤 최신 상태를 반영하는지 확인한다. |
 | HMI Omniverse 탭 | 화면 제공 및 조작 입력 전달 방식을 정하고 HMI에 전용 탭을 추가한다. PC와 Galaxy Tab S8 Ultra에서 탭 안의 화면 확인과 조작을 검증한다. |
-| DT Demo Docker 전환 | Orchestrator·HMI를 컨테이너에서 실행하고 외부 설정이 적용되는지 확인한다. 배포 호스트에서 HMI LAN 접속, Motion Server TCP, Omniverse UDP 및 DualSense 입력·출력을 검증하고 빌드·실행·재시작 절차를 기록한다. |
+| DT Demo Docker 전환 | Windows Docker의 HMI·통신을 `DT_PENDANT=0`으로 검증한다. Edge #1 전환 후 같은 통신 경로의 회귀와 실제 DualSense의 입력·LED·햅틱, 연결 단절 시 정지 및 재연결을 검증한다. |
 
-시작 시 전체 Traceback 출력은 [DT-TD-001](../TD/details/TD-001-startup-error-output.md)에서 관리한다. State Alignment 통합 검증, PDO 조회·비교, Recipe·Auto, Omniverse 충돌은 M2에서 검증한다.
+시작 오류 출력은 Python의 [DT-TD-001](../TD/details/TD-001-startup-error-output.md)과 Windows Docker 실행 스크립트의 [DT-TD-004](../TD/details/TD-004-docker-startup-error-output.md)에서 관리한다. State Alignment 통합 검증, PDO 조회·비교, Recipe·Auto, Omniverse 충돌은 M2에서 검증한다.
 
 ## 5. M2 Acceptance Criteria
 
@@ -303,6 +305,7 @@ M3 착수 전 P2-0 호환성 표, 단일 축 시험 시나리오, 역할 분담 
 | v0.13 | 2026-12-07 | 실제 장비의 Fault 발생·해제를 Omniverse에서 대응 DT 장치에 표시하는 기능과 통합 검증을 M3에 추가 |
 | v0.14 | 2026-12-07 | Pendant 설정 속도 표시·이동 햅틱 사용자 시험과 PDO 조회·비교 검증을 기록하고 Galaxy Tab S8 Ultra를 기준으로 M1 잔여 시험 정리 |
 | v0.15 | 2026-12-07 | Omniverse 화면 확인·조작용 HMI 탭과 DT Demo Docker 전환을 M1 일정·완료 기준에 추가 |
+| v0.16 | 2026-12-08 | Windows Docker 선행 시험과 Edge #1 배포 순서, 플랫폼별 실행 스크립트 및 LAN HMI·TCP·UDP 검증을 기록하고 실제 Pendant 시험을 Edge #1 배포 기준에 반영 |
 
 ## 11. 기술 부채
 

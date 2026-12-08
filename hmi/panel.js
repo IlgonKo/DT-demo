@@ -14,6 +14,7 @@ const loaderCards = new Map();
 const endpoints = {initial: 'Unload', opposite: 'Load'};
 const stopLabels = {pending: '확인 중', confirmed: '확인됨', unconfirmed: '미확인'};
 const pendantModes = {Single: '단축 Jog', Multi: '다축 PV', Alignment: 'State Alignment', ParameterSync: 'Parameter Sync'};
+const jogSpeeds = {slow: 'Low', fast: 'High'};
 const copyDirections = {physical: '실제 → 가상', virtual: '가상 → 실제'};
 const speedFormat = new Intl.NumberFormat('ko-KR', {maximumFractionDigits: 4});
 let snapshot;
@@ -22,10 +23,12 @@ let lastReceivedAt;
 let lastServerNotice;
 let fresh = false;
 let hold;
+let jogSpeedPending = false;
 let renderedSetup;
 let renderedSetupOperation;
 let parameterEditor;
 let parameterRequestPending = false;
+let syncStopRequestPending = false;
 let disconnectedComparisonId;
 let renderedDiagnostics;
 let omniversePending = false;
@@ -72,6 +75,7 @@ for (const name of names) {
       <div class="axis-jog">
         <button type="button" data-jog="negative" disabled>Jog −</button>
         <button type="button" data-jog="positive" disabled>Jog +</button>
+        <button type="button" class="jog-speed-toggle" aria-label="${name} Jog High" aria-pressed="false" hidden disabled>Low</button>
       </div>
     </div>`;
   find('axes').append(row);
@@ -96,6 +100,7 @@ for (const name of names) {
   row.querySelector('.selected').onchange = render;
   for (const field of row.querySelectorAll('input.target')) field.oninput = render;
   row.querySelector('.axis-pp').onclick = () => executePp([readTarget(name, row)]);
+  row.querySelector('.jog-speed-toggle').onclick = () => toggleJogSpeed(name);
   for (const button of row.querySelectorAll('[data-motion]')) {
     button.onclick = () => send(button.dataset.motion, {axes: [name]});
   }
@@ -132,13 +137,19 @@ function setViewMenu(expanded) {
 }
 
 async function post(path, body) {
+  const headers = {'Content-Type': 'application/json'};
+  if (snapshot?.hmi_session?.token) headers['X-DT-HMI-Session'] = snapshot.hmi_session.token;
   const response = await fetch(path, {
     method: 'POST',
-    headers: {'Content-Type': 'application/json'},
+    headers,
     body: JSON.stringify(body),
   });
   const answer = await response.json();
   if (!response.ok) throw new Error(answer.reason || '잘못된 요청');
+}
+
+function ownsControls() {
+  return Boolean(snapshot?.hmi_session?.source && snapshot.hmi_session.source === snapshot.source);
 }
 
 async function send(action, fields = {}) {
@@ -343,6 +354,35 @@ function renderDeviceSetup(setup, sync) {
   }));
 }
 
+function renderSyncStopControls(setup, ready, sync) {
+  const actions = find('setup-sync-stop-actions');
+  const targets = setup?.sync_stop_targets ?? [];
+  const key = JSON.stringify(targets);
+  if (actions.dataset.targets !== key) {
+    actions.dataset.targets = key;
+    actions.replaceChildren(...targets.map(({kind, name}) => {
+      const label = kind === 'axis' ? `실제 ${name}축 정지` : `실제 ${name} 정지`;
+      const button = description('button', label);
+      button.type = 'button';
+      button.onclick = () => requestSetupAction('sync_stop', 'sync-stop',
+        kind === 'axis' ? {axis: name} : {loader_name: name});
+      return button;
+    }));
+  }
+  actions.hidden = sync || !targets.length;
+  const available = ready && ownsControls() && snapshot.authority &&
+    !parameterRequestPending && !syncStopRequestPending;
+  for (const button of actions.children) button.disabled = !available;
+  const operation = setup?.operation;
+  const status = find('setup-sync-stop-state');
+  status.hidden = sync || operation?.action !== 'sync_stop';
+  if (!status.hidden) {
+    showTone(status, operation.detail, {running: 'warning', failed: 'error', complete: 'good'}[operation.phase]);
+  }
+  const feedback = find('setup-sync-stop-feedback');
+  feedback.hidden = sync || !feedback.textContent;
+}
+
 const setupActions = {
   alignment: {button: 'state-alignment', group: 'alignment'},
   parameter_compare: {button: 'parameter-compare', group: 'parameter'},
@@ -495,7 +535,7 @@ function renderSetupOperation(setup, ready) {
   const save = setup?.axis_blockers?.[axis]?.[saveSide];
   const pdo = setup?.axis_blockers?.[find('setup-pdo-axis').value]?.pair;
   const alignment = setup?.alignment_blockers;
-  const available = ready && snapshot.authority && !parameterRequestPending;
+  const available = ownsControls() && ready && snapshot.authority && !parameterRequestPending && !syncStopRequestPending;
   find('parameter-compare').disabled = !available || !pair || Boolean(pair.length);
   renderParameterEditor(setup, axis, direction, available);
   find('parameter-save').disabled = !available || !save || Boolean(save.length);
@@ -503,6 +543,7 @@ function renderSetupOperation(setup, ready) {
   find('state-alignment').disabled = !available || !alignment || Boolean(alignment.length);
   for (const id of setupFields) find(id).disabled = operation?.phase === 'running';
   const commonReasons = !fresh ? ['최신 상태 수신 필요']
+    : !ownsControls() ? ['이 HMI에 조작권을 부여하세요.']
     : !available ? [snapshot.authority ? 'Ready 상태에서 요청할 수 있습니다.' : 'Motion Server 연결과 제어권이 필요합니다.']
     : null;
   const groupReasons = {alignment, parameter: pair && save ? [...new Set([...pair, ...save])] : null, pdo};
@@ -553,18 +594,18 @@ function renderSetupOperation(setup, ready) {
 function renderPendantStatus(ready) {
   const mode = snapshot.pendant_mode;
   const status = find('pendant-status');
+  const pendantSelected = snapshot.source?.startsWith('Pendant ');
   find('pendant-mode').value = mode;
   find('pendant-axis').value = snapshot.pendant_axis;
-  find('pendant-mode').disabled = !ready || (snapshot.source === 'Pendant' &&
-    snapshot.pendant_connected && snapshot.pendant_input_neutral === false);
+  find('pendant-mode').disabled = !ready;
   find('pendant-axis').disabled = !ready || mode !== 'Single';
-  status.hidden = snapshot.source !== 'Pendant';
+  status.hidden = !pendantSelected;
   const text = [pendantModes[mode]];
   const speedValue = find('pendant-speed-value');
   const {pendant_pv_scale: scale, pendant_pv_max_speed: maxSpeed} = snapshot;
   let speed = '—';
   if (mode === 'Single') {
-    speed = '저속 (Jog Low)';
+    speed = 'Jog ' + (jogSpeeds[snapshot.jog_speeds?.[snapshot.pendant_axis] ?? snapshot.jog_speed] ?? jogSpeeds.slow);
   } else if (mode === 'Multi' && Number.isFinite(scale) && Number.isFinite(maxSpeed)) {
     const setting = speedFormat.format(scale * 100) + '%';
     const limit = speedFormat.format(maxSpeed) + ' mm/s';
@@ -577,7 +618,7 @@ function renderPendantStatus(ready) {
     const axis = snapshot.pendant_parameter_axis;
     const side = snapshot.pendant_parameter_side;
     text.push(axis, copyDirections[side]);
-    const key = snapshot.source === 'Pendant' && axis && side ? axis + ':' + side : null;
+    const key = pendantSelected && axis && side ? axis + ':' + side : null;
     if (key && key !== pendantPair) {
       find('setup-axis').value = axis;
       find('setup-direction').value = side;
@@ -650,6 +691,10 @@ function loaderDiagnostic(label, loader) {
 
 function renderDiagnostics(loaders) {
   if (find('diagnostics').hidden) return;
+  const registrationId = snapshot.hmi_session?.registration_id ?? '';
+  find('hmi-registration').hidden = !fresh || !registrationId;
+  const registrationText = find('hmi-registration-id');
+  if (registrationText.textContent !== registrationId) registrationText.textContent = registrationId;
   const diagnostics = snapshot.diagnostics;
   find('diagnostics-stale').hidden = fresh;
   showTone(find('diagnostic-fault'), snapshot.fault || (!fresh ? '최신 상태 수신 필요' : 'Fault 없음'),
@@ -671,6 +716,7 @@ function renderDiagnostics(loaders) {
   if (restart) showTone(find('service-restart-state'), restart.detail,
     restart.phase === 'failed' ? 'error' : restart.phase === 'complete' ? 'good' : 'warning');
   const issues = !fresh ? ['최신 HMI 상태 수신 필요']
+    : !diagnostics?.restart_recovery && !ownsControls() ? ['이 HMI에 조작권을 부여하세요.']
     : diagnostics?.restart_blockers ?? ['서비스 상태를 받지 못했습니다.'];
   const restartButton = find('server-restart');
   restartButton.textContent = diagnostics?.restart_recovery ? 'Motion Server 복구 재시작' : 'Motion Server 재시작';
@@ -711,7 +757,7 @@ function renderOmniverse() {
     ? (host.includes(':') ? `[${host}]:${service.port}` : `${host}:${service.port}`) : '—';
   const button = find('omniverse-toggle');
   button.textContent = service?.enabled ? 'Omniverse 송신 끄기' : 'Omniverse 송신 켜기';
-  button.disabled = !fresh || !host || omniversePending;
+  button.disabled = !fresh || !ownsControls() || !host || omniversePending;
 }
 
 function recordEvent(title, detail) {
@@ -726,6 +772,7 @@ function observeSnapshot(previous, next) {
   if (previous && previous.authority !== next.authority) {
     recordEvent(next.authority ? '제어권 획득' : '제어권 해제');
   }
+  if (previous && previous.source !== next.source) recordEvent('조작권 변경', next.source ?? '조작권 없음');
   if (next.fault !== previous?.fault) {
     if (next.fault) recordEvent('Fault 발생', next.fault);
     else if (previous?.fault) recordEvent('Fault 해제');
@@ -759,10 +806,40 @@ function renderEvents() {
   }));
 }
 
+function renderSources(ready) {
+  const buttons = find('source-buttons');
+  const choices = [...(snapshot.hmi_sources ?? []), ...Object.entries(snapshot.pendant_sources ?? {})
+    .filter(([, connected]) => connected).map(([source]) => source)];
+  const key = JSON.stringify(choices);
+  if (buttons.dataset.choices !== key) {
+    buttons.replaceChildren(...choices.map((source) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = source;
+      button.dataset.source = source;
+      button.onclick = () => {
+        if (snapshot.source !== source) send('source', {source});
+      };
+      return button;
+    }));
+    buttons.dataset.choices = key;
+  }
+  const ownSource = snapshot.hmi_session?.source ?? '';
+  for (const button of buttons.children) {
+    const source = button.dataset.source;
+    button.disabled = !ready || (source !== ownSource && !source.startsWith('Pendant '));
+    button.setAttribute('aria-pressed', String(button.dataset.source === snapshot.source));
+  }
+  find('source-unassigned').hidden = Boolean(snapshot.source);
+  const name = find('hmi-name');
+  name.hidden = !ownSource;
+  if (name.textContent !== ownSource) name.textContent = ownSource;
+}
+
 function render() {
   if (!snapshot) return;
-  const hmi = snapshot.source === 'HMI';
-  manual.dataset.source = snapshot.source;
+  const hmi = ownsControls();
+  manual.dataset.source = snapshot.source?.startsWith('Pendant ') ? 'Pendant' : hmi ? 'HMI' : '';
   const sync = snapshot.target_mode === 'Sync';
   const ready = fresh && snapshot.connected && snapshot.state === 'Ready' && !snapshot.activity;
   const hasPpSpeeds = Number.isFinite(snapshot.pp_default_speed_mm_s);
@@ -773,16 +850,19 @@ function render() {
   find('state').dataset.state = snapshot.state;
   find('operation-mode').textContent = snapshot.operation_mode;
   for (const button of document.querySelectorAll('[data-target-mode]')) {
-    button.disabled = !ready;
+    button.disabled = !ready || !hmi;
     button.setAttribute('aria-pressed', String(button.dataset.targetMode === snapshot.target_mode));
   }
   find('compact-mode').textContent = snapshot.target_mode;
-  find('compact-source').textContent = snapshot.source;
+  find('compact-source').textContent = snapshot.source ?? '조작권 없음';
   find('compact-authority').textContent = snapshot.authority ? '제어권 보유' : '제어권 없음';
   find('authority').textContent = snapshot.authority ? '보유' : '없음';
-  showTone(find('pendant'), snapshot.pendant_connected ? '연결' : '연결 안 됨',
-    fresh && snapshot.pendant_connected ? 'good' : 'warning');
   renderOmniverse();
+  for (const number of [1, 2]) {
+    const connected = snapshot.pendant_sources?.[`Pendant ${number}`];
+    showTone(find(`pendant-${number}-connection`), connected ? '연결' : '단절',
+      fresh && connected ? 'good' : 'warning');
+  }
   showTone(find('fault'), snapshot.fault || '', 'error');
   find('system-summary').hidden = fresh && Boolean(snapshot.fault);
   showTone(find('system-summary'), fresh ? 'Fault 없음' : '상태 갱신 중단', fresh ? 'good' : 'warning');
@@ -790,7 +870,7 @@ function render() {
     find('notice').textContent = snapshot.notice;
   }
   lastServerNotice = snapshot.notice;
-  renderPendantStatus(ready);
+  renderPendantStatus(ready && hmi);
   const entries = Object.entries(snapshot.pv);
   find('pv').hidden = !entries.length;
   find('pv').textContent = entries.map(([name, s]) =>
@@ -812,20 +892,27 @@ function render() {
     row.querySelector('.axis-pp').disabled = !allowed || !hasPpSpeeds || !validPpTarget(readTarget(name, row));
     const hasFeedback = virtual && (!sync || physical);
     const enabled = virtual?.enabled && (!sync || physical?.enabled);
+    const jogSpeed = snapshot.jog_speeds?.[name];
+    const jogToggle = row.querySelector('.jog-speed-toggle');
+    jogToggle.hidden = !Object.hasOwn(jogSpeeds, jogSpeed);
+    jogToggle.disabled = !hmi || !ready || Boolean(hold) || jogSpeedPending;
+    jogToggle.textContent = jogSpeeds[jogSpeed] ?? jogSpeeds.slow;
+    jogToggle.setAttribute('aria-pressed', String(jogSpeed === 'fast'));
     for (const button of row.querySelectorAll('[data-motion]')) {
       button.disabled = !allowed || !hasFeedback || (button.dataset.motion === 'home' && !enabled);
     }
     for (const button of row.querySelectorAll('[data-jog]')) {
-      button.disabled = !hold && (!allowed || !enabled);
+      button.disabled = jogSpeedPending || (!hold && (!allowed || !enabled));
     }
   }
   const loaders = snapshot.loaders ?? (snapshot.loader ? {
     Loader: {virtual: snapshot.loader, physical: snapshot.physical_loader},
   } : {});
-  renderLoaders(loaders, sync, allowed, ready && ['Single', 'Multi'].includes(snapshot.pendant_mode));
+  renderLoaders(loaders, sync, allowed, ready && hmi && ['Single', 'Multi'].includes(snapshot.pendant_mode));
   renderDiagnostics(loaders);
   if (!find('device-setup').hidden) {
     renderDeviceSetup(snapshot.device_setup, sync);
+    renderSyncStopControls(snapshot.device_setup, ready, sync);
     renderSetupOperation(snapshot.device_setup, ready);
   }
   const selection = selectedTargets();
@@ -833,10 +920,7 @@ function render() {
   find('pp').disabled = !allowed || !hasPpSpeeds || !selection.length || !selection.every(validPpTarget);
   find('enable-all').disabled = !allowed ||
     names.some((name) => !snapshot.virtual[name] || (sync && !snapshot.physical[name]));
-  for (const button of document.querySelectorAll('[data-source]')) {
-    button.disabled = !ready;
-    button.setAttribute('aria-pressed', String(button.dataset.source === snapshot.source));
-  }
+  renderSources(ready);
   const changeAuthority = fresh && snapshot.connected && !snapshot.activity &&
     ['Ready', 'Fault'].includes(snapshot.state);
   find('claim').disabled = !changeAuthority || snapshot.authority;
@@ -880,7 +964,7 @@ function validPpTarget({name, position, speed}) {
 
 function executePp(targets) {
   if (!fresh || !snapshot.connected || snapshot.state !== 'Ready' || snapshot.activity ||
-      snapshot.source !== 'HMI' || !snapshot.authority || !Number.isFinite(snapshot.pp_default_speed_mm_s) ||
+      !ownsControls() || !snapshot.authority || !Number.isFinite(snapshot.pp_default_speed_mm_s) ||
       !targets.length || !targets.every(validPpTarget)) return;
   send('pp', {
     positions: Object.fromEntries(targets.map(({name, position}) => [name, position])),
@@ -888,7 +972,16 @@ function executePp(targets) {
   });
 }
 
+function ensureBrowserIdentity() {
+  if (/(?:^|;\s*)dt_hmi_browser=[0-9a-f]{32}(?:;|$)/.test(document.cookie)) return;
+  const id = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+    (byte) => byte.toString(16).padStart(2, '0')).join('');
+  const secure = location.protocol === 'https:' ? '; Secure' : '';
+  document.cookie = `dt_hmi_browser=${id}; Path=/; Max-Age=31536000; SameSite=Strict${secure}`;
+}
+
 function connect() {
+  ensureBrowserIdentity();
   const socket = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/state');
   socket.onmessage = ({data}) => {
     const next = JSON.parse(data);
@@ -897,14 +990,19 @@ function connect() {
     lastFrame = performance.now();
     lastReceivedAt = Date.now();
     fresh = true;
-    if (hold && (!snapshot.connected || snapshot.state === 'Fault' || snapshot.activity === 'initialize')) {
+    if (hold && (!ownsControls() || !snapshot.connected || snapshot.state === 'Fault' || snapshot.activity === 'initialize')) {
       release();
     }
     render();
   };
-  socket.onclose = () => {
+  socket.onclose = (event) => {
     interruptStateUpdates();
-    setTimeout(connect, 500);
+    if (event.code === 4001) {
+      showTone(find('hmi-stream'), event.reason || '다른 탭에서 연결 중', 'warning');
+      return;
+    }
+    if (event.code === 1008) showTone(find('hmi-stream'), event.reason || 'HMI 연결 거절', 'warning');
+    setTimeout(connect, event.code === 1008 ? 2000 : 500);
   };
 }
 
@@ -918,7 +1016,7 @@ function interruptStateUpdates() {
 }
 
 async function startJog(name, direction) {
-  if (hold || !fresh) return;
+  if (hold || !fresh || !ownsControls() || jogSpeedPending) return;
   const id = Array.from(crypto.getRandomValues(new Uint8Array(16)),
     (byte) => byte.toString(16).padStart(2, '0')).join('');
   const current = {id, started: false, timer: null};
@@ -937,6 +1035,19 @@ async function startJog(name, direction) {
     if (hold !== current || !fresh) return;
     post('/api/hold', {hold: current.id, pressed: true}).catch(release);
   }, 100);
+}
+
+async function toggleJogSpeed(name) {
+  const current = snapshot?.jog_speeds?.[name];
+  if (hold || jogSpeedPending || !Object.hasOwn(jogSpeeds, current)) return;
+  jogSpeedPending = true;
+  render();
+  try {
+    await send('jog_speed', {axes: [name]});
+  } finally {
+    jogSpeedPending = false;
+    render();
+  }
 }
 
 function release() {
@@ -991,13 +1102,10 @@ document.addEventListener('keydown', (event) => {
 window.addEventListener('blur', release);
 window.addEventListener('hashchange', showPage);
 document.addEventListener('visibilitychange', () => { if (document.hidden) release(); });
-for (const button of document.querySelectorAll('[data-source]')) {
-  button.onclick = () => send('source', {source: button.dataset.source});
-}
 find('claim').onclick = () => send('authority', {enabled: true});
 find('release').onclick = () => send('authority', {enabled: false});
 find('enable-all').onclick = () => send('enable', {axes: names});
-find('disable').onclick = () => send('disable', {axes: names});
+find('disable').onclick = () => send('disable_all');
 for (const button of [find('stop'), find('disable')]) {
   button.addEventListener('pointerdown', (event) => {
     // Keep the keyboard and control bar in place until the tap becomes a click.
@@ -1024,7 +1132,8 @@ function comparisonFields(preview) {
 async function requestSetupAction(action, group, fields) {
   const feedback = find(`setup-${group}-feedback`);
   feedback.textContent = '';
-  parameterRequestPending = group === 'parameter';
+  if (group === 'parameter') parameterRequestPending = true;
+  if (group === 'sync-stop') syncStopRequestPending = true;
   render();
   try {
     await post('/api/device-setup', {action, ...fields});
@@ -1039,7 +1148,8 @@ async function requestSetupAction(action, group, fields) {
     }
     showTone(feedback, message, 'error');
   } finally {
-    parameterRequestPending = false;
+    if (group === 'parameter') parameterRequestPending = false;
+    if (group === 'sync-stop') syncStopRequestPending = false;
     render();
   }
 }

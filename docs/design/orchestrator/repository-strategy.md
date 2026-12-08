@@ -59,8 +59,9 @@ Orchestrator는 현재 DT Demo의 운전 정책과 공정 Sequence를 구현하�
 | tests/unit/ | Mock Interface 기반 모듈 검증 |
 | tests/integration/ | 모듈 및 TCP/API 연동 검증 |
 | tests/system/ | 전체 시스템 검증 시나리오 |
-| Dockerfile | Orchestrator Container 빌드 정의 |
-| compose.yaml | 시스템 실행 구성 |
+| docker/dt-demo/Dockerfile | Orchestrator 컨테이너 빌드 정의 |
+| docker/dt-demo/compose*.yaml | DT Demo 기본 실행과 Windows·Pendant 구성 |
+| scripts/docker/ | 호스트 OS별 Docker 시작·정지·재빌드 스크립트 |
 
 `orchestrator/recipes/`는 처리 코드, 최상위 `recipes/`는 데이터로 구분한다. 비밀번호나 인증정보는 버전 관리 대상에 포함하지 않는다.
 

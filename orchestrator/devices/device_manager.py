@@ -422,6 +422,10 @@ class DeviceManager:
         self.authority = False
         self.server_fault = None
 
+    async def stop_physical_axis(self, name):
+        target = AxisTarget('physical', name, self.axis_mapping['physical'][name])
+        await self.command_axis_group('stop', (target,))
+
     async def stop(self, names, jog_axis=None, *, target_mode='DT', jog_timeout=0.5):
         names = tuple(names)
         if jog_axis is None:

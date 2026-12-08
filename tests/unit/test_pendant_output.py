@@ -89,6 +89,18 @@ class PendantOutputTest(unittest.TestCase):
         self.device = Mock()
         self.output = PendantOutput({})
 
+    def test_standby_receives_the_same_fault_led_without_rumbling(self):
+        standby, standby_output = Mock(), PendantOutput({})
+        for now, intent in ((0, OutputIntent('moving', False, True)),
+                            (0.1, OutputIntent('fault', True, True))):
+            self.output.update(self.device, intent, now)
+            standby_output.update(standby, intent, now, allow_haptics=False)
+        self.assertEqual(standby.set_led.call_args_list, self.device.set_led.call_args_list)
+        standby.rumble.assert_not_called()
+        self.device.rumble.assert_called_with(0.80, 1.00, 2000)
+        self.output.update(self.device, OutputIntent('fault', True, True), 0.2, allow_haptics=False)
+        self.device.stop_rumble.assert_called_once_with()
+
     def test_one_axis_alarm_pulse_and_return_to_latest_motion(self):
         self.output.update(self.device, OutputIntent('authority', False, False), 0)
         self.device.set_led.assert_called_once_with((0, 63, 63))

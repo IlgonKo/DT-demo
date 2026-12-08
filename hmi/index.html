@@ -36,11 +36,8 @@
               <strong class="frame-value" id="operation-mode">Manual</strong>
             </div>
             <div class="frame-cell">
-              <span class="frame-label" id="source-label">조작 소스</span>
-              <div class="segments" role="group" aria-labelledby="source-label">
-                <button type="button" data-source="HMI" aria-pressed="false" disabled>HMI</button>
-                <button type="button" data-source="Pendant" aria-pressed="false" disabled>Pendant</button>
-              </div>
+              <span class="frame-label" id="source-label">조작권<span id="source-unassigned"> · 없음</span></span>
+              <div class="segments source-buttons" id="source-buttons" role="group" aria-labelledby="source-label"></div>
             </div>
             <div class="frame-cell">
               <span class="frame-label">Motion Server 제어권</span>
@@ -50,11 +47,13 @@
               </div>
             </div>
           </div>
+          <strong class="frame-client" id="hmi-name" aria-label="내 HMI" hidden></strong>
           <dl class="page-state">
             <div><dt>Motion Server</dt><dd class="signal" id="connection" role="status">확인 중</dd></div>
             <div><dt>HMI 상태 갱신</dt><dd class="signal" id="hmi-stream" role="status">연결 중</dd></div>
-            <div><dt>DualSense</dt><dd class="signal" id="pendant" role="status">확인 중</dd></div>
             <div><dt>Omniverse</dt><dd class="signal" id="omniverse-status" role="status">확인 중</dd></div>
+            <div><dt>Pendant 1</dt><dd class="signal" id="pendant-1-connection" role="status">확인 중</dd></div>
+            <div><dt>Pendant 2</dt><dd class="signal" id="pendant-2-connection" role="status">확인 중</dd></div>
           </dl>
         </div>
       </header>
@@ -126,6 +125,9 @@
             <div class="panel-heading"><h3 id="setup-sync-title">Sync 전환 준비</h3></div>
             <p class="state-pill" id="setup-sync-status" role="status">상태 수신 대기</p>
             <ul class="reason-list" id="setup-sync-reasons" hidden></ul>
+            <div class="actions" id="setup-sync-stop-actions" hidden></div>
+            <p id="setup-sync-stop-feedback" class="setup-command-feedback" role="status" hidden></p>
+            <p id="setup-sync-stop-state" role="status" hidden></p>
           </section>
           <section class="panel setup-mapping" aria-labelledby="setup-mapping-title">
             <div class="panel-heading"><h3 id="setup-mapping-title">장치 매핑</h3></div>
@@ -254,6 +256,10 @@
               <p id="service-omniverse-feedback" class="restart-state" role="status" hidden></p>
             </div>
           </section>
+          <details class="panel hmi-registration" id="hmi-registration" hidden>
+            <summary>HMI 1 등록용 ID</summary>
+            <code id="hmi-registration-id"></code>
+          </details>
           <section class="panel event-panel" aria-labelledby="event-title">
             <div class="panel-heading"><h3 id="event-title">상태 변화</h3><small>현재 HMI 세션</small></div>
             <p id="diagnostic-events-empty" class="empty-state">기록된 상태 변화가 없습니다.</p>

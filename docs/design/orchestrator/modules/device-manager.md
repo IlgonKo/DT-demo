@@ -20,6 +20,7 @@ Loader1과 Loader2는 독립 논리 장치다. 각 Loader의 실제·가상 매�
 | Sync 일반 운전 | 해당 논리 장치의 실제·가상 대상 모두 |
 | 공통 Stop | DT의 가상 운전 대상 전체 또는 Sync의 실제·가상 운전 대상 전체. DT에서 State Alignment로 초기 복귀 중인 실제 Loader도 포함 |
 | 명시적 Pairing·Alignment | 승인된 요청에 지정된 개별 대상 |
+| DT의 Sync 전환 준비 정지 | 지정된 실제 축에 축 Stop을 보내거나, 지정된 실제 Loader의 Load·Unload 출력을 모두 OFF로 요청 |
 
 일반 지령 전송 전 현재 모드에서 요청에 필요한 매핑 전체를 확인한다. 매핑 누락·무효 시 System Controller가 전체를 거절할 수 있도록 문제를 반환한다. 예를 들어 Sync에서 가상 X이 빠졌다면 실제 X에도 운전 지령을 보내지 않는다.
 

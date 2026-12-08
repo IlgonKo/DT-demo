@@ -58,6 +58,8 @@ class LoaderManualTest(LoaderTestCase):
         )
         self.devices.motion = Mock(connected=True, request=AsyncMock())
         self.controller = SystemController(self.devices, stop_timeout=0.15)
+        self.controller.connect_source('HMI')
+        self.controller.set_operator('HMI')
         self.feed()
 
     async def test_restart_reports_valve_outputs_separately_from_loader_stop(self):
@@ -222,6 +224,9 @@ class TwoLoaderTest(LoaderTestCase):
         })
         self.devices.motion = Mock(connected=True, request=AsyncMock())
         self.controller = SystemController(self.devices, stop_timeout=0.3)
+        self.controller.connect_source('HMI')
+        self.controller.connect_source('Pendant')
+        self.controller.set_operator('HMI')
         self.feed()
 
     def feed(self, sensors=(True, False), coils=(False, False), valid=True, *,
@@ -247,7 +252,7 @@ class TwoLoaderTest(LoaderTestCase):
 
     async def test_selected_pendant_loader_and_common_stop_address_all_outputs(self):
         self.controller.change_source('Pendant')
-        self.controller.change_pendant(loader='Loader2')
+        self.controller.change_pendant(loader='Loader2', source='Pendant')
         self.controller.dispatch('loader', source='Pendant', direction='opposite')
         await self.await_requests(1)
         request = self.devices.motion.request

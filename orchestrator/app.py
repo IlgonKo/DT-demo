@@ -2,7 +2,9 @@ import asyncio
 import json
 import math
 import os
+import re
 from contextlib import asynccontextmanager
+from itertools import count
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -39,6 +41,16 @@ async def lifespan(app):
     load_dotenv(ENV_FILE, override=False, encoding='utf-8-sig')
     app.state.period = float(os.environ.get('DT_HMI_PERIOD_MS', '100')) / 1000
     app.state.missed_frames = int(os.environ.get('DT_HMI_MISSED_FRAMES', '5'))
+    app.state.hmi_max_connections = int(os.environ.get('DT_HMI_MAX_CONNECTIONS', '2'))
+    if app.state.hmi_max_connections < 1:
+        raise ValueError('DT_HMI_MAX_CONNECTIONS must be at least 1')
+    primary_hmi_id = os.environ.get('DT_HMI_PRIMARY_BROWSER_ID', '').strip().lower()
+    if primary_hmi_id and not re.fullmatch(r'[0-9a-f]{64}', primary_hmi_id):
+        raise ValueError('DT_HMI_PRIMARY_BROWSER_ID must be a 64-digit hexadecimal registration ID')
+    app.state.hmi_sessions = {}
+    app.state.hmi_numbers = count(2 if primary_hmi_id else 1)
+    app.state.hmi_labels = {primary_hmi_id: 'HMI 1'} if primary_hmi_id else {}
+    app.state.hmi_connections = {}
     pv_speed = float_setting('DT_PV_SPEED_MM_S', 10.0)
     defaults = DEFAULT_PV_LIMIT_SETTINGS
     pv_limit_settings = PvLimitSettings(

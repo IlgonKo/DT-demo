@@ -1,0 +1,27 @@
+name: dt-demo
+
+services:
+  dt-demo:
+    build:
+      context: ../..
+      dockerfile: docker/dt-demo/Dockerfile
+    image: dt-demo:local
+    container_name: dt-demo
+    network_mode: host
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    env_file: ${DT_ENV_FILE:-../../.env}
+    volumes:
+      - ../../config:/app/config:ro
+    command:
+      - python
+      - -m
+      - uvicorn
+      - orchestrator.app:app
+      - --loop
+      - asyncio
+      - --host
+      - ${DT_HMI_BIND_HOST:-0.0.0.0}
+      - --port
+      - ${DT_HMI_PORT:-8000}

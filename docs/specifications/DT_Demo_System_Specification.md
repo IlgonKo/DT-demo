@@ -191,7 +191,7 @@ Switch/AP, NIC, 케이블, 전원, 배선, 공압 배관과 장착 부품의 모
 |---|---|---|
 | Target Mode | DT / Sync | 명령을 받을 장치 |
 | Operation Mode | Manual / Auto | 수동 지령 / Sequence 실행 |
-| Manual Control Source | HMI / Pendant | Manual의 일반 동작 지령 생성 주체 |
+| Manual Control Source | `없음` 또는 연결된 `HMI n` / `Pendant 1` / `Pendant 2` 중 한 대 | Manual의 일반 동작 지령을 보낼 조작권 보유 장치 |
 | Pendant 조작 방식 | Single Axis / Multi Axis | 단축 Jog / 다축 PV |
 | HMI 조작 방식 | Jog / Positioning | Jog / PP 이동. Single/Multi 구분 없음 |
 
@@ -210,9 +210,15 @@ Switch/AP, NIC, 케이블, 전원, 배선, 공압 배관과 장착 부품의 모
 |---|---|
 | MOD-01 | Target Mode, Operation Mode 및 Manual Control Source는 HMI에서 요청하고 Orchestrator가 Ready 및 전환 조건을 확인하여 적용한다. |
 | MOD-02 | Manual Control Mode 변경도 Ready에서 허용한다. HMI는 Orchestrator가 반환한 실제 선택 상태와 거부 이유를 표시한다. |
-| MOD-03 | Manual의 일반 동작은 한 번에 하나의 Control Source에서 요청한다. HMI·Pendant의 같은 기능은 출처와 인자를 포함한 공통 명령으로 전달한다. System Controller가 접수 여부를 판단하고 Auto Controller가 자동 운전을 관리한다. |
-| MOD-04 | HMI의 Stop·초기화·Fault 해제는 Pendant 선택 중에도 사용할 수 있다. |
-| MOD-05 | DT에서 Sync로 전환하려면 Ready 상태에서 운전 대상 전체의 실제·가상 매핑, 유효한 피드백, 정지 상태를 확인한다. 조건을 충족하지 못하면 전환 요청을 거절하고 HMI에 대상과 사유를 표시한다. |
+| MOD-03 | 모든 연결 장치는 수동 조작권을 받을 수 있다. Manual의 일반 동작은 한 번에 조작권을 가진 한 대에서만 요청한다. HMI·Pendant의 같은 기능은 출처 장치와 인자를 포함한 공통 명령으로 전달한다. System Controller가 접수 여부를 판단하고 Auto Controller가 자동 운전을 관리한다. |
+| MOD-04 | 공통 Stop은 수동 조작권과 관계없이 연결된 HMI와 Pendant에서 요청할 수 있다. HMI의 초기화·Fault 해제는 Pendant 선택 중에도 각 기능의 접수 조건에 따라 요청할 수 있다. |
+| MOD-05 | DT에서 Sync로 전환하려면 Ready 상태에서 운전 대상 전체의 실제·가상 매핑, 유효한 피드백, 정지 상태를 확인한다. 조건을 충족하지 못하면 전환 요청을 거절하고 HMI에 대상과 사유를 표시한다. Device Setup에서 이동 중인 실제 축 또는 출력이 남아 있는 정지 미확인 실제 Loader를 개별 정지한 뒤 Sync 전환을 다시 요청할 수 있다. |
+| MOD-06 | 각 HMI에서 자신의 HMI 또는 연결된 Pendant로 수동 조작권 전환을 요청할 수 있다. 기존 조작자의 별도 반납은 필요 없다. System Controller가 Ready에서 운전 대상의 정지를 확인한 뒤 필요한 Servo Off를 요청하고, 유효한 피드백으로 Servo Off를 확인한 후 연결된 새 조작자에게 넘긴다. Running에서는 전환 요청을 거절한다. 전환 중 Motion Server 제어권을 유지한다. |
+| MOD-07 | 조작권이 없는 HMI·Pendant가 끊기면 연결 상태만 갱신한다. 조작권을 가진 장치의 Jog/PV 입력이 끊기면 해당 동작을 정지시킨다. 조작권을 자동 이관·복원하지 않으며, HMI에서 다시 지정한 뒤 새 입력으로 운전한다. 새 Pendant는 L2 해제와 스틱 중립을 확인한다. |
+| MOD-08 | HMI와 Pendant는 조작 설정을 공유한다. Pendant 조작 모드, 단축 대상 축, Loader, 다축 PV 속도 단계, 축별 Jog Low/High 및 Parameter Sync 대상 축·복사 방향은 조작권을 넘겨도 현재 값을 사용한다. |
+| MOD-09 | DT Demo는 수동 조작권 보유자 없이 시작한다. HMI에서 연결된 조작 장치를 명시적으로 선택하며 최초 부여에도 MOD-06의 조건을 적용한다. 조작권을 부여하기 전까지 일반 수동 지령은 거절한다. |
+| MOD-10 | HMI의 운전 모드 변경, Device Setup 설정 적용·저장 및 Motion Server 계획 재시작은 요청한 HMI가 조작권을 보유하고 각 작업의 접수 조건을 만족할 때 허용한다. 상태 조회와 조작권 선택은 연결된 HMI에서 가능하며 공통 Stop은 MOD-04를 따른다. |
+| MOD-11 | HMI의 Fault Reset, 초기화와 Motion Server 복구 재시작은 조작권을 요구하지 않는다. 각 작업의 기존 접수 조건을 적용한다. |
 | AUT-01 | Motion Server 제어권은 사용자가 HMI에서 명시적으로 획득·반납 요청한다. TCP 연결·재연결 후 자동 획득하지 않는다. |
 | AUT-02 | Orchestrator가 자신의 기존 서버 연결에서 제어권 요청을 수행한다. Manual Control Source와 Motion Server 제어권 소유자를 구분한다. |
 | AUT-03 | 제어권 요청 전송만으로 획득 완료로 표시하지 않고 서버 결과를 확인한다. 재연결 후 이전 제어권·명령·Sequence를 자동 복원하지 않는다. |
@@ -601,11 +607,13 @@ DT와 Sync 모두 유효한 가상 상태만 보낸다. 기본 송신 주기는 
 |---|---|
 | 상태 | Init / Ready / Running / Fault, 현재 Fault 요약, HMI 상태 갱신 여부 |
 | 모드 | DT / Sync, Manual / Auto, Manual Control Source 선택·실제 적용 상태 |
-| 조작 주체 | Manual은 HMI / Pendant, Auto는 Sequencer 표시 |
+| 조작 주체 | Manual은 현재 조작권을 가진 `HMI n` 또는 `Pendant n`을 표시하고, Auto는 Sequencer를 표시 |
 | 연결·제어권 | Motion Server 연결·제어권 상태, 명시적 획득·반납 |
 | 공통 버튼 | Stop, 전체 Servo Off, 초기화, Fault 해제. 화면 전환 후에도 하단에 유지 |
 
 공통 상태·모드 선택·화면 탐색과 하단 공통 조작을 고정 프레임에 둔다. 가운데는 운전(Manual/Auto), Recipe, Device Setup, Diagnostics 작업 화면을 표시한다. 화면을 전환해도 승인된 운전 모드가 유지된다. HMI는 Galaxy Tab S8 Ultra(2960×1848) 가로 화면을 기준으로 하고 작은 폭에는 반응형 레이아웃을 적용한다.
+
+웹 서버는 브라우저의 최초 접속 순서에 따라 `HMI 1`, `HMI 2` 등 번호를 부여한다. 서버가 실행 중인 동안 같은 주소와 브라우저 프로필에서 새로고침하거나 재연결하면 기존 번호를 사용한다. 같은 브라우저의 새 연결은 이전 연결을 교체한다. `.env`에서 특정 브라우저에 `HMI 1`을 예약하면 나머지는 `HMI 2`부터 번호를 받는다. 최대 동시 연결 수는 `.env`에서 설정하며 실제 연결만 계산한다. 모든 HMI는 같은 시스템 상태를 조회한다. 공통 프레임 오른쪽 위에는 자신의 HMI 번호를 표시한다. 조작권 버튼에는 연결된 조작 장치와 현재 조작권 보유자를 표시하고 [4.3의 조건](#43-선택요청-및-권한)에 따라 전환한다.
 
 HMI는 명령을 HTTP로 보내고 같은 요청의 응답으로 접수·거절을 확인한다. 거절 시 현재 상태와 이유를 표시한다. 명령별 완료·실패·취소는 Orchestrator 내부에서 처리하고, HMI는 WebSocket으로 받은 현재 상태를 표시한다. HMI 명령 API에는 `request_id`를 사용하지 않는다. 일반 수동 조작과 공통 정지·복구 요청을 구분한다.
 
@@ -615,14 +623,14 @@ WebSocket 연결 단절 또는 상태 갱신 중단 시 HMI는 표시 중인 상
 
 상태 갱신 중단 기준은 마지막 유효한 Snapshot 수신 후 전송 주기 × 중단 판단 배수다. 배수는 Orchestrator에서 설정할 수 있으며 기본값은 5다. 기본 전송 주기 100 ms에서는 500 ms가 기준이다. WebSocket 단절 감지 시에는 즉시 중단으로 처리한다.
 
-Snapshot에는 시스템 상태와 운전 모드, 수동 조작 소스와 Motion Server 제어권, 실제·가상 축 및 I/O 상태, 현재 Fault와 자동 운전 진행 상태를 포함한다.
+Snapshot에는 시스템 상태와 운전 모드, 연결된 HMI·Pendant와 수동 조작권 보유자, Motion Server 제어권, 실제·가상 축 및 I/O 상태, 현재 Fault와 자동 운전 진행 상태를 포함한다.
 
 ### 12.2 화면별 사양
 
 | 화면 | 표시·조작 | 적용 조건·결과 |
 |---|---|---|
 | Auto Control | 저장 Recipe 선택, Start·Repeat, 현재 단계·경유점·Cycle 수, 실행 불가 사유 | Auto·Ready 및 실행 조건 확인. Repeat는 Ready에서만 변경 |
-| Manual Control · M1 | 축 위치·Servo·Homing·Fault, Servo 축별·전체, Jog, PP 축별·선택 축, Homing, Loader별 Unload/Load·센서·출력·정지 확인 | Pendant 선택 시 HMI 일반 조작을 비활성화하고 상태 표시를 유지한다. Pendant Loader 선택은 L1/R1의 대상에 적용한다. |
+| Manual Control · M1 | 축 위치·Servo·Homing·Fault, Servo 축별·전체, Jog, PP 축별·선택 축, Homing, Loader별 Unload/Load·센서·출력·정지 확인 | 조작권을 가진 HMI에서 일반 수동 조작을 활성화하고, 모든 HMI에서 상태 표시를 유지한다. Pendant Loader 선택은 L1/R1의 대상에 적용한다. |
 | Recipe | 새로 만들기·불러오기·저장·다른 이름 저장, P1~P10 표, 사용 포인트 수 설정, 티칭, 이동 조건, 변경·입력 오류 | 좌표·Dwell은 표, 축별 조건은 선택 행 상세. 편집은 Ready, 위치 등록은 Manual·Ready·정지 |
 | Device Setup · M1 | X·Y·Z·Loader1·Loader2의 실제·가상 매핑, 피드백 유효 여부, 정지·Fault, Sync 전환 차단 대상과 사유, 양방향 Parameter Sync와 Parameter Save | 현재 적용된 Axis Index와 실린더별 I/O ID·슬롯·채널을 읽기 전용으로 표시한다. 매핑 변경은 시험별 설정 파일에서 관리한다. 파라미터 비교, 적용 후 읽기 확인, 적용 차단 사유와 별도 저장 결과를 표시한다. |
 | Device Setup · M2 | PDO 조회·비교, State Alignment, 작업 상태 | 실행 조건과 결과 확인은 9장을 따른다. |
@@ -649,6 +657,8 @@ System Controller는 연결·제어권, 다른 작업의 종료, DT/Sync와 무�
 
 ### 13.1 입력 처리 구조
 
+DualSense는 최대 두 대를 연결하며 장치 ID에 `Pendant 1`, `Pendant 2`를 고정 배정한다. 재연결 후에도 같은 ID에는 같은 번호를 사용한다. HMI에서 한 대를 지정하면 그 Pendant가 수동 조작권을 가진다. 연결된 두 Pendant 모두 ○ 공통 Stop을 요청할 수 있다.
+
 | 구분 | 사양 |
 |---|---|
 | 물리 입력 정의 | device_profiles.json: SDL 물리 번호를 논리 버튼·축·트리거 이름과 연결 |
@@ -669,7 +679,7 @@ System Controller는 연결·제어권, 다른 작업의 종료, DT/Sync와 무�
 | 모드 전환·설정 실행 | 4개 Pendant 모드 순환, State Alignment 실행, Parameter Sync의 축·방향 선택·비교·적용 |
 | 자동 운전 | HMI에서 선택한 Auto 모드·저장 Recipe의 Auto Start |
 
-일반 수동 동작은 Manual·Control Source=Pendant에서 수행한다. Auto Start는 수동 Control Source를 Pendant로 바꾸는 조건을 추가하지 않는다. 초기화는 모든 상태에서 요청 가능하며 Init 중 중복 실행을 시작하지 않는다. Pairing·Alignment는 9장의 조건을 따른다. Recipe 이름·좌표 직접 편집, PDO 확인 및 장치 ID 설정은 HMI 기능으로 제공한다.
+일반 수동 동작은 Manual에서 조작권을 가진 Pendant로 수행한다. Auto Start는 수동 Control Source를 Pendant로 바꾸는 조건을 추가하지 않는다. 초기화는 모든 상태에서 요청 가능하며 Init 중 중복 실행을 시작하지 않는다. Pairing·Alignment는 9장의 조건을 따른다. Recipe 이름·좌표 직접 편집, PDO 확인 및 장치 ID 설정은 HMI 기능으로 제공한다.
 
 현재 DT Manual 기본 매핑은 L2 Servo Enable, L1 Unload, R1 Load, ○(Circle) 공통 Stop이다. 스틱이 중립이면 L2 입력과 관계없이 L1·R1의 새 버튼 입력 한 번으로 Loader를 조작한다. 두 버튼을 동시에 누르면 Loader 지령을 발행하지 않는다. Pendant 연결이나 소스 전환 후 중립을 지나야 일반 입력을 받는다. Jog/PV 조작 중 연결이 끊기면 정지시키고 복구 후에는 새 입력으로 움직인다.
 
@@ -687,16 +697,18 @@ State Alignment와 Parameter Sync 모드에서는 스틱 이동과 L2 Servo On�
 
 ### 13.3 LED·햅틱
 
-| 표시 상태 | LED | 햅틱 |
+연결된 두 Pendant의 LED는 Fault를 포함한 같은 시스템 상태를 표시한다. 이동 진동과 새 축 Fault의 강진동은 수동 조작권을 가진 Pendant에만 출력한다. 수동 조작권을 가진 Pendant가 없으면 햅틱은 출력하지 않는다. 조작권 보유자는 HMI에 표시한다.
+
+| 표시 상태 | 공통 LED | 조작권 보유 Pendant의 햅틱 |
 |---|---|---|
 | 축 또는 시스템 Fault | 빨강 `#FF0000` · 500 ms 점멸 | 새 축 Fault 발생 시 강한 진동 2초 1회 |
 | Warning | 주황 `#FFB400` · 1초 점멸 | 없음 |
 | Homing | 보라 `#A03CFF` · 1초 점멸 | 축 이동 중 약진동 |
 | 축 이동 | Festo Blue `#0091DC` · 점등 | 약진동 연속 |
-| 제어권 보유 · 대기 | 청록 `#00B4B4` · 점등 | 없음 |
+| Motion Server 제어권 보유 · 대기 | 청록 `#00B4B4` · 점등 | 없음 |
 | Motion Server 연결 · 제어권 없음 | 파랑 `#0050FF` · 점등 | 없음 |
 
-LED 우선순위는 표의 위에서 아래 순서다. 제어권 보유 대기는 Servo On/Off를 통합해 청록색으로 표시한다. 현재 Pendant 모드와 Servo 상태는 HMI에서 확인한다. 점멸 주기는 점등과 소등을 합한 시간이다.
+LED 우선순위는 표의 위에서 아래 순서다. Orchestrator가 Motion Server 제어권을 보유한 대기 상태는 Servo On/Off를 통합해 청록색으로 표시한다. 현재 Pendant 모드와 Servo 상태는 HMI에서 확인한다. 점멸 주기는 점등과 소등을 합한 시간이다.
 
 DT는 가상 장치, Sync는 실제·가상 장치의 유효한 이동 피드백을 사용한다. State Alignment 중 축 이동과 실제 기준 Loader 초기 복귀에도 같은 기준을 적용한다. 신호 충돌 없이 Loader의 방향 DO 하나만 ON이고 해당 끝단 DI가 OFF이면 이동 중간 진동을 출력한다. 목표 끝단 도달 또는 두 DO OFF 시 중간 진동을 끝낸다. 햅틱 우선순위는 새 축 Fault 강진동 → Loader 이동 중간 진동 → 축 이동 약진동이며, 강진동이 끝나면 최신 피드백에 해당하는 세기로 전환한다. 라이트바는 기존 상태 우선순위를 따른다.
 

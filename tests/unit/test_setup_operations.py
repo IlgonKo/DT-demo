@@ -18,6 +18,9 @@ class DeviceSetupTest(unittest.IsolatedAsyncioTestCase):
         )
         self.devices.motion = Mock(connected=True, request=AsyncMock())
         self.controller = SystemController(self.devices, stop_timeout=0.2)
+        self.controller.connect_source('HMI')
+        self.controller.connect_source('Pendant')
+        self.controller.set_operator('HMI')
         self.feed()
 
     async def asyncTearDown(self):
@@ -26,7 +29,7 @@ class DeviceSetupTest(unittest.IsolatedAsyncioTestCase):
         if task:
             await asyncio.gather(task, return_exceptions=True)
 
-    def feed(self, *, virtual_x=0, physical_x=10, enabled=False,
+    def feed(self, *, virtual_x=0, physical_x=10, enabled=False, physical_word=0x23,
              reference_sensors=(True, False), reference_coils=(False, False), virtual_coils=(False, False)):
         stations = []
         for io, sensors, coils in [('virtual', (True, False), virtual_coils),
@@ -40,7 +43,8 @@ class DeviceSetupTest(unittest.IsolatedAsyncioTestCase):
             'server_health': {'initialized': True, 'runtime_state': 'normal'},
             'command_authority': {'owned_by_this_client': True},
             'actual_positions': [virtual_x, 0, 0, physical_x, 0, 0],
-            'actual_velocities': [0] * 6, 'statuswords': [0x27 if enabled else 0x23] + [0x23] * 5,
+            'actual_velocities': [0] * 6,
+            'statuswords': [0x27 if enabled else 0x23, 0x23, 0x23, physical_word, 0x23, 0x23],
             'io': {'devices': stations},
         })
 
@@ -234,7 +238,7 @@ class DeviceSetupTest(unittest.IsolatedAsyncioTestCase):
         self.controller.change_source('Pendant')
         self.controller.pendant_connected = True
         with self.assertRaisesRegex(CommandRejected, 'L2를 놓고'):
-            self.controller.change_pendant(mode='ParameterSync')
+            self.controller.change_pendant(mode='ParameterSync', source='Pendant')
         self.controller.pendant_input_neutral = True
         self.controller.change_pendant(mode='ParameterSync', source='Pendant')
         with self.assertRaisesRegex(CommandRejected, '수동 이동과 Servo On'):
@@ -353,6 +357,77 @@ class DeviceSetupTest(unittest.IsolatedAsyncioTestCase):
         commands = [entry.args[0] for entry in self.devices.motion.request.await_args_list]
         self.assertEqual(commands.count('system/axis/param_write'), 1)
         self.assertNotIn('system/axis/param_save', commands)
+
+    async def test_sync_entry_stops_only_selected_physical_devices_and_waits_for_feedback(self):
+        self.feed(physical_word=0x127, reference_sensors=(False, False), reference_coils=(True, False))
+        setup = self.controller.snapshot()['device_setup']
+        self.assertEqual(setup['sync_stop_targets'], [{'kind': 'axis', 'name': 'X'},
+                                                       {'kind': 'loader', 'name': 'Loader1'}])
+        with self.assertRaisesRegex(CommandRejected, '실제 X 정지 미확인'):
+            self.controller.change_target_mode('Sync')
+
+        self.controller.configure_devices('sync_stop', loader_name='Loader1')
+        await self.wait_for_command('system/io/output_write', io='real')
+        self.devices.motion.request.assert_awaited_once_with('system/io/output_write', io='real', writes=[
+            {'slot': 2, 'kind': 'digital', 'channel': 0, 'value': False},
+            {'slot': 2, 'kind': 'digital', 'channel': 1, 'value': False},
+        ])
+        self.assertEqual(self.controller.setup_operation['phase'], 'running')
+        self.feed(physical_word=0x127, reference_sensors=(True, False), reference_coils=(True, False))
+        await asyncio.sleep(0)
+        self.assertEqual(self.controller.setup_operation['phase'], 'running')
+        self.feed(physical_word=0x127, reference_sensors=(False, False))
+        await self.controller.task
+        self.assertEqual(self.controller.setup_operation['detail'], '실제 Loader1 정지 확인')
+        self.assertEqual(self.controller.sync_blockers(), ['실제 X 정지 미확인'])
+
+        self.devices.motion.request.reset_mock()
+        self.controller.configure_devices('sync_stop', 'X')
+        await self.wait_for_command('system/axes/stop', axes=[3])
+        self.devices.motion.request.assert_awaited_once_with('system/axes/stop', axes=[3])
+        self.assertEqual(self.controller.setup_operation['phase'], 'running')
+        self.feed(physical_word=0x27, reference_sensors=(False, False))
+        await self.controller.task
+        self.assertEqual(self.controller.setup_operation['detail'], '실제 X축 정지 확인')
+        self.assertEqual(self.controller.sync_blockers(), [])
+        self.assertEqual(self.controller.target_mode, 'DT')
+        self.controller.change_target_mode('Sync')
+        self.assertEqual(self.controller.target_mode, 'Sync')
+
+    async def test_sync_entry_rejects_ineligible_stops_without_sending_a_command(self):
+        self.feed(physical_word=0x127, reference_coils=())
+        with self.assertRaisesRegex(CommandRejected, '유효한 피드백'):
+            self.controller.configure_devices('sync_stop', loader_name='Loader1')
+        with self.assertRaisesRegex(CommandRejected, '한 대'):
+            self.controller.configure_devices('sync_stop', 'X', loader_name='Loader1')
+        with self.assertRaisesRegex(CommandRejected, '조작권'):
+            self.controller.configure_devices('sync_stop', 'X', source='HMI 2')
+        self.devices.authority = False
+        with self.assertRaisesRegex(CommandRejected, '제어권'):
+            self.controller.configure_devices('sync_stop', 'X')
+        self.controller.target_mode = 'Sync'
+        self.devices.authority = True
+        with self.assertRaisesRegex(CommandRejected, 'DT에서'):
+            self.controller.configure_devices('sync_stop', 'X')
+        self.devices.motion.request.assert_not_awaited()
+
+    async def test_sync_entry_reports_timeout_and_accepts_another_explicit_stop(self):
+        self.controller.stop_timeout = 0.05
+        self.feed(reference_sensors=(False, False), reference_coils=(True, False))
+        self.controller.configure_devices('sync_stop', loader_name='Loader1')
+        await self.controller.task
+        self.assertEqual(self.controller.state, 'Ready')
+        self.assertEqual(self.controller.setup_operation['phase'], 'failed')
+        self.assertEqual(self.controller.setup_operation['detail'], '실제 Loader1 정지 미확인 · 정지 확인 시간 초과')
+        self.assertEqual(self.controller.sync_blockers(), ['실제 Loader1 정지 미확인'])
+        self.assertEqual(self.devices.motion.request.await_count, 1)
+
+        self.controller.configure_devices('sync_stop', loader_name='Loader1')
+        await asyncio.sleep(0)
+        self.feed(reference_sensors=(False, False))
+        await self.controller.task
+        self.assertEqual(self.controller.setup_operation['phase'], 'complete')
+        self.assertEqual(self.devices.motion.request.await_count, 2)
 
     async def test_alignment_enables_and_moves_only_virtual_axes(self):
         self.devices.motion.request.return_value = {'software_position_limits': [-50, 50]}

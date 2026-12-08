@@ -1,0 +1,8 @@
+services:
+  dt-demo:
+    network_mode: !reset null
+    command: !reset null
+    ports:
+      - target: 8000
+        published: "${DT_HMI_PORT:-8001}"
+        host_ip: "${DT_HMI_BIND_HOST:-0.0.0.0}"

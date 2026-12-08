@@ -174,7 +174,7 @@ class ManualController:
                 await self.home_axis(target, mode)
         elif action == 'jog':
             for target in self.devices.axis_targets(axes, mode):
-                await axis_command('jog_start', target, direction=data['direction'], speed='slow',
+                await axis_command('jog_start', target, direction=data['direction'], speed=data['jog_speed'],
                                    timeout=self.jog_ack_timeout)
             await asyncio.Future()
         elif action == 'pv':

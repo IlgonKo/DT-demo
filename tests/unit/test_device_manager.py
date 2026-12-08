@@ -39,6 +39,9 @@ class SyncRoutingTest(unittest.IsolatedAsyncioTestCase):
         )
         self.devices.motion = Mock(connected=True, request=AsyncMock())
         self.controller = SystemController(self.devices, stop_timeout=1.0)
+        self.controller.connect_source('HMI')
+        self.controller.connect_source('Pendant')
+        self.controller.set_operator('HMI')
         self.feed()
 
     async def asyncTearDown(self):
@@ -68,9 +71,59 @@ class SyncRoutingTest(unittest.IsolatedAsyncioTestCase):
                           for call in self.devices.motion.request.await_args_list):
                 await asyncio.sleep(0.001)
 
+    async def test_jog_speed_is_shared_and_forwarded_to_the_active_mode_targets(self):
+        controller = self.controller
+        server = self.devices.motion.request
+        self.assertEqual(controller.snapshot()['jog_speeds'], {'X': 'slow', 'Y': 'slow', 'Z': 'slow'})
+        with self.assertRaisesRegex(CommandRejected, '축을 하나'):
+            controller.dispatch('jog_speed')
+        controller.dispatch('jog_speed', axes=['X'])
+        self.assertEqual(controller.snapshot()['jog_speeds'], {'X': 'fast', 'Y': 'slow', 'Z': 'slow'})
+        controller.dispatch('jog', axes=['Y'], direction='positive', hold='low')
+        await self.wait_for_request('system/axis/jog_start')
+        server.assert_awaited_once_with('system/axis/jog_start', axis=0, direction='positive', speed='slow')
+        with self.assertRaisesRegex(CommandRejected, 'Ready'):
+            controller.dispatch('jog_speed', axes=['X'])
+
+        controller.hold('HMI', 'low', False)
+        await self.wait_for_request('system/axis/jog_stop')
+        async with asyncio.timeout(0.5):
+            while not controller.task.done():
+                self.feed()
+                await asyncio.sleep(0.001)
+        self.assertEqual(controller.state, 'Ready')
+
+        self.feed(statuswords=[0x23] * 6)
+        controller.change_target_mode('Sync')
+        controller.change_source('Pendant')
+        controller.pendant_connected = True
+        with self.assertRaisesRegex(CommandRejected, '스틱을 중립'):
+            controller.dispatch('jog_speed', 'Pendant')
+        with self.assertRaisesRegex(CommandRejected, '다른 조작 소스'):
+            controller.dispatch('jog_speed', axes=['X'])
+        controller.pendant_input_neutral = True
+        controller.change_pendant(axis='Y', source='Pendant')
+        controller.dispatch('jog_speed', 'Pendant')
+        self.assertEqual(controller.snapshot()['jog_speeds'], {'X': 'fast', 'Y': 'fast', 'Z': 'slow'})
+        controller.dispatch('jog_speed', 'Pendant')
+        self.assertEqual(controller.snapshot()['jog_speeds'], {'X': 'fast', 'Y': 'slow', 'Z': 'slow'})
+        controller.change_pendant(axis='X', source='Pendant')
+        self.feed()
+
+        server.reset_mock()
+        controller.dispatch('jog', 'Pendant', axes=['X'], direction='negative', hold='high')
+        async with asyncio.timeout(0.5):
+            while server.await_count < 2:
+                await asyncio.sleep(0.001)
+        server.assert_has_awaits([
+            call('system/axis/jog_start', axis=2, direction='negative', speed='fast'),
+            call('system/axis/jog_start', axis=5, direction='negative', speed='fast'),
+        ])
+
     async def test_dt_fault_reset_reaches_real_axis_and_preserves_dt_routing(self):
         self.feed(statuswords=[0x23] * 5 + [0x08])
         self.assertEqual(self.controller.state, 'Fault')
+        self.controller.set_operator(None)
         self.controller.dispatch('recover')
         await self.wait_for_request('system/axes/fault_reset')
         self.devices.motion.request.assert_awaited_once_with('system/axes/fault_reset', axes=[5])
@@ -81,6 +134,9 @@ class SyncRoutingTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.controller.state, 'Ready')
         self.assertEqual(self.controller.target_mode, 'DT')
         self.assertIn('Fault 해제 확인 실제 X', self.controller.snapshot()['notice'])
+        with self.assertRaises(CommandRejected):
+            self.controller.dispatch('enable', axes=('X',))
+        self.controller.change_source('HMI')
         self.controller.dispatch('enable', axes=('X',))
         await self.wait_for_request('system/axes/enable')
         self.devices.motion.request.assert_awaited_with('system/axes/enable', axes=[2])
@@ -179,6 +235,39 @@ class SyncRoutingTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(controller.source, 'Pendant')
         self.assertEqual(controller.state, 'Fault')
         self.assertIn('Servo Off 거절', controller.fault)
+
+    async def test_disconnected_target_cannot_receive_in_progress_handoff_after_reconnecting(self):
+        controller = self.controller
+        controller.connect_source('HMI 2')
+        controller.change_source('HMI 2')
+        await self.wait_for_request('system/axes/disable')
+        controller.disconnect_source('HMI 2')
+        controller.connect_source('HMI 2')
+        self.feed(statuswords=[0x23] * 6)
+        await controller.task
+        self.assertEqual(controller.source, 'HMI')
+        self.assertIn('연결이 끊겼습니다', controller.notice)
+
+    async def test_disconnect_stops_only_the_hmi_that_owns_the_held_jog(self):
+        controller = self.controller
+        for source in ('HMI 1', 'HMI 2', 'Pendant 1'):
+            controller.connect_source(source)
+        controller.set_operator('HMI 1')
+        controller.dispatch('jog', source='HMI 1', axes=('X',), direction='positive', hold='held')
+        await self.wait_for_request('system/axis/jog_start')
+        controller.disconnect_source('HMI 2')
+        controller.disconnect_source('Pendant 1')
+        self.assertEqual(controller.source, 'HMI 1')
+        self.assertEqual(controller.execution.action, 'jog')
+        controller.disconnect_source('HMI 1')
+        self.assertIsNone(controller.source)
+        await self.wait_for_request('system/axis/jog_stop')
+        async with asyncio.timeout(0.5):
+            while not controller.task.done():
+                self.feed()
+                await asyncio.sleep(0.001)
+        await controller.task
+        self.assertEqual(controller.state, 'Ready')
 
     async def test_source_change_without_authority_requires_axes_already_off(self):
         controller = self.controller
@@ -713,6 +802,7 @@ class SyncRoutingTest(unittest.IsolatedAsyncioTestCase):
             return {}
 
         motion.request.side_effect = request
+        controller.set_operator(None)
         controller.dispatch('restart_server_recovery')
         await self.wait_for_request('system/server/restart')
         self.assertEqual(controller.state, 'Init')

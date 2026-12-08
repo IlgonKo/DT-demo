@@ -4,17 +4,33 @@
 
 ## 웹 명령
 
-웹 HMI 입력을 출처 HMI와 필요한 인자를 담은 공통 명령으로 변환해 System Controller에 전달한다. 같은 HTTP 요청의 응답은 접수 또는 거절이며, 거절 시 이유를 돌려준다. HMI API에서 `request_id`를 사용하지 않는다. 명령별 실행 결과는 Orchestrator 내부에서 처리하고 화면은 WebSocket 상태를 표시한다.
+웹 HMI 입력을 요청한 HMI의 출처와 필요한 인자를 담은 공통 명령으로 변환해 System Controller에 전달한다. 같은 HTTP 요청의 응답은 접수 또는 거절이며, 거절 시 이유를 돌려준다. HMI API에서 `request_id`를 사용하지 않는다. 명령별 실행 결과는 Orchestrator 내부에서 처리하고 화면은 WebSocket 상태를 표시한다.
 
 응답을 받기 전에 연결이 끊기면 접수 여부 미확인으로 표시한다. 재연결 시 첫 WebSocket 상태로 화면을 복구한다. 이전 명령은 자동 재전송하지 않는다.
 
-HMI에서 Jog/PV 조작 입력이 끊기면 진행 중인 해당 동작을 Orchestrator가 정지시킨다. 연결 복구 후 새 조작 입력을 받아야 다시 움직인다.
+조작권을 가진 HMI의 Jog/PV 입력이 끊기면 Orchestrator가 해당 동작을 정지시킨다. 다시 조작하려면 HMI에서 조작 장치를 지정하고 새 입력을 보내야 한다. 조회 중인 HMI가 끊기면 연결 상태만 갱신한다.
+
+## 다중 HMI 연결
+
+웹 서버가 처음 접속한 브라우저에 접수 순서대로 `HMI 1`, `HMI 2` 번호를 부여한다. 서버가 실행 중인 동안 같은 주소와 브라우저 프로필의 새로고침·재연결에는 기존 번호를 사용한다. 최대 동시 연결 수는 `.env`의 `DT_HMI_MAX_CONNECTIONS`로 설정하며 기본값은 2다. Diagnostics의 **HMI 1 등록용 ID**를 `.env`의 `DT_HMI_PRIMARY_BROWSER_ID`에 넣으면 서버를 재시작해도 해당 주소와 브라우저 프로필에 `HMI 1`을 예약한다. 이 경우 다른 브라우저는 `HMI 2`부터 최초 접속 순서대로 번호를 받는다. 예약한 브라우저는 실제로 연결된 동안에만 동시 연결 수에 포함된다. 모든 HMI는 같은 시스템 상태를 조회한다. 공통 프레임 오른쪽 위에는 내 HMI 번호를 표시하고, 조작권 영역에는 연결된 HMI·Pendant를 버튼으로 표시해 현재 선택을 강조한다. 현재 조작권을 가진 HMI에서만 일반 수동 조작을 활성화한다.
+
+같은 브라우저의 새 연결은 기존 연결을 교체하며 동시 연결 자리는 하나만 사용한다. 교체된 탭에는 안내를 표시하고 자동 재접속을 멈춘다. 새 연결에는 새 명령 세션을 부여하고 수동 조작권은 HMI에서 다시 선택한다.
+
+각 HMI는 자신의 버튼과 연결된 Pendant 버튼으로 조작권 전환을 요청할 수 있다. 다른 HMI의 버튼은 조작권 표시용이다. 서버는 요청한 HMI 세션과 선택한 장치를 확인한다. 화면에는 실제로 적용된 조작권과 전환이 되지 않은 사유를 표시한다. 공통 Stop은 조작권과 관계없이 요청할 수 있다. [조작권 전환 조건](system-controller.md#수동-조작권-전환)
+
+DT Demo 시작 시 공통 프레임에 `조작권 없음`을 표시한다. HMI에서 연결된 조작 장치를 선택하고 System Controller가 승인하면 해당 장치에 일반 수동 조작을 허용한다.
+
+모든 HMI는 Orchestrator의 공통 조작 설정을 표시한다. Pendant 조작 모드·대상·속도와 축별 Jog Low/High는 HMI 또는 Pendant 사이에서 조작권을 넘겨도 현재 값을 이어서 사용한다.
+
+운전 모드 변경, Device Setup의 설정 적용·저장, Motion Server 계획 재시작 등 관리 명령은 조작권을 가진 HMI에서만 활성화한다. 조회와 조작권 선택은 연결된 HMI에서 유지한다. 공통 Stop은 기존 접수 조건을 따른다.
+
+Fault Reset, 초기화와 Motion Server 복구 재시작은 조작권이 없어도 각 기능의 기존 조건을 만족하면 요청할 수 있다.
 
 ## 상태 전송과 재연결
 
 - 최초 WebSocket 연결과 재연결에서 최신 전체 Snapshot을 첫 상태 메시지로 즉시 보낸다.
 - 이후 설정된 주기마다 최신 전체 Snapshot을 같은 연결에서 순서대로 보낸다. 기본값은 100 ms(10 Hz)다. 상태 변경에 따른 추가 전송은 없다.
-- Snapshot에는 Init·Ready·Running·Fault, DT/Sync와 Manual/Auto, 수동 조작 소스와 Motion Server 제어권, 실제·가상 축·I/O, 현재 Fault 및 자동 운전 진행 상태를 포함한다. HMI는 메시지를 받을 때 표시 상태를 교체한다.
+- Snapshot에는 Init·Ready·Running·Fault, DT/Sync와 Manual/Auto, 연결된 HMI·Pendant와 수동 조작권 보유자, Motion Server 제어권, 실제·가상 축·I/O, 현재 Fault 및 자동 운전 진행 상태를 포함한다. HMI는 메시지를 받을 때 표시 상태를 교체한다.
 - WebSocket 단절을 감지하면 즉시, 연결은 유지되더라도 마지막 유효 Snapshot 이후 전송 주기 × 중단 판단 배수가 경과하면 갱신 중단으로 처리한다. 기본 배수는 5로 기본 주기에선 500 ms다. 전송 주기와 배수는 Orchestrator 설정으로 변경 가능하다.
 - 갱신 중단 시 마지막 값과 수신 시각을 표시하고 일반 운전 명령을 차단한다. HTTP 요청이 가능하면 공통 Stop과 전체 Servo Off(Disable)를 보낼 수 있고 System Controller가 접수 여부를 판단한다. 최신 Snapshot을 다시 받아 현재 상태를 기준으로 조작 가능 여부를 갱신한다.
 
@@ -24,7 +40,7 @@ Galaxy Tab S8 Ultra(2960×1848) 가로 화면을 기준으로 하나의 반응�
 
 | 고정 영역 | 표시·조작 |
 |---|---|
-| 상단 상태 및 모드 | 시스템 상태·Fault 요약, HMI 상태 갱신과 Motion Server 연결, 제어권 및 획득·반납. Target Mode(DT/Sync)와 Operation Mode(Manual/Auto)를 분리해 표시하고 명시적으로 변경을 요청한다. Manual에서는 HMI/Pendant 소스, Auto에서는 Sequencer를 표시한다. |
+| 상단 상태 및 모드 | 시스템 상태·Fault 요약, HMI 상태 갱신과 Motion Server 연결, Motion Server 제어권 및 획득·반납. Target Mode(DT/Sync)와 Operation Mode(Manual/Auto)를 분리해 표시하고 명시적으로 변경을 요청한다. Manual에서는 HMI 번호 또는 Pendant 번호로 조작권을 표시·전환하고, Auto에서는 Sequencer를 표시한다. |
 | 화면 탐색 | 운전, Recipe, Device Setup, Diagnostics. 운전 화면은 승인된 Manual/Auto 모드에 맞춰 중앙 작업 프레임을 선택한다. 화면 탐색과 운전 모드 변경은 별개의 조작이다. |
 | 하단 공통 조작 | 공통 Stop, 전체 Servo Off, 초기화, Fault 해제와 요청 상태·Fault 사유를 표시한다. 작은 화면에서도 접근할 수 있도록 하단에 유지한다. |
 
@@ -35,7 +51,7 @@ Sync 전환 요청이 거절되면 조건을 충족하지 못한 대상과 사�
 | 화면 | 표시·조작 | 적용 조건·결과 |
 |---|---|---|
 | Auto Control | 저장 Recipe 선택, Start·Repeat, 현재 단계·경유점·Cycle 수, 실행 불가 사유 | Auto·Ready 및 실행 조건 확인. Repeat는 Ready에서만 변경 |
-| Manual Control | 축 위치·Servo·Homing·Fault, Servo 축별·전체, Jog, PP 축별·선택 축, 축별 Homing, Loader 조작·센서·출력, HMI/Pendant 선택과 Pendant 설정 | HMI Control Source에서 일반 수동 조작. Pendant 선택 시 조작 비활성, 상태 표시 유지 |
+| Manual Control | 축 위치·Servo·Homing·Fault, Servo 축별·전체, Jog, PP 축별·선택 축, 축별 Homing, Loader 조작·센서·출력, Pendant 설정 | 조작권을 가진 HMI에서 일반 수동 조작을 사용한다. 나머지 HMI에서는 상태를 표시하고 공통 조작의 개별 접수 조건을 적용한다. |
 | Recipe | 새로 만들기·불러오기·저장·다른 이름 저장, P1~P10 표, 사용 포인트 수 설정, 티칭, 이동 조건, 변경·입력 오류 | 좌표·Dwell은 표, 축별 조건은 선택 행 상세. 편집은 Ready, 위치 등록은 Manual·Ready·정지 |
 | Device Setup · M1 | X·Y·Z·Loader1·Loader2의 실제·가상 매핑, 피드백 유효 여부·정지·Fault, Sync 전환 차단 대상과 사유, 양방향 Parameter Sync와 **Parameter Save** | 현재 적용된 Axis Index와 실린더별 I/O ID·슬롯·채널을 조회한다. 매핑 변경은 시험 구성 파일에서 관리한다. 파라미터 비교, 적용 후 읽기 확인, 적용 차단 사유와 별도 저장 결과를 표시한다. |
 | Device Setup · M2 | PDO 확인, State Alignment, 작업 상태 | 실행은 [Device Manager](device-manager.md)가 맡는다. |
@@ -45,6 +61,8 @@ M1은 고정 프레임, Manual 운전, Device Setup의 조회·Parameter Sync·P
 
 Manual Control의 축 표에서는 현재 속도를 표시하고, PP 목표 위치와 PP 지령 속도를 축별로 입력한다. **선택 축 PP 실행**은 선택한 축의 위치와 속도를 함께 전달한다.
 
+Manual Control에서 각 축의 `Jog −`·`Jog +` 옆에 있는 속도 버튼으로 해당 축의 **Low**와 **High**를 전환한다. 버튼에는 현재 선택을 표시한다. HMI가 조작 소스이고 시스템이 Ready일 때 변경할 수 있다. 각 축의 시작값은 Low다. 선택한 속도는 해당 축의 다음 Jog 지령에 적용되며, 실행 중에는 해당 지령의 속도를 유지한다. 조작 소스가 Pendant이고 단축 Jog 모드이면 **Pendant 설정**에 선택한 축의 Jog 속도를 표시한다.
+
 Device Setup의 Parameter 비교 후에는 실제·가상 각각의 현재 값과 편집 입력을 표시한다.
 현재 값과 편집 입력은 소수 둘째 자리까지 표시한다. 적용 요청에는 수정한 항목의 두 자리 값과 수정하지 않은 항목의 원본 읽기 값을 넣는다.
 **실제 수정값 적용** / **가상 수정값 적용**으로 한쪽만 적용하며, 적용 전 확인에 축과 대상을 표시한다.
@@ -53,7 +71,9 @@ Device Setup의 Parameter 비교 후에는 실제·가상 각각의 현재 값�
 화면의 수정값과 비교 당시 원본 중 어느 값이 전달되는지 혼동하지 않도록 한다.
 적용 후 읽기 결과를 표시하며, Parameter Save는 선택한 장치의 현재 값을 별도로 저장한다.
 
-### Diagnostics의 Motion Server 재시작
+#DT의 **Sync 전환 준비**에는 이동 중인 실제 축과 출력이 남아 있는 정지 미확인 실제 Loader의 정지 버튼을 장치별로 표시한다. 해당 HMI의 조작권, Ready 상태, 최신 HMI 상태 및 Motion Server 제어권이 유효할 때 사용한다. 선택한 장치의 정지 확인 진행과 결과를 같은 영역에 표시하고 작업자가 Sync 전환을 별도로 요청한다.
+
+## Diagnostics의 Motion Server 재시작
 
 Diagnostics의 서비스 관리에는 Motion Server 재시작과 진행 상태를 표시한다. 재시작은 고정 조작의 Orchestrator 초기화와 독립된 명시적 요청이다. System Controller는 Motion Server 연결·제어권, 다른 작업의 종료, 현재 DT/Sync에 관계없이 전체 버스 축 정지·Servo Off와 연결된 Loader의 밸브 출력 두 개가 모두 OFF인지 확인한다. HMI에는 Loader별로 **밸브 출력 OFF 필요** 또는 **I/O 피드백 미확인**을 표시한다. 재시작 확인창에는 적용 대상과 연결·제어권 해제를 표시한다.
 
@@ -61,7 +81,7 @@ Motion Server가 버스 단절 또는 초기화 실패를 보고하고 유효한
 
 정상 재시작과 복구 재시작 모두 Motion Server가 요청을 접수하면 `DT_RESTART_SECONDS`만큼 기다린다. 기본값은 15초다. 대기 후 새 연결에서 서버 상태와 버스 상태를 한 번씩 조회한다. 서버 초기화와 정상 EtherCAT 버스가 확인되면 재시작 완료로 표시한다. 이때 축 Fault가 남아 있거나 운전 준비 조건이 충족되지 않으면 시스템은 해당 사유와 함께 Fault 상태가 된다.
 
-공통 프레임은 Omniverse UDP 송신 상태를 표시한다. Diagnostics의 서비스 관리에서 UDP 목적지를 확인하고 송신을 켜거나 끈다. 목적지가 설정되어 있고 HMI 상태 갱신이 유효할 때 조작할 수 있다.
+공통 프레임은 Omniverse UDP 송신 상태를 표시한다. 그 뒤에 Pendant 1과 Pendant 2의 연결·단절 상태를 Motion Server와 같은 형식으로 각각 표시한다. Diagnostics의 서비스 관리에서 UDP 목적지를 확인하고 송신을 켜거나 끈다. 목적지가 설정되어 있고 HMI 상태 갱신이 유효할 때 조작할 수 있다.
 
 계획된 재시작 동안 Init 상태로 일반 운전을 차단한다. HMI는 재시작 중, 재연결 대기, 서버·버스·장치 피드백 확인과 결과를 표시한다. 재시작 후 Target Mode를 유지한다. 운전 준비가 완료되면 제어권을 다시 획득하고 새 지령으로 운전한다. 새 연결이나 정상 서버·버스가 확인되지 않으면 재시작 확인 실패를 표시하고 시스템을 Fault로 전환한다.
 

@@ -44,8 +44,8 @@ main { padding-bottom: calc(var(--dock-space) + var(--dock-offset)); }
 .page-header { background: var(--frame); color: var(--frame-text); }
 .page-header .frame-inner {
   display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr);
-  grid-template-areas: "brand system options" "signals signals signals";
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  grid-template-areas: "brand system options client" "signals signals signals signals";
   align-items: center;
   gap: .4rem clamp(.55rem, 1.7vw, 1.6rem);
   padding-block: max(.55rem, env(safe-area-inset-top)) .45rem;
@@ -64,10 +64,12 @@ h2 { margin: 0; font-size: 1.2rem; }
 .frame-label, .page-state dt { display: block; color: var(--frame-text); font-size: .82rem; }
 .frame-cell .frame-label { margin-bottom: .22rem; }
 .frame-value, #state { display: inline-flex; align-items: center; min-height: 2.5rem; }
+.frame-client { grid-area: client; align-self: start; justify-self: end; white-space: nowrap; }
 #state { padding-inline: .65rem; border-radius: .4rem; background: var(--frame-outline); color: #fff; }
 #state[data-state="Ready"] { background: #215a48; color: #d0f7e2; }
 #state[data-state="Fault"] { background: #78293a; color: #fff2f3; }
 .segments, .authority-controls { display: flex; align-items: center; gap: .3rem; }
+.source-buttons { flex-wrap: wrap; }
 .authority-controls { gap: .55rem; }
 .page-header button, .command-bar button {
   border-color: var(--frame-outline);
@@ -167,13 +169,19 @@ input.target { width: 6rem; max-width: 100%; }
 .axis-values { display: flex; flex-wrap: wrap; align-items: baseline; gap: .15rem .45rem; font-variant-numeric: tabular-nums; }
 .axis-position { font-weight: 750; }
 .axis-velocity { color: var(--muted); font-size: .86rem; }
-.axis-operation { display: grid; grid-template-columns: minmax(5.1rem, 1fr) minmax(5.75rem, 1fr) auto auto; align-items: end; gap: .4rem; margin-top: .45rem; }
+.axis-operation { display: grid; grid-template-columns: 5.5rem 6rem max-content max-content; align-items: end; gap: .4rem; margin-top: .45rem; }
 .axis-operation label { display: grid; gap: .15rem; color: var(--muted); font-size: .81rem; }
 .axis-operation input { width: 100%; font-size: 1rem; font-variant-numeric: tabular-nums; }
 .axis-operation input[type="number"] { appearance: textfield; }
 .axis-operation input::-webkit-inner-spin-button { appearance: none; }
 .axis-actions, .axis-jog { display: flex; gap: .32rem; }
 :is(.axis-actions, .axis-jog) button { min-width: 3rem; padding-inline: .4rem; white-space: nowrap; }
+.jog-speed-toggle[aria-pressed="true"] {
+  background: #edf7fc;
+  border-color: var(--accent);
+  color: var(--accent);
+  box-shadow: inset 0 -3px var(--accent);
+}
 .axis-footer { margin-top: .65rem; }
 .axis-footer button { flex: 1 1 auto; }
 #loader-cards { display: grid; gap: .65rem; margin-top: .55rem; }
@@ -207,6 +215,8 @@ thead th { background: var(--tint); color: var(--muted); font-size: .85rem; }
 }
 :is(.setup-sync, .diagnostic-fault) .panel-heading { margin: 0; }
 .setup-sync #setup-sync-status { justify-self: start; }
+.setup-sync :is(.actions, #setup-sync-stop-feedback, #setup-sync-stop-state) { grid-column: 1 / -1; }
+.setup-sync #setup-sync-stop-state { margin: .25rem 0 0; }
 :is(.setup-sync, .diagnostic-fault) .reason-list { grid-column: 1 / -1; margin-top: .28rem; }
 .diagnostic-fault { grid-column: 1 / -1; }
 .diagnostic-fault:has(#diagnostic-fault[data-tone="error"]) { border-color: #e1a1ab; background: #fff8f9; }
@@ -292,6 +302,8 @@ thead th { background: var(--tint); color: var(--muted); font-size: .85rem; }
 .service-grid dd { margin: 0; }
 .service-panel button { width: 100%; }
 .service-omniverse { margin-top: .85rem; padding-top: .85rem; border-top: 1px solid var(--line); }
+.hmi-registration summary { cursor: pointer; }
+.hmi-registration code { display: block; margin-top: .5rem; overflow-wrap: anywhere; user-select: text; }
 .primary { border-color: var(--accent); background: var(--accent); color: #fff; }
 .restart-state { margin: 0 0 .65rem; font-weight: 650; overflow-wrap: anywhere; }
 .events { max-height: 12rem; margin: 0; padding: 0; overflow: auto; list-style: none; }
@@ -395,7 +407,7 @@ dialog::backdrop { background: rgb(23 43 59 / 50%); }
   [data-dock-raised] .fixed-frame { position: static; }
   .page-header .frame-inner {
     grid-template-columns: minmax(0, 1fr) auto auto;
-    grid-template-areas: "brand system menu" "summary summary summary" "signals signals signals" "options options options";
+    grid-template-areas: "brand system menu" "summary summary client" "signals signals signals" "options options options";
     gap: .35rem .45rem;
   }
   .frame-brand h1 { font-size: 1.1rem; }
@@ -405,6 +417,7 @@ dialog::backdrop { background: rgb(23 43 59 / 50%); }
   .frame-system .frame-label { display: none; }
   #state { min-height: 2rem; padding-inline: .4rem; }
   .frame-statuses { gap: .3rem .45rem; }
+  .frame-client { align-self: center; font-size: .82rem; }
   .frame-cell { padding-inline: 0 .35rem; border: 0; }
   .page-header button, .frame-value, #state { font-size: .86rem; }
   .page-header button { padding-inline: .4rem; }
@@ -455,9 +468,9 @@ dialog::backdrop { background: rgb(23 43 59 / 50%); }
   .axis-overview label { min-height: 1.8rem; }
   .axis-values { gap: .15rem .45rem; }
   .axis-position { flex-basis: 100%; }
-  .axis-operation { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .axis-pp { display: block; }
-  .axis-operation > :is(.axis-pp, .axis-actions, .axis-jog) { grid-column: 1 / -1; }
+  .axis-operation { grid-template-columns: minmax(0, 5.5rem) minmax(0, 6rem) minmax(0, 1fr); }
+  .axis-pp { display: block; padding-inline: .35rem; }
+  .axis-operation > :is(.axis-actions, .axis-jog) { grid-column: 1 / -1; }
   :is(.axis-actions, .axis-jog) button { flex: 1 1 0; }
   [data-page="manual-control"]:not([data-menu-open]) .manual-workspace:not([data-source="Pendant"]) .manual-input-panel { display: none; }
   .manual-input-panel .mode-controls { width: 100%; }

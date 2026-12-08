@@ -4,13 +4,27 @@
 
 ## 책임과 명령 접수
 
-Init·Ready·Running·Fault, Target Mode, Operation Mode, Manual Control Source를 관리한다. Motion Server 제어권은 수동 조작 소스와 구분한다. HMI에서 명시적으로 제어권 획득·반납을 요청하고 서버의 현재 상태를 반영한다. 연결·재연결에 따른 자동 획득은 없다.
+Init·Ready·Running·Fault, Target Mode, Operation Mode와 수동 조작권 보유 장치(Manual Control Source)를 관리한다. Motion Server 제어권은 Orchestrator의 서버 연결에 속한다. HMI에서 명시적으로 제어권 획득·반납을 요청하고 서버의 현재 상태를 반영한다. 연결·재연결에 따른 자동 획득은 없다.
 
-HMI와 Pendant의 공통 명령에 포함된 출처, 현재 상태·모드, 수동 조작 소스, 제어권, 동작별 장치 준비 조건을 확인한다. HMI의 DT/Sync, Manual/Auto 및 조작 소스 변경은 Ready와 전환 조건을 충족하면 적용한다. HMI 조작 방식은 Jog/Positioning이며, Pendant 조작은 [단축 Jog·다축 PV·State Alignment·Parameter Sync](pendant-interface.md#pendant-4모드-순환)를 사용한다. 조작 방식 전환은 Ready와 각 전환 조건을 충족하면 적용한다. 일반 수동 동작은 선택된 소스에서만 접수한다. HMI의 Stop·초기화·Fault 해제는 Pendant가 선택된 동안에도 요청할 수 있다.
+HMI와 Pendant의 공통 명령에 포함된 출처 장치, 현재 상태·모드, 수동 조작권, Motion Server 제어권, 동작별 장치 준비 조건을 확인한다. HMI의 DT/Sync와 Manual/Auto 변경은 Ready와 전환 조건을 충족하면 적용한다. HMI 조작 방식은 Jog/Positioning이며, Pendant 조작은 [단축 Jog·다축 PV·State Alignment·Parameter Sync](pendant-interface.md#pendant-4모드-순환)를 사용한다. 조작 방식 전환은 Ready와 각 전환 조건을 충족하면 적용한다. 일반 수동 동작은 조작권을 가진 한 대에서만 접수한다. HMI의 초기화·Fault 해제는 Pendant가 선택된 동안에도 각 기능의 접수 조건에 따라 요청할 수 있다.
 
 접수 판단은 직렬화하고 장치 응답 대기는 실행 흐름에서 처리한다. 실행 중인 동작과 충돌하는 일반 명령은 즉시 거절한다. 매핑이 하나라도 빠졌거나 유효하지 않은 일반 운전 요청도 전체 거절한다. Stop과 Fault 처리는 우선한다.
 
+HMI에서 운전 모드를 바꾸거나 Device Setup 설정을 적용·저장하거나 Motion Server 계획 재시작을 요청하면, 요청한 HMI가 현재 조작권을 가졌는지와 작업별 접수 조건을 모두 확인한다. Pendant가 조작권을 가진 동안 HMI에서 이 작업을 하려면 먼저 해당 HMI로 조작권을 전환한다.
+
 System Controller는 Ready 상태에서 DT에서 Sync로의 전환 요청을 심사한다. Device Manager가 제공하는 정보로 Sync 운전 대상 전체의 실제·가상 매핑, 유효한 피드백, 정지 상태를 확인한다. 조건을 충족하지 못하면 전환을 거절하고 해당 대상과 사유를 HMI에 전달한다.
+
+DT에서 Sync 전환을 막는 이동 중 실제 축이나 출력이 남아 있는 정지 미확인 실제 Loader는 Device Setup에서 대상을 지정해 정지할 수 있다. 조작권을 가진 HMI가 Ready 상태에서 요청하며, Motion Server 제어권과 대상의 유효한 피드백을 확인한 뒤 Device Manager를 통해 해당 장치에 정지를 요청한다. 기존 공통 Stop 제한 시간 안에 새 피드백으로 실제 축의 B8=0 또는 실제 Loader의 두 DO OFF를 확인한다. 요청이나 확인에 실패하면 대상과 사유를 표시한다. Sync 전환은 별도로 요청한다. 실제 축 Fault는 기존 공통 Fault 해제로 처리한다. [DT-TD-005](../../../TD/details/TD-005-sync-entry-physical-stop.md)
+
+### 수동 조작권 전환
+
+DT Demo 시작 시 수동 조작권은 `없음`이다. HMI 연결이나 Ready 전이만으로 조작권을 부여하지 않는다. HMI에서 연결된 장치를 처음 지정할 때에도 아래 전환 조건을 적용한다. 조작권을 부여하기 전에는 일반 수동 지령을 접수하지 않는다.
+
+각 HMI에서는 요청을 보낸 HMI 자신 또는 연결된 Pendant를 다음 조작자로 지정할 수 있다. 기존 조작자의 반납은 필요 없다. System Controller는 Ready 상태에서 현재 운전 대상의 정지를 확인한다. Servo On인 축이 있으면 Servo Off를 요청하고, 유효한 피드백으로 대상 축의 Servo Off를 모두 확인한 뒤 새 조작자를 적용한다. Running 중 전환 요청은 거절한다. 동작 종료 또는 공통 Stop 완료 후 Ready에서 다시 요청할 수 있다. 정지나 Servo Off가 확인되지 않으면 전환을 완료하지 않고 사유를 HMI에 표시한다.
+
+Pendant 조작 모드, 단축 대상 축, Loader, 다축 PV 속도 단계, 축별 Jog Low/High 및 Parameter Sync 대상 축·복사 방향은 시스템의 공통 선택 상태다. 조작권 전환 후에도 같은 값을 사용한다.
+
+조작권 전환으로 Motion Server 제어권은 유지된다. 새 Pendant의 일반 입력은 L2 해제와 스틱 중립을 확인한 뒤 새 입력부터 받는다. 조작권 보유 장치의 Jog/PV 입력이 끊기면 해당 실행을 정지시키고, HMI에서 연결된 장치를 다시 지정해야 한다. 조작권을 자동 이관하거나 재연결로 복원하지 않는다. 조작권이 없는 장치의 단절은 연결 상태만 갱신한다.
 
 ### State Alignment 승인
 
@@ -36,6 +50,8 @@ Manual Controller는 수동 동작 한 건, Auto Controller는 Auto Start부터 
 
 ## 공통 Stop
 
+연결된 HMI와 Pendant는 수동 조작권과 관계없이 공통 Stop을 요청할 수 있다. HMI 상태 구독이 끊겨도 HTTP 요청을 보낼 수 있으면 기존 공통 Stop 접수 조건을 적용한다.
+
 1. Stop을 접수하면 다른 운전보다 우선 처리하고 현재 실행을 취소한다. 실행 모듈에 취소를 전달하여 후속 지령과 Auto 반복 예약을 중단한다.
 2. Device Manager를 통해 현재 운전 대상 전체에 정지를 요청한다. DT는 가상 전체, Sync는 실제·가상 전체다. DT의 State Alignment에서 실제 Loader가 초기 끝단으로 복귀 중이면 그 Loader를 정지 요청과 정지 확인 대상에 추가한다. 정렬 작업은 실패로 종료하고 초기 복귀 중 Stop을 원인으로 기록한다.
 3. Stop 요청 이후 받은 유효한 피드백으로 대상별 정지를 확인한다. 타이머는 Stop 접수 시점부터 시작하고, 기본값은 2초이며 Orchestrator 설정으로 변경 가능하다.
@@ -53,6 +69,8 @@ Stop 접수 이후 들어온 기존 완료 보고는 완료 횟수 집계, 다�
 일반 Loader 상태와 Sync 전환에서는 유효한 피드백의 두 DO가 모두 OFF이거나, DO 하나만 ON이고 같은 방향의 DI만 ON이면 정지로 판정한다. 두 DO가 모두 OFF인 상태에서 양단 DI가 OFF이면 끝단 미감지를 함께 표시한다. 양단 DI 동시 ON 또는 두 DO 동시 ON은 신호 충돌로 처리한다.
 
 ## Fault와 복구
+
+HMI의 Fault Reset, 초기화, Motion Server 복구 재시작은 수동 조작권 보유 여부와 관계없이 각 작업의 기존 접수 조건을 적용한다.
 
 전송한 Sync 운전 지령이 전체 거절되거나 일부만 접수되거나, 응답 제한 시간이 지나 실행 여부가 불명이면 현재 실행을 중단하고 Sync 운전 대상 전체에 공통 Stop을 요청한 뒤 Fault로 전환한다. 확인된 거절 대상과 사유를 기록한다. 실행 여부가 불명인 경우 지령 접수 여부 미확인을 원인으로 기록하고 원래 지령을 재전송하지 않는다. 대상별 정지 확인과 미확인 표시는 공통 Stop 기준을 적용한다.
 

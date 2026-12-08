@@ -26,6 +26,67 @@ Fieldbus 기반 Digital Twin 데모의 합의 내용, 시스템 사양 및 발�
 - Omniverse는 모든 모드에서 가상 장치 상태를 추종한다. M1은 UDP/JSON 상태 송신과 수동 동작 추종을 검증하고, M2에서 충돌 검출·해소 및 충돌 JSON을 정의·통합한다.
 - Festo AX, Omniverse 내 장치 모델 통합, CSP·축간 보간·블렌딩은 1차 범위에서 제외한다.
 
+## Windows PC의 Docker 시험
+
+Windows에서 Linux 컨테이너를 사용하는 Docker와 Compose를 실행한다. `.env`의 `DT_MOTION_HOST`에 Motion Server의 LAN IP를 지정한다. 테스트 패킷을 받을 때는 `DT_OMNIVERSE_HOST`와 `DT_OMNIVERSE_PORT`에 UDP 수신기 주소를 지정한다. 별도 환경 파일은 `-EnvFile`로 지정할 수 있다.
+
+```powershell
+.\scripts\docker\windows\start.ps1 -Build
+.\scripts\docker\windows\start.ps1 -EnvFile 'C:\path\to\windows-test.env'
+.\scripts\docker\windows\stop.ps1 -EnvFile 'C:\path\to\windows-test.env'
+.\scripts\docker\windows\rebuild.ps1 -EnvFile 'C:\path\to\windows-test.env'
+```
+
+Windows Docker에서는 `.env`의 `DT_HMI_BIND_HOST`가 HMI 포트를 공개할 주소를 지정한다. 현재 Rancher Desktop/WSL 구성에서 로컬 PC 접속에는 `127.0.0.1`, LAN 접속에는 `0.0.0.0`을 사용한다. 기본 포트는 `8001`이며 `DT_HMI_PORT`로 바꿀 수 있다. `start.ps1`에 `-Build`가 없으면 기존 `dt-demo:local` 이미지로 시작한다. `rebuild.ps1`은 이미지를 다시 빌드한 뒤 컨테이너를 재생성한다. `stop.ps1`은 해당 DT Demo 서비스만 정지한다.
+
+Windows에 Bluetooth로 연결된 DualSense는 현재 Rancher Desktop/WSL의 Docker 컨테이너에서 HID 장치로 감지되지 않는다. Windows Docker 시험용 환경 파일에는 `DT_PENDANT=0`을 설정한다. 이 환경에서 HMI LAN 접속·조작, Motion Server TCP 및 Omniverse UDP를 검증한다. 실제 Pendant의 연결·재연결, 입력, LED·햅틱은 Ubuntu Edge #1에 Docker로 배포할 때 검증한다.
+
+Dockerfile과 Compose 파일은 `docker/dt-demo/`에 둔다. 기본 Compose 프로젝트, 서비스, 컨테이너 이름은 모두 `dt-demo`다.
+
+## Edge #1의 Docker 실행
+
+Motion Server가 실행 중인 Linux 호스트에서 Docker와 Compose로 DT Demo를 실행한다. DT Demo는 호스트 네트워크를 사용한다. `.env`의 `DT_MOTION_HOST=127.0.0.1`은 같은 호스트에서 수신 중인 Motion Server를 가리킨다. HMI를 LAN 주소에 바인딩하려면 `DT_HMI_BIND_HOST`에 Edge #1의 LAN IP를 지정한다. 기본 HMI 포트는 `8000`이고 `DT_HMI_PORT`로 바꿀 수 있다.
+
+프로젝트 루트에서 `.env`를 준비하고, `DT_DEVICE_CONFIG`에 적용할 매핑을 지정한다. Compose는 `.env`를 컨테이너 환경에 전달하고 `config/`를 읽기 전용으로 연결한다. 환경이나 매핑을 바꾼 후 시작 스크립트를 다시 실행하면 적용된다.
+
+```bash
+test -f .env || cp .env.example .env
+bash scripts/docker/linux/start.sh --build
+bash scripts/docker/linux/stop.sh
+bash scripts/docker/linux/rebuild.sh
+```
+
+Edge #1의 LAN IP가 `192.168.5.91`이면 PC와 태블릿에서 `http://192.168.5.91:8000`으로 접속한다. `DT_OMNIVERSE_HOST`와 `DT_OMNIVERSE_PORT`에는 Omniverse 수신 주소를 지정한다. Edge #1에서 인터넷 연결이 제한되면 다른 Linux AMD64 실행 환경에서 `docker build -f docker/dt-demo/Dockerfile -t dt-demo:local .`과 `docker save -o dt-demo.tar dt-demo:local`을 실행한다. Edge #1에 이미지를 옮긴 뒤 `docker load -i dt-demo.tar`와 `bash scripts/docker/linux/start.sh`를 실행한다.
+
+Docker 실행 명령은 UDP 송신에 쓰는 `sock_sendto`를 지원하는 표준 asyncio 이벤트 루프를 지정한다.
+
+### DualSense 연결
+
+DualSense를 Edge #1에 USB로 연결하거나 Edge #1의 Bluetooth에 페어링한다. 호스트에서 아래 명령으로 DualSense의 `hidraw` 장치를 확인한다.
+
+```bash
+for device in /dev/hidraw*; do
+    [ -c "$device" ] || continue
+    printf '%s\n' "$device"
+    grep -E '^(HID_NAME|HID_UNIQ)=' "/sys/class/hidraw/${device##*/}/device/uevent"
+done
+```
+
+`.env`에 `DT_PENDANT=1`과 해당 노드를 `DT_PENDANT_HIDRAW=/dev/hidraw0` 형식으로 지정한다. `--pendant`는 해당 HID 장치를 컨테이너에 읽기·쓰기용으로 연결한다. HMI 상단에서 DualSense 연결 상태를 확인한다. 다시 연결한 컨트롤러에 다른 `hidraw` 번호가 배정되면 설정을 갱신하고 같은 명령으로 컨테이너를 재생성한다.
+
+```bash
+bash scripts/docker/linux/start.sh --pendant
+bash scripts/docker/linux/rebuild.sh --pendant
+docker compose --env-file .env -f docker/dt-demo/compose.yaml logs --tail 100 dt-demo
+```
+
+두 대를 연결할 때는 `DT_PENDANT_1_ID`, `DT_PENDANT_2_ID`에 서로 다른 장치 ID(`HID_UNIQ`)를, `DT_PENDANT_HIDRAW`, `DT_PENDANT_2_HIDRAW`에 두 장치 노드를 지정한다. 아래 명령으로 두 장치를 컨테이너에 연결한다. HMI에 표시하는 Pendant 번호는 장치 ID에 고정된다.
+
+```bash
+bash scripts/docker/linux/start.sh --second-pendant
+bash scripts/docker/linux/rebuild.sh --second-pendant
+```
+
 ## 가상 X·Y·Z 및 Loader 수동 운전
 
 M1 수동 운전은 Device Manager의 논리 이름 X·Y·Z·Loader1·Loader2를 사용한다. DT는 가상 장치, Sync는 등록된 실제·가상 장치 쌍에 지령을 보낸다. 프로젝트 루트에서 Python 3.11 이상으로 실행한다. 처음 시작할 때 아래 명령으로 `.env`를 만든 뒤 `DT_MOTION_HOST`와 장치 설정을 실제 환경에 맞게 수정한다.
@@ -36,19 +97,23 @@ python -m venv .venv
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-이후 프로젝트 루트에서 아래 명령으로 시작한다. DT Demo는 시작할 때마다 `.env`를 읽는다. 같은 이름의 환경 변수가 이미 설정된 경우에는 그 값이 우선한다. 이전 실행 스크립트의 환경 변수가 남아 있으면 새 PowerShell 창에서 시작한다. Git에는 `.env.example`을 공유한다.
+이후 아래 스크립트로 Windows에서 직접 시작한다. 시작과 종료 스크립트는 `.env`의 `DT_HMI_BIND_HOST`와 `DT_HMI_PORT`를 읽는다. 값이 없으면 `127.0.0.1:8000`을 사용한다. LAN 접속에는 Windows PC의 LAN IP나 `0.0.0.0`을 넣는다. 명령에서 지정한 `-BindHost`·`-Port`, PowerShell 환경 변수, `.env` 순으로 적용한다. 실행 중인 서버의 주소나 포트를 바꿀 때는 기존 설정으로 먼저 종료한다. Git에는 `.env.example`을 공유한다.
 
 ```powershell
-.\.venv\Scripts\python.exe -m uvicorn orchestrator.app:app --host 127.0.0.1 --port 8000
+.\scripts\windows\start.ps1
+.\scripts\windows\start.ps1 -Restart
+.\scripts\windows\stop.ps1
 ```
 
-브라우저에서 로컬 포트 8000을 연다. **Device Setup**에서 현재 적용된 매핑, 실장치와 가상 장치의 피드백·정지·Fault 및 Sync 전환 차단 사유를 조회한다. 운전 조작은 HMI에서 명시적으로 제어권을 획득한 뒤 진행한다.
+브라우저에서 설정한 주소와 포트를 연다. **Device Setup**에서 현재 적용된 매핑, 실장치와 가상 장치의 피드백·정지·Fault 및 Sync 전환 차단 사유를 조회한다. HMI의 최대 동시 연결 수는 `DT_HMI_MAX_CONNECTIONS`로 설정하며 기본값은 2다. 운전하려면 HMI에서 Motion Server 제어권을 요청하고, 상단 **조작권**에서 연결된 HMI 또는 Pendant 한 대를 선택한다. 선택 전에는 `조작권 없음`으로 표시한다.
+
+특정 브라우저를 `HMI 1`로 고정하려면 해당 브라우저에서 **Diagnostics → HMI 1 등록용 ID**를 열고, 표시된 값을 `.env`의 `DT_HMI_PRIMARY_BROWSER_ID`에 설정한 후 DT Demo를 재시작한다. 다른 브라우저는 `HMI 2`부터 접속 순서대로 번호를 받는다. 예약한 브라우저는 실제로 연결된 동안에만 동시 연결 수에 포함된다.
 
 구성 파일의 `axes`에는 X·Y·Z별 `virtual` 및 필요 시 `physical` Axis Index를 지정한다. `loaders`에는 실린더별 논리 ID와 각 측의 I/O ID·슬롯·채널을 등록한다. 테스트 구성에서는 `io0`의 DI 슬롯 1, DO 슬롯 2를 사용한다. Loader1은 채널 0·1, Loader2는 채널 2·3을 사용한다. Sync 전환은 Ready에서 전체 대상의 매핑, 유효한 피드백, 정지 상태를 확인한 뒤 허용한다.
 
 HMI에서 여러 축에 목표 위치를 입력하고 선택 축 PP를 실행할 수 있다. Pendant를 사용할 프로세스는 DualSense가 연결된 호스트에서 `DT_PENDANT=1`을 설정해 실행한다. 다축 PV의 기본 매핑은 왼쪽 스틱 상하 X, 왼쪽 스틱 좌우 Y, 오른쪽 스틱 상하 Z다. 단축 Jog에서는 Ready에서 L2를 놓고 스틱을 중립에 두면 D-pad 위·아래로 X·Y·Z 축을 순환 선택할 수 있다. 선택한 축을 왼쪽 스틱 좌우로 조작한다. 스틱 매핑과 방향은 Pendant `config.json`의 `axes`, `invert`, `jog`에서 설정한다. SDL 인덱스는 `DT_PENDANT_STICK`(다축 X), `DT_PENDANT_Y`, `DT_PENDANT_Z`, `DT_PENDANT_TRIGGER`, `DT_PENDANT_HOME`, `DT_PENDANT_STOP`, `DT_PENDANT_FAULT_RESET`, `DT_PENDANT_MODE_TOGGLE`로 바꿀 수 있다. 스틱 중립과 L2 해제 상태에서 □는 Fault Reset이다. Ready에서 터치패드를 클릭하면 단축 Jog → 다축 PV → State Alignment → Parameter Sync 순으로 전환한다. [DualSense 기본 키맵](docs/design/orchestrator/modules/pendant-interface.md#dualsense-기본-키맵)
 
-DualSense LED·진동은 Pendant `config.json`의 `lightbar`와 `haptics`에서 설정한다. 제어권을 보유한 대기 상태는 청록색이다. 장치 피드백에서 축 이동은 약진동, Loader 이동은 중간 진동, 새 축 Fault는 강진동을 시작한다. Windows에서 출력 기능을 사용하면 SDL의 DualSense 출력 옵션을 기본으로 켠다. [LED·햅틱 사양](docs/design/orchestrator/modules/pendant-interface.md#led와-햅틱)
+DualSense LED·진동은 Pendant `config.json`의 `lightbar`와 `haptics`에서 설정한다. 두 Pendant의 LED는 같은 시스템 상태를 표시한다. 축 이동 약진동, Loader 이동 중간 진동, 새 축 Fault 강진동은 조작권을 가진 Pendant에만 보낸다. Windows에서 출력 기능을 사용하면 SDL의 DualSense 출력 옵션을 기본으로 켠다. [LED·햅틱 사양](docs/design/orchestrator/modules/pendant-interface.md#led와-햅틱)
 
 Jog/PV 유지 입력이 500 ms 동안 도착하지 않으면 해당 동작에 Stop을 요청한다. Motion Server Heartbeat challenge 수신 대기 기본값은 500 ms다. 이 값은 서버의 ACK 제한과 별개이며 `DT_MOTION_HEARTBEAT_TIMEOUT`(초)으로 설정한다. 일반 장치 명령의 응답 제한은 `DT_MOTION_COMMAND_TIMEOUT`(기본 2초)이다. 상태 발행 기본값은 100 ms, 갱신 중단 판단 배수는 5다. `DT_HMI_PERIOD_MS`, `DT_HMI_MISSED_FRAMES`, `DT_STOP_SECONDS`를 환경 변수로 조정할 수 있다. 공통 Stop은 현재 모드에 속하는 세 축과 구성된 Loader 전체에 적용한다.
 

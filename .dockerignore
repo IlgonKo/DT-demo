@@ -1,0 +1,9 @@
+**
+!requirements.txt
+!orchestrator/
+!orchestrator/**
+!hmi/
+!hmi/**
+!config/
+!config/**
+**/__pycache__/

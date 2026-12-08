@@ -1,0 +1,4 @@
+services:
+  dt-demo:
+    devices:
+      - ${DT_PENDANT_2_HIDRAW:?Set DT_PENDANT_2_HIDRAW to the second DualSense hidraw node}:${DT_PENDANT_2_HIDRAW}:rw

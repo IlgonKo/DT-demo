@@ -14,7 +14,7 @@ PCB Loading → Gantry Path Execution → PCB Unloading 순서로 시연한다. 
 | 실제 장치 | 공통 EtherCAT 버스에 연결된 실제 드라이브와 I/O. |
 | Soft ESC | Edge #2에서 가상 EtherCAT Slave와 축·Loader 동작 모델을 실행한다. |
 | Omniverse | Workstation에서 UDP/JSON으로 가상 장치 상태를 받아 추종한다(M1). 충돌 검출·해소를 DT Demo로 보고한다(M2). |
-| 조작 장치 | Tablet의 웹 HMI, Edge #1에 Bluetooth로 연결되는 DualSense Pendant. |
+| 조작 장치 | 태블릿·PC의 웹 HMI와 Edge #1에 Bluetooth로 연결되는 DualSense Pendant. |
 
 Motion Server 한 인스턴스가 실제·가상 Slave의 주기 통신을 유지한다. 각 Slave는 독립 ID를 가지며 모드에 따라 운전 지령 대상만 바뀐다. Sync에서 같은 논리 지령을 보내더라도 EtherCAT 주기와 실제·가상 상태는 각 장치에서 독립적으로 확인한다. 1차 데모의 갠트리 이동은 독립 PP로 구성한다. 실제 안전 기능은 장비의 안전 시스템이 담당한다. [시스템 구성·장치 사양](../../specifications/DT_Demo_System_Specification.md#2-시스템-구성과-책임)
 
@@ -22,7 +22,7 @@ Motion Server 한 인스턴스가 실제·가상 Slave의 주기 통신을 유�
 
 | 모듈 | 책임 |
 |---|---|
-| [System Controller](modules/system-controller.md) | 명령 접수, 시스템 상태·모드, Stop·Fault·복구 |
+| [System Controller](modules/system-controller.md) | 명령 접수, 시스템 상태·모드, 수동 조작권, Stop·Fault·복구 |
 | [Device Manager](modules/device-manager.md) | 논리 장치 매핑, DT/Sync 라우팅, 실제·가상 피드백, Parameter Sync, PDO 조회·비교, State Alignment |
 | [Manual Controller](modules/manual-controller.md) | Servo, Jog, PV, PP, Homing, Loader 수동 동작 |
 | [Auto Controller](modules/auto-controller.md) | 자동 운전 준비·사이클 실행·반복·완료 횟수 |
@@ -40,12 +40,24 @@ Sequencer는 Auto Controller의 하위 모듈이며 한 사이클을 수행한�
 |---|---|
 | DT | 가상 장치가 운전 지령을 받는다. |
 | Sync | 페어링된 실제·가상 장치가 같은 논리 지령을 받는다. |
-| Manual | 선택된 HMI 또는 Pendant가 일반 수동 지령을 생성한다. |
+| Manual | 연결된 HMI·Pendant 중 수동 조작권을 가진 한 대의 일반 운전 지령을 접수한다. |
 | Auto | HMI 또는 Pendant가 Start를 요청하고 Auto Controller가 저장 Recipe로 운전을 실행한다. |
 
 일반 경로는 HMI/Pendant → System Controller → 실행 모듈 → Device Manager → Motion Server Interface → Motion Server다. 실제·가상 피드백은 Device Manager가 각각 보관하고, HMI와 실행 모듈은 읽기 전용 상태 Snapshot을 사용한다. Omniverse에는 항상 가상 상태만 발행한다. 명시적으로 요청한 Pairing·Alignment는 개별 대상에 접근할 수 있다. DT의 State Alignment에서 실제 Loader 초기 복귀 중 공통 Stop을 접수하면 그 Loader도 정지 대상에 포함하고, 정렬 결과는 실패로 처리한다. [정지와 복구 기준](modules/system-controller.md#공통-stop)
 
-같은 조작은 출처와 인자를 포함한 공통 명령으로 전달한다. 명령과 Recipe는 논리 장치 이름을 사용한다. System Controller가 명령을 접수하고 실행 모듈이 실행 결과를 판단한다. 웹 HMI는 같은 HTTP 요청의 접수·거절 응답과 WebSocket 상태를 사용한다. HMI·Pendant의 Jog/PV 입력이 끊기면 Orchestrator가 해당 동작을 정지시키고, 복구 후에는 새 조작만 받는다.
+같은 조작은 출처와 인자를 포함한 공통 명령으로 전달한다. 명령과 Recipe는 논리 장치 이름을 사용한다. System Controller가 명령을 접수하고 실행 모듈이 실행 결과를 판단한다. 웹 HMI는 같은 HTTP 요청의 접수·거절 응답과 WebSocket 상태를 사용한다.
+
+### 다중 HMI·Pendant 조작권
+
+모든 연결 장치는 수동 조작권을 받을 수 있다. HMI는 브라우저의 최초 접속 순서대로 `HMI 1`, `HMI 2` 등으로 표시하고, 서버가 실행 중인 동안 같은 브라우저의 재연결에는 해당 번호를 재사용한다. `.env`에서 브라우저 하나에 `HMI 1`을 예약하면 나머지 번호는 `HMI 2`부터 부여한다. 예약된 브라우저도 연결된 동안에만 `.env`의 HMI 동시 연결 한도에 포함된다. Pendant는 최대 두 대를 연결하며 장치 ID에 `Pendant 1`, `Pendant 2`를 고정 배정한다. 모든 HMI는 같은 시스템 상태와 현재 조작권 보유자를 표시한다.
+
+DT Demo가 시작되면 수동 조작권 보유자는 없다. 각 HMI에서는 자신의 HMI 또는 연결된 Pendant를 선택해 조작권을 부여하거나 전환할 수 있다. System Controller는 Ready에서 정지를 확인하고, 필요한 경우 Servo Off를 요청한 뒤 피드백으로 Servo Off가 확인되면 선택한 장치에 조작권을 부여한다. 기존 조작자의 별도 반납은 필요 없다. Motion Server 제어권은 Orchestrator의 서버 연결에 유지된다.
+
+운전 모드와 조작 대상·속도의 선택 상태는 Orchestrator에서 하나로 관리한다. 조작권을 넘겨도 현재 설정을 이어서 사용한다.
+
+HMI의 운전 모드 변경, Device Setup의 설정 적용·저장, Motion Server 계획 재시작 같은 관리 명령은 현재 조작권을 가진 HMI에서만 접수한다. 시스템 상태 조회와 조작권 선택은 연결된 HMI에서 할 수 있다. Fault Reset, 초기화와 Motion Server 복구 재시작은 조작권과 관계없이 각각의 기존 접수 조건을 적용한다.
+
+연결된 HMI와 Pendant는 수동 조작권과 관계없이 공통 Stop을 요청할 수 있다. 조작권이 없는 장치의 단절은 연결 상태에만 반영한다. 조작권을 가진 장치의 Jog/PV 입력이 끊기면 해당 동작을 정지시키고, 조작권을 자동으로 넘기지 않는다. HMI에서 다시 선택한 뒤 새 조작 입력으로 운전을 재개한다. [System Controller](modules/system-controller.md#수동-조작권-전환) · [HMI Interface](modules/hmi-interface.md#다중-hmi-연결) · [Pendant Interface](modules/pendant-interface.md#입력과-권한)
 
 ## 실행 구조와 구현 경계
 
