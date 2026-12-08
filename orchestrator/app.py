@@ -51,6 +51,7 @@ async def lifespan(app):
     app.state.hmi_numbers = count(2 if primary_hmi_id else 1)
     app.state.hmi_labels = {primary_hmi_id: 'HMI 1'} if primary_hmi_id else {}
     app.state.hmi_connections = {}
+    app.state.omniverse_view_url = os.environ.get('DT_OMNIVERSE_VIEW_URL', '').strip() or None
     pv_speed = float_setting('DT_PV_SPEED_MM_S', 10.0)
     defaults = DEFAULT_PV_LIMIT_SETTINGS
     pv_limit_settings = PvLimitSettings(

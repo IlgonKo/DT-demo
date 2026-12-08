@@ -64,6 +64,7 @@
           <span class="nav-pending" aria-disabled="true">Recipe <small>M2</small></span>
           <a href="#device-setup">Device Setup</a>
           <a href="#diagnostics">Diagnostics</a>
+          <a href="#omniverse">Omniverse</a>
         </div>
       </nav>
     </div>
@@ -266,6 +267,16 @@
             <ol id="diagnostic-events" class="events" hidden></ol>
           </section>
         </div>
+      </div>
+    </section>
+    <section class="omniverse-workspace" id="omniverse" aria-labelledby="omniverse-title" hidden>
+      <div class="workspace-heading">
+        <h2 id="omniverse-title">Omniverse</h2>
+        <button type="button" id="omniverse-reload" hidden>다시 불러오기</button>
+      </div>
+      <div class="omniverse-stage" id="omniverse-stage">
+        <p id="omniverse-view-status" role="status">뷰어 주소 확인 중</p>
+        <iframe id="omniverse-frame" title="Omniverse 뷰어" allow="autoplay; fullscreen 'none'" hidden></iframe>
       </div>
     </section>
     </div>

@@ -198,6 +198,39 @@ thead th { background: var(--tint); color: var(--muted); font-size: .85rem; }
 .workspace-heading { display: flex; align-items: baseline; gap: .4rem .85rem; flex-wrap: wrap; margin-bottom: 1rem; }
 .workspace-heading h2 { font-size: clamp(1.45rem, 2vw, 1.95rem); }
 .workspace-heading p { margin: 0; }
+body[data-page="omniverse"] .workspace {
+  --viewer-gap: .5rem;
+  width: 100%;
+  padding-block: var(--viewer-gap);
+}
+.omniverse-workspace {
+  display: flex;
+  flex-direction: column;
+  height: max(12rem, calc(100dvh - var(--frame-space, 8rem) - var(--dock-space) - var(--dock-offset) - 2 * var(--viewer-gap)));
+}
+.omniverse-workspace .workspace-heading { align-items: center; margin-bottom: var(--viewer-gap); }
+#omniverse-reload { margin-inline-start: auto; min-height: 2.6rem; }
+.omniverse-stage {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  border-radius: .6rem;
+  background: #101417;
+  color: #f2f7fb;
+}
+.omniverse-stage p { margin: 1rem; }
+#omniverse-frame {
+  position: absolute;
+  inset: 0 auto auto 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  transform-origin: top left;
+}
 .reading-context, .panel-heading small { color: var(--muted); font-size: .85rem; }
 .panel-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: .25rem .75rem; margin-bottom: .75rem; }
 .panel-heading h3 { margin: 0; font-size: 1.13rem; }

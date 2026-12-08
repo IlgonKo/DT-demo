@@ -35,7 +35,7 @@ let omniversePending = false;
 let pendantPair;
 let events = [];
 let renderedEvents;
-const pages = ['manual-control', 'device-setup', 'diagnostics'];
+const pages = ['manual-control', 'device-setup', 'diagnostics', 'omniverse'];
 
 for (const name of names) {
   const row = document.createElement('article');
@@ -760,6 +760,37 @@ function renderOmniverse() {
   button.disabled = !fresh || !ownsControls() || !host || omniversePending;
 }
 
+function renderOmniverseViewer() {
+  const frame = find('omniverse-frame');
+  if (find('omniverse').hidden) {
+    frame.removeAttribute('src');
+    return;
+  }
+  const configuredUrl = snapshot?.omniverse_view_url;
+  let url;
+  if (configuredUrl) {
+    try {
+      const candidate = new URL(configuredUrl);
+      if (['http:', 'https:'].includes(candidate.protocol)) url = candidate.href;
+    } catch {
+      // Keep the tab usable if the configured URL is invalid.
+    }
+  }
+  const status = find('omniverse-view-status');
+  status.hidden = Boolean(url);
+  frame.hidden = !url;
+  find('omniverse-reload').hidden = !url;
+  if (url) {
+    if (frame.getAttribute('src') !== url) frame.src = url;
+  } else {
+    frame.removeAttribute('src');
+    const message = !snapshot ? '뷰어 주소 확인 중' : configuredUrl
+      ? 'Omniverse 뷰어의 HTTP 또는 HTTPS 주소를 확인하세요.'
+      : 'DT_OMNIVERSE_VIEW_URL에 뷰어 주소를 설정하세요.';
+    if (status.textContent !== message) status.textContent = message;
+  }
+}
+
 function recordEvent(title, detail) {
   events = [{time: Date.now(), title, detail}, ...events].slice(0, 6);
 }
@@ -837,6 +868,7 @@ function renderSources(ready) {
 }
 
 function render() {
+  renderOmniverseViewer();
   if (!snapshot) return;
   const hmi = ownsControls();
   manual.dataset.source = snapshot.source?.startsWith('Pendant ') ? 'Pendant' : hmi ? 'HMI' : '';
@@ -1076,6 +1108,21 @@ function fitNumericInput() {
   const overlap = input.getBoundingClientRect().bottom - commandBar.getBoundingClientRect().top + 8;
   if (overlap > 0) window.scrollBy(0, Math.ceil(overlap));
 }
+const omniverseFrame = find('omniverse-frame');
+new ResizeObserver(([entry]) => {
+  const {width, height} = entry.contentRect;
+  if (!width || !height) return;
+  // The existing viewer centers a tall camera control panel in its viewport.
+  const scale = Math.min(1, height / 800);
+  omniverseFrame.style.width = `${width / scale}px`;
+  omniverseFrame.style.height = `${height / scale}px`;
+  omniverseFrame.style.transform = `scale(${scale})`;
+}).observe(find('omniverse-stage'));
+find('omniverse-reload').onclick = () => {
+  const url = omniverseFrame.getAttribute('src');
+  if (url) omniverseFrame.src = url;
+};
+
 new ResizeObserver(fitCommandBar).observe(commandBar);
 new ResizeObserver(([entry]) => {
   root.style.setProperty('--frame-space', entry.contentRect.height + 'px');

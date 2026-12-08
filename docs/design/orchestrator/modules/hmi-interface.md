@@ -41,7 +41,7 @@ Galaxy Tab S8 Ultra(2960×1848) 가로 화면을 기준으로 하나의 반응�
 | 고정 영역 | 표시·조작 |
 |---|---|
 | 상단 상태 및 모드 | 시스템 상태·Fault 요약, HMI 상태 갱신과 Motion Server 연결, Motion Server 제어권 및 획득·반납. Target Mode(DT/Sync)와 Operation Mode(Manual/Auto)를 분리해 표시하고 명시적으로 변경을 요청한다. Manual에서는 HMI 번호 또는 Pendant 번호로 조작권을 표시·전환하고, Auto에서는 Sequencer를 표시한다. |
-| 화면 탐색 | 운전, Recipe, Device Setup, Diagnostics. 운전 화면은 승인된 Manual/Auto 모드에 맞춰 중앙 작업 프레임을 선택한다. 화면 탐색과 운전 모드 변경은 별개의 조작이다. |
+| 화면 탐색 | 운전, Recipe, Device Setup, Diagnostics, Omniverse. 운전 화면은 승인된 Manual/Auto 모드에 맞춰 중앙 작업 프레임을 선택한다. 화면 탐색과 운전 모드 변경은 별개의 조작이다. |
 | 하단 공통 조작 | 공통 Stop, 전체 Servo Off, 초기화, Fault 해제와 요청 상태·Fault 사유를 표시한다. 작은 화면에서도 접근할 수 있도록 하단에 유지한다. |
 
 하단 공통 조작의 초기화 버튼은 최신 HMI 상태를 받는 동안 Motion Server 단절 상태에서도 요청할 수 있다. 초기화 작업 중에는 중복 조작을 차단하고 현재 작업과 결과를 표시한다. Motion Server 단절·Fault 또는 초기화가 감지되면 진행 중인 HMI Jog 유지 입력을 해제한다.
@@ -56,8 +56,9 @@ Sync 전환 요청이 거절되면 조건을 충족하지 못한 대상과 사�
 | Device Setup · M1 | X·Y·Z·Loader1·Loader2의 실제·가상 매핑, 피드백 유효 여부·정지·Fault, Sync 전환 차단 대상과 사유, 양방향 Parameter Sync와 **Parameter Save** | 현재 적용된 Axis Index와 실린더별 I/O ID·슬롯·채널을 조회한다. 매핑 변경은 시험 구성 파일에서 관리한다. 파라미터 비교, 적용 후 읽기 확인, 적용 차단 사유와 별도 저장 결과를 표시한다. |
 | Device Setup · M2 | PDO 확인, State Alignment, 작업 상태 | 실행은 [Device Manager](device-manager.md)가 맡는다. |
 | Diagnostics | 연결·EtherCAT·제어권, 실제·가상 축·I/O 비교, Fault 상세·복구 안내, 이벤트 이력, 서비스 관리의 Motion Server 재시작 | 모든 상태에서 조회 가능. 재시작은 허용 조건 충족 시 사용자 확인 후 실행한다. |
+| Omniverse · M1 | 기존 운영 뷰어의 실시간 영상, 카메라 조작, 저장 뷰 | 중앙 작업 프레임에서 표시한다. 카메라 조작은 운전 조작권과 관계없이 모든 HMI에서 가능하다. |
 
-M1은 고정 프레임, Manual 운전, Device Setup의 조회·Parameter Sync·Parameter Save와 Diagnostics의 기본 상태·Motion Server 재시작을 제공한다. Auto 운전과 Recipe 작업 화면은 M2에 연결한다.
+M1은 고정 프레임, Manual 운전, Device Setup의 조회·Parameter Sync·Parameter Save, Diagnostics의 기본 상태·Motion Server 재시작과 Omniverse 탭을 제공한다. Auto 운전과 Recipe 작업 화면은 M2에 연결한다.
 
 Manual Control의 축 표에서는 현재 속도를 표시하고, PP 목표 위치와 PP 지령 속도를 축별로 입력한다. **선택 축 PP 실행**은 선택한 축의 위치와 속도를 함께 전달한다.
 
@@ -71,7 +72,15 @@ Device Setup의 Parameter 비교 후에는 실제·가상 각각의 현재 값�
 화면의 수정값과 비교 당시 원본 중 어느 값이 전달되는지 혼동하지 않도록 한다.
 적용 후 읽기 결과를 표시하며, Parameter Save는 선택한 장치의 현재 값을 별도로 저장한다.
 
-#DT의 **Sync 전환 준비**에는 이동 중인 실제 축과 출력이 남아 있는 정지 미확인 실제 Loader의 정지 버튼을 장치별로 표시한다. 해당 HMI의 조작권, Ready 상태, 최신 HMI 상태 및 Motion Server 제어권이 유효할 때 사용한다. 선택한 장치의 정지 확인 진행과 결과를 같은 영역에 표시하고 작업자가 Sync 전환을 별도로 요청한다.
+DT의 **Sync 전환 준비**에는 이동 중인 실제 축과 출력이 남아 있는 정지 미확인 실제 Loader의 정지 버튼을 장치별로 표시한다. 해당 HMI의 조작권, Ready 상태, 최신 HMI 상태 및 Motion Server 제어권이 유효할 때 사용한다. 선택한 장치의 정지 확인 진행과 결과를 같은 영역에 표시하고 작업자가 Sync 전환을 별도로 요청한다.
+
+## Omniverse 탭
+
+`.env`의 `DT_OMNIVERSE_VIEW_URL`을 HMI에 전달한다. 현재 뷰어 주소는 `http://192.168.5.251:8212/`이고, 뷰어의 내부 WebRTC 페이지는 같은 호스트의 `8211`을 사용한다. PC와 태블릿의 브라우저에서 뷰어와 영상 스트림에 접근할 수 있어야 한다.
+
+뷰어는 탭을 열 때 로드하고, **다시 불러오기**는 뷰어 프레임을 재연결한다. 탭에서 벗어나면 영상 연결을 닫는다. 프레임은 상단 HMI 상태와 하단 공통 Stop 사이에 맞춘다. 탭 안에서는 뷰어의 브라우저 전체화면을 제한한다. 뷰어 단절 시에도 HMI 상태 수신과 공통 조작은 각자의 연결을 사용한다.
+
+모든 HMI에서 뷰어의 회전·이동·확대 및 저장 뷰 기능을 사용할 수 있다. 같은 뷰어 포트에 연결된 PC와 태블릿은 카메라 시점과 저장 뷰를 공유한다. 카메라 조작은 장비 운전 조작권과 별개다. Diagnostics의 Omniverse UDP 송신 상태와 제어는 기존 경로를 사용한다.
 
 ## Diagnostics의 Motion Server 재시작
 

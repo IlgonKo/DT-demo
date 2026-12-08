@@ -39,6 +39,7 @@ class HmiReconnectTest(unittest.IsolatedAsyncioTestCase):
     async def test_reload_reuses_number_and_replaces_an_open_connection_at_capacity(self):
         controller = Mock(snapshot=Mock(side_effect=lambda: {}))
         settings = SimpleNamespace(controller=controller, period=60, missed_frames=5, omniverse=None,
+                                   omniverse_view_url=None,
                                    hmi_sessions={}, hmi_labels={}, hmi_connections={},
                                    hmi_numbers=count(1), hmi_max_connections=2)
         sockets = []
@@ -86,7 +87,8 @@ class HmiReconnectTest(unittest.IsolatedAsyncioTestCase):
             'orchestrator.app.MotionServerInterface.run', new_callable=AsyncMock
         ), patch('orchestrator.app.ENV_FILE', Path(directory) / '.env') as env_file:
             env_file.write_text(
-                f'DT_HMI_PRIMARY_BROWSER_ID={tablet_id}\nDT_HMI_MAX_CONNECTIONS=2\nDT_MOTION_HOST=127.0.0.1\n',
+                f'DT_HMI_PRIMARY_BROWSER_ID={tablet_id}\nDT_HMI_MAX_CONNECTIONS=2\nDT_MOTION_HOST=127.0.0.1\n'
+                'DT_OMNIVERSE_VIEW_URL=http://192.168.5.251:8212/\n',
                 encoding='utf-8',
             )
             for _ in range(2):
@@ -105,7 +107,10 @@ class HmiReconnectTest(unittest.IsolatedAsyncioTestCase):
 
         try:
             pc, _ = connect('a' * 32)
-            pc_session = (await pc.read())['hmi_session']
+            pc_snapshot = await pc.read()
+            self.assertEqual(pc_snapshot['omniverse_view_url'], 'http://192.168.5.251:8212/')
+            self.assertEqual(pc_snapshot['omniverse']['state'], 'unconfigured')
+            pc_session = pc_snapshot['hmi_session']
             self.assertEqual(pc_session['source'], 'HMI 2')
             self.assertNotEqual(pc_session['registration_id'], tablet_id)
             other, other_task = connect('b' * 32)

@@ -197,6 +197,7 @@ async def state(websocket: WebSocket):
             snapshot['period_ms'] = settings.period * 1000
             snapshot['missed_frames'] = settings.missed_frames
             snapshot['hmi_session'] = {'source': source, 'token': token, 'registration_id': registration_id}
+            snapshot['omniverse_view_url'] = settings.omniverse_view_url
             snapshot['omniverse'] = (settings.omniverse.snapshot() if settings.omniverse is not None
                                      else {'enabled': False, 'state': 'unconfigured'})
             await websocket.send_json(snapshot)
