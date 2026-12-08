@@ -4,7 +4,9 @@ services:
     environment:
       SDL_JOYSTICK_HIDAPI: "1"
       SDL_JOYSTICK_HIDAPI_PS5: "1"
-    devices:
-      - ${DT_PENDANT_HIDRAW:?Set DT_PENDANT_HIDRAW to the host DualSense hidraw node}:${DT_PENDANT_HIDRAW}:rw
+    device_cgroup_rules:
+      - "c ${DT_HIDRAW_MAJOR:?Start with scripts/docker/linux/start.sh}:* rw"
     volumes:
+      # The live device directory lets SDL find hidraw nodes created after startup.
+      - /dev:/dev:ro
       - /run/udev:/run/udev:ro

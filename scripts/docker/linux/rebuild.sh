@@ -2,7 +2,7 @@
 set -euo pipefail
 
 if [[ "${1:-}" == --help || "${1:-}" == -h ]]; then
-    echo 'Usage: bash scripts/docker/linux/rebuild.sh [--pendant | --second-pendant]'
+    echo 'Usage: bash scripts/docker/linux/rebuild.sh'
     exit 0
 fi
 

@@ -45,7 +45,7 @@ Dockerfile과 Compose 파일은 `docker/dt-demo/`에 둔다. 기본 Compose 프�
 
 ## Edge #1의 Docker 실행
 
-Motion Server가 실행 중인 Linux 호스트에서 Docker와 Compose로 DT Demo를 실행한다. DT Demo는 호스트 네트워크를 사용한다. `.env`의 `DT_MOTION_HOST=127.0.0.1`은 같은 호스트에서 수신 중인 Motion Server를 가리킨다. HMI를 LAN 주소에 바인딩하려면 `DT_HMI_BIND_HOST`에 Edge #1의 LAN IP를 지정한다. 기본 HMI 포트는 `8000`이고 `DT_HMI_PORT`로 바꿀 수 있다.
+Motion Server가 실행 중인 Linux 호스트에서 Docker와 Compose로 DT Demo를 실행한다. 시작 스크립트는 호스트의 `python3`로 Compose의 환경 설정을 읽는다. DT Demo는 호스트 네트워크를 사용한다. `.env`의 `DT_MOTION_HOST=127.0.0.1`은 같은 호스트에서 수신 중인 Motion Server를 가리킨다. HMI를 LAN 주소에 바인딩하려면 `DT_HMI_BIND_HOST`에 Edge #1의 LAN IP를 지정한다. 기본 HMI 포트는 `8000`이고 `DT_HMI_PORT`로 바꿀 수 있다.
 
 프로젝트 루트에서 `.env`를 준비하고, `DT_DEVICE_CONFIG`에 적용할 매핑을 지정한다. Compose는 `.env`를 컨테이너 환경에 전달하고 `config/`를 읽기 전용으로 연결한다. 환경이나 매핑을 바꾼 후 시작 스크립트를 다시 실행하면 적용된다.
 
@@ -72,20 +72,15 @@ for device in /dev/hidraw*; do
 done
 ```
 
-`.env`에 `DT_PENDANT=1`과 해당 노드를 `DT_PENDANT_HIDRAW=/dev/hidraw0` 형식으로 지정한다. `--pendant`는 해당 HID 장치를 컨테이너에 읽기·쓰기용으로 연결한다. HMI 상단에서 DualSense 연결 상태를 확인한다. 다시 연결한 컨트롤러에 다른 `hidraw` 번호가 배정되면 설정을 갱신하고 같은 명령으로 컨테이너를 재생성한다.
+`.env`에 `DT_PENDANT=1`을 설정한다. 두 대를 사용하면 `DT_PENDANT_1_ID`, `DT_PENDANT_2_ID`에 각 장치의 `HID_UNIQ`를 넣는다. 한 대만 사용하는 경우 ID를 생략할 수 있다. 호스트의 HID 드라이버가 로드된 상태에서 시작하며, 필요한 경우 `sudo modprobe hid`로 먼저 로드한다.
 
 ```bash
-bash scripts/docker/linux/start.sh --pendant
-bash scripts/docker/linux/rebuild.sh --pendant
+bash scripts/docker/linux/start.sh
+bash scripts/docker/linux/rebuild.sh
 docker compose --env-file .env -f docker/dt-demo/compose.yaml logs --tail 100 dt-demo
 ```
 
-두 대를 연결할 때는 `DT_PENDANT_1_ID`, `DT_PENDANT_2_ID`에 서로 다른 장치 ID(`HID_UNIQ`)를, `DT_PENDANT_HIDRAW`, `DT_PENDANT_2_HIDRAW`에 두 장치 노드를 지정한다. 아래 명령으로 두 장치를 컨테이너에 연결한다. HMI에 표시하는 Pendant 번호는 장치 ID에 고정된다.
-
-```bash
-bash scripts/docker/linux/start.sh --second-pendant
-bash scripts/docker/linux/rebuild.sh --second-pendant
-```
+시작 스크립트는 `DT_PENDANT=1`일 때 호스트의 장치 목록을 읽기 전용으로 연결하고, `hidraw` 장치에 대한 읽기·쓰기 권한을 추가한다. 연결 순서나 `hidraw` 번호가 바뀌어도 실행 중에 재연결을 감지하고 기존 장치 ID의 Pendant 번호를 유지한다. HMI 상단에서 두 연결 상태를 확인한다.
 
 ## 가상 X·Y·Z 및 Loader 수동 운전
 

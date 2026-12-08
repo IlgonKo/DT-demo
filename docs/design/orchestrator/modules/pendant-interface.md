@@ -8,7 +8,7 @@ Edge #1에 연결된 DualSense의 연결 상태와 버튼·스틱·Trigger 입�
 
 현재 Windows의 Bluetooth에 페어링한 DualSense는 Rancher Desktop/WSL Docker 컨테이너에 HID 장치로 전달되지 않는다. Windows Docker 시험에는 `DT_PENDANT=0`을 사용한다. 실제 DualSense의 장치 연결·재연결, 버튼·스틱·Trigger 입력, LED·햅틱은 Ubuntu Edge #1의 Docker 배포에서 검증한다. 연결 단절 시험에는 Jog/PV 정지와 새 입력을 통한 재개를 포함한다.
 
-두 대를 쓰는 구성은 `.env`의 `DT_PENDANT_1_ID`, `DT_PENDANT_2_ID`에 각 장치 ID를 지정한다. 등록된 ID만 각 번호로 연결한다. ID 설정이 없는 기존 단일 Pendant 구성에서는 DualSense 한 대를 `Pendant 1`로 사용한다.
+두 대를 쓰는 구성은 `.env`의 `DT_PENDANT_1_ID`, `DT_PENDANT_2_ID`에 각 장치 ID를 지정한다. 등록된 ID만 각 번호로 연결한다. ID 설정이 없는 기존 단일 Pendant 구성에서는 DualSense 한 대를 `Pendant 1`로 사용한다. Linux Docker에서는 `DT_PENDANT=1`일 때 실행 중 갱신되는 호스트 HID 목록을 사용한다. `hidraw` 경로가 바뀌어도 새 장치 경로에서 ID를 읽어 번호를 유지한다.
 
 같은 기능의 HMI 조작과 같은 공통 명령을 생성하며 출처가 어느 Pendant인지 전달한다. System Controller가 접수와 권한을 판단한다. 수동 조작권은 HMI에서 전환한다. 두 Pendant 모두 조작권을 받을 수 있으며, 선택된 Pendant의 일반 수동 입력만 접수한다. 연결된 두 Pendant에서 각각 ○ 공통 Stop을 요청할 수 있다. DT/Sync·Manual/Auto 변경 및 Motion Server 제어권 획득·반납은 HMI에서 요청한다.
 
