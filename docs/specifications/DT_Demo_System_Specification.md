@@ -736,7 +736,7 @@ LED 밝기 기본값은 35%다. 저주파·고주파 모터의 기본 세기는 
 | CHK-14 | M1 HMI·Motion Server 복구 | Galaxy Tab S8 Ultra(2960×1848) 가로 화면 및 소형 세로 화면, 초기화·계획 재시작, 통신 복구 후 Target Mode 유지와 새 제어권·지령 확인 |
 | CHK-15 | M1 Omniverse UDP | 기본 50 ms와 설정 가능한 주기, 가상 3축과 두 Loader의 별도 JSON, 중단 후 수신 재개 및 실제 Omniverse의 모델 추종 |
 
-Soft ESC 기반 패키지는 완료했고, 준비된 Motion Server + Soft ESC 환경에서 3축·두 Loader 수동 조작, HMI 및 Motion Server 재연결, Omniverse용 UDP 송신을 검증했다. 에뮬레이터에서 기본 50 ms 설정의 평균 수신 간격 50.11 ms와 두 상태 패킷의 값 변화를 확인했다. 실제 Omniverse의 USD 모델 추종 및 실장비 혼합 Sync 시험은 남아 있다. [통신 단절·복구 검증](../validation/2026-11-30-m1-initialize-motion-reconnect.md) · [Omniverse UDP 검증](../validation/2026-11-30-m1-omniverse-udp.md)
+Soft ESC 기반 패키지는 완료했고, 준비된 Motion Server + Soft ESC 환경에서 3축·두 Loader 수동 조작, HMI 및 Motion Server 재연결, Omniverse용 UDP 송신을 검증했다. 에뮬레이터에서 기본 50 ms 설정의 평균 수신 간격 50.11 ms와 두 상태 패킷의 값 변화를 확인했다. 2026-12-08 사용자 수동 인수에서 실제 Omniverse의 USD 모델 추종, 실장비 혼합 DT/Sync 운전·복구, Parameter Save 및 갤탭·Pendant 최종 회귀가 완료됐다. [M1 수동 인수 기록](../validation/2026-12-08-m1-acceptance.md) [통신 단절·복구 검증](../validation/2026-11-30-m1-initialize-motion-reconnect.md) · [Omniverse UDP 검증](../validation/2026-11-30-m1-omniverse-udp.md)
 
 ## 15. 구현 시 확정 항목
 

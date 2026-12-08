@@ -1,6 +1,6 @@
 # DT-TD-002 — 운전 모드와 독립적인 축 Fault Reset
 
-**상태** 구현 및 단위 시험 완료, 장비 검증 대기
+**상태** 완료 · 2026-12-08 사용자 수동 시험 확인
 
 ## 문제
 
@@ -17,6 +17,6 @@ DT 모드에서 HMI Fault 해제를 누르면 가상축만 대상으로 확인�
 - [x] DT에서 실제축 Fault만 있는 경우 해당 실제축으로 Reset을 보내고 일반 지령은 가상축으로 전달하는지 확인한다.
 - [x] Sync에서 실제·가상 축의 실제 Fault와 유지된 진단을 확인하고 해당 축만 Reset하는지 확인한다.
 - [x] 제어권 또는 피드백이 없을 때 Reset을 차단하고, 일부 축만 해제되면 결과를 구분하고 Fault를 유지하는지 확인한다.
-- [ ] 혼합 장비에서 실제축 Fault가 발생했을 때 HMI로 해제하고 Ready와 Sync 전환을 확인한다.
+- [x] 혼합 장비에서 실제축 Fault 해제, Ready 복귀와 Sync 전환을 사용자 수동 시험으로 확인했다. [M1 수동 인수](../../validation/2026-12-08-m1-acceptance.md)
 
 [TD 항목 목록](../README.md) · [System Controller 사양](../../design/orchestrator/modules/system-controller.md)

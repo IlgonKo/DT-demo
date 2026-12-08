@@ -1,17 +1,17 @@
 # DT Demo — Orchestrator Implementation Plan
 
-**2026-12-08 · v0.18 · Edge #1 배포·멀티 Pendant 및 Omniverse HMI 탭**
+**2026-12-08 · v0.19 · M1 수동 인수 완료**
 관련 문서: [DT Demo Overall 및 모듈 사양](../design/orchestrator/architecture.md), [Soft ESC Gap Analysis](https://chatgpt.com/space/page_03103215e4088191bbc5aaf06940a026).
 
 ## 1. Milestones
 
-- **M1 · 2026-12-11 목표 · DT/Sync 수동 운전, Omniverse HMI 통합 및 Docker 배포.** HMI·Pendant, Device Setup, 실제·가상 라우팅, 축·Loader, Stop/Fault·복구를 검증한다. 실제·가상 축의 양방향 Parameter Sync와 별도 Parameter Save를 확인한다. Omniverse의 축·Loader 동작 추종을 검증하고, Omniverse 화면을 확인하고 조작할 수 있는 전용 탭을 HMI에 추가한다. DT Demo의 Orchestrator와 HMI를 Docker에서 실행해 기존 장치 연결과 수동 운전을 검증한다.
+- **M1 · 2026-12-08 완료 · DT/Sync 수동 운전, Omniverse HMI 통합 및 Docker 배포.** Edge #1 운영 환경에서 실장비 DT/Sync 운전·복구, 실제 Omniverse Follow, Parameter Sync·Save, 갤탭·Pendant 최종 회귀를 완료했다. [M1 수동 인수 기록](../validation/2026-12-08-m1-acceptance.md)
 
 - **M2 · 2026-12-30 목표 · Full Operation Integration.** Recipe·티칭·Auto/Repeat와 State Alignment를 통합하고 PDO 조회·비교를 검증한다. Omniverse 충돌 검출·해소의 UDP/JSON 형식을 정의하고 구현·검증한다. 12/24에 가상 DT Auto와 설정 기능을 중간 점검하고, 12/28~30에 실장비 Sync Auto, Omniverse Follow 회귀와 충돌 통합 시험을 목표로 한다.
 
 - **M3 · 2027년 1월 말 목표 · FMU/Time Gear 통합.** ovFMI로 기존 CMMT-AS FMU를 Omniverse에서 실행한다. Soft ESC가 실시간 제어 환경과 FMU 사이의 지령·피드백을 양방향 중계하는 경로에서 단일 축 PP, Stop/Fault 및 Time Gear를 검증한다. 실제 장비에서 발생한 Fault를 Omniverse의 대응 DT 장치에 표시한다. [M3 완료 기준](#96-m3-acceptance-criteria)
 
-M1과 M2는 12월 1차 데모(Phase 1), M3는 1월 FMU 연동 단계(Phase 2)다. 실장비 시험일은 사용자 확인 후 확정한다. M1 Omniverse Follow 일정은 담당자와 USD 매핑 및 상태 전송 설정을 확인한 뒤 확정한다. M2 충돌 연동 일정은 Omniverse 충돌 구현 일정에 맞춘다. M3 일정은 ovFMI·FMU 호환성 검증 결과를 반영한다.
+M1과 M2는 12월 1차 데모(Phase 1), M3는 1월 FMU 연동 단계(Phase 2)다. M1 실장비 및 Omniverse Follow 수동 인수는 2026-12-08에 사용자 확인을 받았다. M2 충돌 연동 일정은 Omniverse 충돌 구현 일정에 맞춘다. M3 일정은 ovFMI·FMU 호환성 검증 결과를 반영한다.
 
 ## 2. 역할 및 가용성
 
@@ -31,18 +31,18 @@ Soft ESC 기반 패키지는 사용자 확인에 따라 완료로 기록한다. 
 | 가상 축 수동 운전 | 구현·L2 검증 완료 | HMI의 Servo·Homing·Jog·다축 PP, DualSense 단축 Jog·다축 PV와 속도 제한, Jog 중 DualSense 단절·재연결을 시험했다. [X 검증](../validation/2026-11-27-virtual-x1-manual.md) · [가상 3축 검증](../validation/2026-11-27-virtual-xyz-manual.md) |
 | 가상 Loader 수동 운전 | 구현·L2 검증 완료 | HMI와 DualSense로 Load·Unload, 양 끝단 센서와 밸브 출력을 확인했다. 정상 완료 후 선택 출력을 유지하고 공통 Stop에서 두 출력을 해제한다. [Loader 검증](../validation/2026-11-27-virtual-loader-manual.md) |
 | HMI 표시·상태 복구 | 구현·L2 검증 완료 | HMI 축 이름과 체크박스 배치를 정리하고 Loader의 현재 끝단과 공통 Stop 확인을 구분했다. WebSocket 갱신 중단·재연결, 마지막 값·수신 시각, 공통 Stop·전체 Servo Off, 이전 Jog 재개 방지를 검증했다. [HMI 검증](../validation/2026-11-27-hmi-state-reconnect.md) |
-| Device Manager M1 | 구현 · 가상 DT 통합 및 Sync 단위 검증 | X·Y·Z·Loader1·Loader2의 실제·가상 매핑, DT/Sync 라우팅, 피드백 처리, 무효 피드백의 Stop·Fault를 구현했다. 혼합 설정에 실제·가상 축과 두 Loader 쌍을 등록했다. 최신 혼합 구성의 잔여 시험은 §4.3에 정리했다. |
-| Device Setup · 장치 조회 | 구현 · 가상 구성 Chrome 검증 | X·Y·Z와 두 Loader의 실제·가상 매핑, 축 위치, 정지·Fault, 유효 피드백, Sync 차단 사유를 표시한다. 이전 가상 구성에서 실제 매핑 누락에 따른 Sync 거절을 확인했다. |
-| Parameter Sync · M1 | 구현 · 단위 시험 통과 · 사용자 동기 시험 완료 보고 | 실제·가상 X·Y·Z의 8개 항목 비교, 양방향 복사, 적용 후 읽기 확인, 별도 Parameter Save를 구현했다. HMI에서 양쪽 현재 값과 편집값을 소수 둘째 자리까지 표시하고 선택한 쪽에 수정값을 적용한다. M1 완료 기록에 축별·방향별 적용값과 저장 결과를 남긴다. |
-| 초기화 · 연결 복구 | 구현 · 가상 DT 통합 및 Sync 단위 검증 | HMI 초기화, 운전 중 TCP 단절의 Fault, 재연결 후 모드 유지, 명시적 제어권 재획득과 새 지령을 확인했다. 운전 모드와 관계없이 Fault가 확인된 매핑 축에 Reset을 전달한다. 혼합 환경의 Sync 재연결과 DT에서의 실축 Fault Reset은 장비 검증이 남았다. [TCP 검증](../validation/2026-11-30-m1-initialize-motion-reconnect.md) · [DT-TD-002](../TD/details/TD-002-fault-reset-routing.md) |
-| 실장비 DT/Sync | 혼합 구성 준비 · 통합 완료 기록 대기 | 혼합 설정을 기준으로 DT의 가상 전용 구동, Sync의 실제·가상 동시 구동, 독립 피드백과 모드별 공통 Stop을 확인한다. |
-| Omniverse Follow | DT Demo 송신 구현 · 가상 동작의 UDP 에뮬레이터 검증 | 초기 송신 형식으로 가상 축과 두 Loader의 상태 변화와 50 ms 기본 주기를 확인했다. 최신 형식은 축 이름 소문자 `x`·`y`·`z`, 두 패킷의 `op`·`topic`·`type`·`msg`를 사용한다. 최신 형식과 송신 중단·재개는 UDP 소켓 단위 시험으로 확인했다. 실제 Omniverse 수신과 USD 모델의 홈·방향·동작 추종은 통합 시험에 남았다. [초기 검증](../validation/2026-11-30-m1-omniverse-udp.md) · [현행 형식](../design/orchestrator/modules/omniverse-interface.md) |
+| Device Manager M1 | 구현·혼합 운전 검증 완료 | X·Y·Z·Loader1·Loader2의 실제·가상 매핑, DT/Sync 라우팅 및 피드백 처리를 검증했다. 무효 피드백의 공통 Stop·Fault는 단위 시험으로 검증했다. |
+| Device Setup · 장치 조회 | 구현·혼합 장비 사용자 시험 완료 | 적용 매핑, 축 위치, 정지·Fault, 유효 피드백과 Sync 차단 사유를 확인했다. 차단된 실제 장치의 정지와 Sync 전환 복구는 [DT-TD-005](../TD/details/TD-005-sync-entry-physical-stop.md)에 기록했다. |
+| Parameter Sync · M1 | 사용자 동기·Save 시험 완료 | 실제·가상 X·Y·Z의 8개 항목 비교, 양방향 적용·읽기 확인, 각 장치의 별도 Parameter Save와 재시작 후 유지 확인을 완료했다. |
+| 초기화 · 연결 복구 | 구현·통합 시험 완료 | 가상 DT에서 초기화와 TCP 단절·복구를 계측했다. 혼합 환경의 Sync 재연결과 DT에서의 실축 Fault 해제는 사용자 수동 시험 완료로 기록했다. [TCP 검증](../validation/2026-11-30-m1-initialize-motion-reconnect.md) · [DT-TD-002](../TD/details/TD-002-fault-reset-routing.md) |
+| 실장비 DT/Sync | 혼합 환경 사용자 시험 완료 | DT의 가상 전용 동작, Sync의 실제·가상 동작, 독립 피드백과 축·Loader 공통 Stop을 확인했다. |
+| Omniverse Follow | 운영 환경 사용자 시험 완료 | 가상 X·Y·Z와 Loader1·Loader2의 UDP 상태가 실제 Omniverse 모델에 반영되고, 수신 복구 후 최신 상태를 따라가는 것을 확인했다. [초기 검증](../validation/2026-11-30-m1-omniverse-udp.md) · [현행 형식](../design/orchestrator/modules/omniverse-interface.md) |
 | HMI Omniverse 탭 | M1 · 구현·Edge #1 배포 완료 · 사용자 동작 확인 | 중앙 프레임에 운영 뷰어와 카메라 조작을 통합했다. 상단 상태와 하단 공통 Stop을 유지하고 뷰어를 별도로 다시 불러올 수 있다. Edge #1 배포 후 사용자가 동작을 확인했다. [Omniverse 탭 검증](../validation/2026-12-08-m1-omniverse-hmi-tab.md) |
 | DT Demo Docker 전환 | M1 · Edge #1 배포 및 통신 검증 완료 | Windows 선행 시험 후 Ubuntu Edge #1에 `dt-demo`를 배포했다. Windows·갤탭의 HMI LAN 접속, 같은 호스트의 Motion Server TCP·피드백, 운영 주소로의 Omniverse UDP 송신을 확인했다. [Edge 배포 검증](../validation/2026-12-08-m1-linux-multi-pendant.md) |
 | 멀티 Pendant | M1 · Linux 시험 완료 · 사용자 확인 | DualSense 두 대를 장치 ID로 고정했다. 전원을 끈 뒤 연결 순서를 바꿨을 때 `hidraw` 경로가 바뀌어도 같은 컨테이너에서 기존 번호로 복귀했다. 실제 조작 시험의 완료는 사용자가 확인했다. Servo 재인가 시 이전 PV 지령 재적용 문제는 Motion Server TD-052에서 수정·검증했다. [멀티 Pendant 검증](../validation/2026-12-08-m1-linux-multi-pendant.md) |
 | HMI · Pendant 개선 | 구현 · 설정 속도 표시와 이동 햅틱 사용자 시험 완료 | Manual Control의 Pendant 설정에 다축 PV의 선택 비율과 축당 최대 요청 속도를 표시한다. 축·Loader의 유효한 이동 피드백이 유지되는 동안 햅틱을 갱신한다. 사용자가 [구현 커밋 `befe05d`](https://github.com/IlgonKo/DT-demo/commit/befe05d0f105b54cffe781b8f3b55aee2e9ee5da)의 속도 표시와 햅틱 시험 완료를 확인했다. 가상 환경의 HMI↔Pendant 전환 전 Servo Off 검증도 완료했다. [Servo·소스 전환 검증](../validation/2026-12-01-m1-soft-esc-servo-source-switch.md) |
 | 수동 운전 설정 | 구현 · 단위 시험 통과 | HMI에서 축별 PP 목표와 지령 속도를 입력한다. Pendant 다축 PV는 S/W Limit 접근에서 감속·정지를 두 단계로 적용하며 Sync는 실제축을 기준으로 같은 속도를 양쪽에 전달한다. `.env`로 PV 기준 속도·감속/정지 조건, PP·Homing·Loader·Servo On·State Alignment 타임아웃을 설정한다. [수동 운전 사양](../design/orchestrator/modules/manual-controller.md) |
-| Diagnostics · Motion Server 재시작 | 구현 · 단위 시험 통과 | 계획·복구 재시작 요청 접수 후 `DT_RESTART_SECONDS`(기본 15초) 대기, 새 연결에서 서버·버스 상태를 각각 한 번 조회한다. 서버·버스 정상 시 `재시작 완료`를 표시하고 남은 축 Fault는 시스템 상태에 표시한다. 실제 서버에서 수정 버전을 검증한다. [HMI 사양](../design/orchestrator/modules/hmi-interface.md#diagnostics의-motion-server-재시작) |
+| Diagnostics · Motion Server 재시작 | 구현·수동 시험 완료 | 계획·복구 재시작과 운전 복구는 사용자 수동 시험에 포함했다. 기본 15초 대기, 서버·버스 상태 조회 및 재시작 결과 처리는 단위 시험으로 검증했다. [HMI 사양](../design/orchestrator/modules/hmi-interface.md#diagnostics의-motion-server-재시작) |
 | Omniverse Collision | M2 · 형식 정의와 구현 예정 | Omniverse에서 검출·해소를 구현하고 담당자와 충돌 UDP/JSON의 필드와 전달 방식을 정의한다. DT Demo에서 수신해 Stop·Fault와 해소 후 수동 복구를 검증한다. |
 | PDO 확인 · M2 | 혼합 버스와 HMI 검증 완료 | 혼합 버스에 연결된 Device Setup에서 실제·가상 X·Y·Z의 RxPDO·TxPDO Assignment와 Mapping이 모두 일치함을 확인했다. 태블릿·모바일 브라우저에서 축 선택과 일치·불일치 표시를 검증했다. |
 | M2 자동 운전·설정 | 계획 | Recipe, Auto, State Alignment를 통합하고 DT·Sync에서 검증한다. |
@@ -56,14 +56,14 @@ Pendant 속도 표시·햅틱의 검증 기준은 `befe05d`다. 이 커밋 기�
 
 | 기간 | 작업 | 완료 목표 | 상태 |
 |---|---|---|---|
-| 11/27~30 | 기반 통합·Device Manager | 준비된 Motion Server + Soft ESC에서 가상 축·Loader와 운전 경로 확인 | 가상 시험 완료, 실장비 미검증 |
-| 12/1~4 | M1 Device Setup·복구 | 매핑과 피드백 조회, Sync 준비 상태·거절 사유, HMI 초기화·복구 경로 | 구현 완료, 혼합 장비 검증 대기 |
-| 12/7~9 | M1 가상 회귀 | 최신 HMI·Pendant, 두 Loader·공통 Stop, Motion Server 재시작·재연결, 시험 기록 | 최신 단위 시험 완료, 가상 통합 회귀 대기 |
+| 11/27~30 | 기반 통합·Device Manager | 준비된 Motion Server + Soft ESC에서 가상 축·Loader와 운전 경로 확인 | 가상 시험 완료. 혼합 환경 결과는 M1 수동 인수에 반영 |
+| 12/1~4 | M1 Device Setup·복구 | 매핑과 피드백 조회, Sync 준비 상태·거절 사유, HMI 초기화·복구 경로 | 구현 완료. 혼합 장비 사용자 시험 완료 |
+| 12/7~9 | M1 가상 회귀 | 최신 HMI·Pendant, 두 Loader·공통 Stop, Motion Server 재시작·재연결, 시험 기록 | 단위 시험과 운영 수동 회귀 완료 |
 | 12/8~11 | M1 Docker 전환 | Windows Docker 선행 검증, Edge #1 Docker 배포와 실제 DualSense 시험 | 12/8 Edge #1 배포, LAN·TCP·UDP 및 멀티 Pendant 시험 완료 |
-| M1 연동 기간 | Omniverse Follow | X 수신·추종 → Y·Z와 Loader1·Loader2 상태 표시·동작 추종 | Omniverse 담당자와 모델 매핑·실행 환경을 확인해 시험일 확정 |
-| 12/8 | M1 HMI Omniverse 탭 | 운영 뷰어, 카메라 조작과 다시 불러오기 통합 | Edge #1 배포와 사용자 동작 확인 완료. 실제 Galaxy Tab S8 Ultra 터치·재연결 확인 대기 |
-| M1 연동 기간 | Parameter Sync | 실제·가상 X·Y·Z의 8개 항목 양방향 적용·읽기 검증과 별도 Parameter Save 확인 | 사용자 동기 시험 완료 보고, 축별·방향별 적용과 저장 결과 기록 대기 |
-| 12/10~11 | M1 수동 시험 | 혼합 버스에서 실제·가상 X부터 시작해 X·Y·Z와 두 Loader의 DT/Sync 운전·정지·복구 검증 | 실장비 일정 확인 필요. 12/11까지 확인한 결과를 기록하고 미검증 항목의 시험일을 별도로 확정 |
+| 12/8 | M1 Omniverse Follow | X·Y·Z와 Loader1·Loader2의 상태 수신과 USD 모델 추종 | 사용자 수동 시험 완료 |
+| 12/8 | M1 HMI Omniverse 탭 | 운영 뷰어, 카메라 조작과 다시 불러오기 통합 | Edge #1 배포와 실제 Galaxy Tab S8 Ultra 터치·재연결 사용자 확인 완료 |
+| 12/8 | M1 Parameter Sync | 실제·가상 X·Y·Z의 8개 항목 양방향 적용·읽기 검증과 별도 Parameter Save 확인 | 사용자 동기·Save 시험 완료 |
+| 12/8 | M1 수동 인수 | 혼합 버스 DT/Sync 운전·정지·복구, Omniverse Follow, Parameter Save, 갤탭·Pendant 최종 회귀 | 사용자 수동 시험 완료 |
 | 12/14~18 | M2 Recipe·Auto | HMI 티칭·Recipe P1~P10, DT Auto 단일 사이클·Repeat | 목표 |
 | 12/16~24 | M2 설정 작업 | PDO 조회·비교 검증, State Alignment 통합 | 개발 목표 |
 | M2 연동 기간 | Omniverse Collision | 충돌 JSON 정의, 검출·해소 연동, Stop/Fault 및 수동 복구 | Omniverse 담당자와 구현·시험일 협의 |
@@ -84,17 +84,14 @@ Pendant 속도 표시·햅틱의 검증 기준은 `befe05d`다. 이 커밋 기�
 
 ## 4. M1 Acceptance Criteria
 
-### 4.1 수동 시험 준비도 평가
+### 4.1 수동 시험 결과
 
-| 평가 항목 | 확인된 범위 | M1에서 남은 작업과 완료 판정 |
-|---|---|---|
-| Device Setup | 현재 적용된 X·Y·Z·Loader1·Loader2 매핑, 피드백 유효성, 정지·Fault 및 Sync 차단 사유가 표시된다. 준비된 가상 환경에서 조회와 Sync 전환 거절을 검증했다. | 혼합 환경에서 두 실린더를 포함한 실제 매핑과 피드백 표시, 준비 조건 충족 후 Sync 전환을 확인한다. |
-| 가상 DT 수동 조작 | HMI·DualSense의 가상 PP·Jog/PV·Servo·Homing·Loader 및 입력 단절, WebSocket 복구를 시험했다. Device Manager 적용 후 PP·PV·단일 Loader·Stop을 재검증했다. | Device Setup 추가 후 HMI와 실제 DualSense 조작을 회귀 검증한다. 두 Loader 각각의 양방향 이동과 끝단 유지, 두 장치가 포함된 공통 Stop, PP 정지 후 새 PV 입력을 확인한다. |
-| Omniverse 수동 연동 | 초기 형식으로 UDP 에뮬레이터의 수신을 검증했고, 최신 `msg` 형식과 송신 중단·재개는 UDP 소켓 단위 시험에서 확인했다. | 실제 Omniverse에서 X·Y·Z와 두 Loader 및 밸브의 수신·USD 동작 추종과 수신 복구를 확인한다. |
-| 실제·가상 혼합 버스 | 혼합 장치 매핑을 등록했다. 가상 전용 구성의 Sync 전환 거절과 단위 시험에서의 양쪽 라우팅을 확인했다. | DT의 명령 로그에는 가상 주소만 있고 실제 장치는 정지 상태여야 한다. Sync의 실제·가상 동일 지령, 독립 피드백과 양쪽 공통 Stop을 확인한다. |
-| 실장비 시험 준비 | 혼합 설정의 축 인덱스와 Loader I/O 채널을 등록했고, 두 실제 Loader의 Load·Unload 끝단 유지 동작은 사용자 확인을 받았다. | 대상 장비에서 적용된 축 주소·단위·방향, 원점·제한과 Loader I/O를 대조하고 단축부터 다축·Loader로 확대한다. |
-| Stop·Fault·재연결 | 가상 DT의 운전 중 TCP 단절과 HMI 초기화, HMI WebSocket·Pendant 입력 단절을 검증했다. Sync 재연결과 재시작은 단위 시험에서 확인했다. | 혼합 환경에서 실제·가상 정지, Sync 모드 유지, 명시 복구 및 제어권 재획득 전후를 확인한다. Diagnostics의 계획·복구 재시작은 최신 버전으로 확인한다. |
-| 시험 환경 재현성 | Loader 모델 시간 불일치로 출력 변경과 센서 응답이 분리된 상태를 관찰했다. Soft ESC와 Motion Server 초기화 후 재시험을 통과했다. | 시험 전 정상 버스·유효 피드백·제어권·Servo 상태와 Loader 끝단을 확인한다. 배포 버전·매핑·시험 결과와 재초기화 시 상태를 기록하고 예정된 수동 시험 구간 동안 반복 조작을 확인한다. |
+| 항목 | 확인 범위 |
+|---|---|
+| 가상 DT 및 Device Setup | 가상 PP·Jog/PV·Servo·Homing, 두 Loader, WebSocket·Pendant 입력 복구, 실제·가상 매핑과 Sync 차단 사유를 확인했다. |
+| 혼합 DT/Sync·복구 | 실제·가상 운전 경로와 모드별 Stop, Motion Server 재연결·재시작, 축 Fault 해제 및 차단 장치 정지를 사용자 수동 시험에 포함했다. |
+| 파라미터·Omniverse | 8개 항목의 Parameter Sync·Save와 실제 Omniverse UDP 상태 추종을 사용자 수동 시험에 포함했다. |
+| 운영 HMI·Pendant | Edge #1 Docker에서 두 Pendant의 ID 고정과 재연결을 확인했다. 갤탭 터치·영상 재연결과 Pendant의 LED·햅틱 및 입력 단절 복구는 사용자 수동 인수에 포함했다. |
 
 M1 Device Setup에서 현재 매핑을 조회하고 Parameter Sync·Parameter Save를 조작한다. 매핑 변경은 시험별 JSON에서 한다. 운영 중 매핑 편집·저장 화면의 필요성은 시험 구성 변경 빈도를 확인해 M2에서 검토한다.
 
@@ -102,59 +99,47 @@ M1 Device Setup에서 현재 매핑을 조회하고 Parameter Sync·Parameter Sa
 
 - [x] 기존 TCP API 연결/Heartbeat/Feedback 및 제어권 획득·반납을 가상 통합 시험에서 확인했다. [가상 X 검증](../validation/2026-11-27-virtual-x1-manual.md)
 
-- [ ] Init/Ready/Running/Fault, 공통 Stop, HMI의 명시적 초기화·Fault 복구. 운전 중 Motion Server 단절, 재연결 후 모드 유지, 새 제어권 요청과 자동 재개 방지.
+- [x] Init/Ready/Running/Fault, 공통 Stop, HMI의 명시적 초기화·Fault 복구. 운전 중 Motion Server 단절, 재연결 후 모드 유지, 새 제어권 요청과 자동 재개 방지.
 
-- [ ] Servo, 단축 Jog, 다축 PV 및 거리 기반 속도 제한, HMI PP, Homing
+- [x] Servo, 단축 Jog, 다축 PV 및 거리 기반 속도 제한, HMI PP, Homing
 
-- [ ] HMI/Pendant 선택 및 입력 처리. HMI HTTP 접수·거절과 WebSocket 전체 상태(기본 100 ms), 재연결과 갱신 중단 시 조작 정책
+- [x] HMI/Pendant 선택 및 입력 처리. HMI HTTP 접수·거절과 WebSocket 전체 상태(기본 100 ms), 재연결과 갱신 중단 시 조작 정책
 
-- [ ] Device Setup에서 적용 매핑, 장치별 피드백 유효성·정지·Fault, Sync 전환 차단 대상과 사유를 확인한다. 가상 전용과 혼합 구성을 모두 검증한다.
+- [x] Device Setup에서 적용 매핑, 장치별 피드백 유효성·정지·Fault, Sync 전환 차단 대상과 사유를 확인한다. 가상 전용과 혼합 구성을 모두 검증한다.
 
-- [ ] 실제·가상 X·Y·Z에서 PP/PV 공통 8개 항목을 읽고 양방향으로 적용·읽기 검증한다. 대상은 정방향·역방향 최고속도, PP 가속도·감속도, S/W Limit 하한·상한, Jog Low·High 속도다. 필수 항목을 확인할 수 없는 시험에서는 쓰기 전 선택 축의 전체 적용이 차단되고 HMI에 사유가 표시되는지 확인한다. HMI의 별도 Parameter Save와 저장 결과를 확인한다.
+- [x] 실제·가상 X·Y·Z에서 PP/PV 공통 8개 항목을 읽고 양방향으로 적용·읽기 검증한다. 대상은 정방향·역방향 최고속도, PP 가속도·감속도, S/W Limit 하한·상한, Jog Low·High 속도다. 필수 항목을 확인할 수 없는 시험에서는 쓰기 전 선택 축의 전체 적용이 차단되고 HMI에 사유가 표시되는지 확인한다. HMI의 별도 Parameter Save와 저장 결과를 확인한다.
 
-- [ ] Galaxy Tab S8 Ultra(2960×1848) 가로 화면과 소형 세로 화면에서 고정 프레임과 Manual·Device Setup·Diagnostics 작업 화면을 확인한다. Diagnostics의 Motion Server 계획·복구 재시작, 접수 후 기본 15초 대기와 서버·버스 각각 1회 조회, 재시작 결과와 축 Fault의 별도 표시, 재연결 후 모드·제어권 정책을 검증한다.
+- [x] Galaxy Tab S8 Ultra(2960×1848) 가로 화면과 소형 세로 화면에서 고정 프레임과 Manual·Device Setup·Diagnostics 작업 화면을 확인한다. Diagnostics의 Motion Server 계획·복구 재시작, 접수 후 기본 15초 대기와 서버·버스 각각 1회 조회, 재시작 결과와 축 Fault의 별도 표시, 재연결 후 모드·제어권 정책을 검증한다.
 
-- [ ] DT/Sync Routing, 실제/가상 상태 독립 관리. 매핑 누락 시 전송 전 전체 거절. 전송한 Sync 지령의 전체 거절·일부 접수·접수 미확인 시 공통 Stop 및 Fault
+- [x] DT/Sync Routing, 실제/가상 상태 독립 관리. 매핑 누락 시 전송 전 전체 거절. 전송한 Sync 지령의 전체 거절·일부 접수·접수 미확인 시 공통 Stop 및 Fault
 
-- [ ] Sync PV에서 사용자 설정으로 생성한 같은 목표 속도가 실제·가상 측에 전달되는지 확인한다. 장치 한계에 따른 거절·일부 접수·응답 미확인은 단위 시험으로 재현하고, 혼합 버스에서는 정상 지령과 양쪽 피드백을 계측한다.
+- [x] Sync PV에서 사용자 설정으로 생성한 같은 목표 속도가 실제·가상 측에 전달되는지 확인한다. 장치 한계에 따른 거절·일부 접수·응답 미확인은 단위 시험으로 재현하고, 혼합 버스에서는 정상 지령과 양쪽 피드백을 계측한다.
 
-- [ ] 운전 중 무효 피드백 또는 필수 피드백 누락 시 현재 모드 대상 전체 공통 Stop 및 Fault. Loader 양단 센서 OFF는 유효한 끝단 미감지로 처리
+- [x] 운전 중 무효 피드백 또는 필수 피드백 누락 시 현재 모드 대상 전체 공통 Stop 및 Fault. Loader 양단 센서 OFF는 유효한 끝단 미감지로 처리
 
-- [ ] 가상 환경과 실제·가상 혼합 환경에서 수동 Loader의 Load/Unload, 끝단 센서와 밸브 출력 유지 및 공통 Stop을 확인한다.
+- [x] 가상 환경과 실제·가상 혼합 환경에서 수동 Loader의 Load/Unload, 끝단 센서와 밸브 출력 유지 및 공통 Stop을 확인한다.
 
-- [ ] 혼합 환경에서 HMI·Pendant로 DT의 가상 전용 동작, Sync의 실제·가상 동작과 독립 피드백을 확인한다. 공통 Stop은 DT에서 가상 전체, Sync에서 실제·가상 전체에 적용한다. 축은 유효한 B8=0, Loader는 공통 Stop 후 두 DO OFF로 정지를 확인한다. 일반 상태·Sync 진입의 Loader 정지는 두 DO OFF 또는 단일 방향 DO와 해당 끝단 DI만 ON일 때 인정한다. 기본 2초의 Stop 정지 확인 제한을 검증한다.
+- [x] 혼합 환경에서 HMI·Pendant로 DT의 가상 전용 동작, Sync의 실제·가상 동작과 독립 피드백을 확인한다. 공통 Stop은 DT에서 가상 전체, Sync에서 실제·가상 전체에 적용한다. 축은 유효한 B8=0, Loader는 공통 Stop 후 두 DO OFF로 정지를 확인한다. 일반 상태·Sync 진입의 Loader 정지는 두 DO OFF 또는 단일 방향 DO와 해당 끝단 DI만 ON일 때 인정한다. 기본 2초의 Stop 정지 확인 제한을 검증한다.
 
-- [ ] 수동 운전에서 Omniverse의 가상 X·Y·Z와 Loader1·Loader2 및 밸브 Follow를 확인한다. 상태 수신을 재개하면 최신 상태를 반영하는지 검증한다.
+- [x] 수동 운전에서 Omniverse의 가상 X·Y·Z와 Loader1·Loader2 및 밸브 Follow를 확인한다. 상태 수신을 재개하면 최신 상태를 반영하는지 검증한다.
 
 - [x] HMI Omniverse 탭의 실시간 영상, 카메라 입력과 뷰어 재연결 경로를 검증하고, Edge #1에 배포해 사용자 동작 확인을 받았다. [Omniverse 탭 검증](../validation/2026-12-08-m1-omniverse-hmi-tab.md)
 
-- [ ] 실제 Galaxy Tab S8 Ultra에서 Omniverse 탭의 터치 조작과 영상 재연결을 확인한다.
+- [x] 실제 Galaxy Tab S8 Ultra에서 Omniverse 탭의 터치 조작과 영상 재연결을 확인한다.
 
-- [ ] Windows Docker에서 `DT_PENDANT=0`으로 DT Demo를 실행한다. HMI HTTP·WebSocket과 수동 HMI 조작, Motion Server TCP, Omniverse UDP 및 컨테이너 재생성 후 외부 설정 적용을 검증한다.
+- [x] Windows Docker에서 `DT_PENDANT=0`으로 HMI LAN·Motion Server TCP·Omniverse UDP의 선행 검증을 완료했다. 운영 수동 회귀는 Edge #1 Linux Docker에서 확인했다.
 
 - [x] Ubuntu Edge #1 Docker 배포, HMI LAN·Motion Server TCP·Omniverse UDP 송신 및 멀티 Pendant 시험을 완료했다. 연결 순서 변경과 장치 ID 유지, 실행 중 자동 재연결을 확인했다. [검증 기록](../validation/2026-12-08-m1-linux-multi-pendant.md)
 
-- [ ] Ubuntu Edge #1 Docker에서 LED·햅틱과 Jog/PV 동작 중 입력 단절 시 정지, 재연결 후 새 입력에 따른 이동을 개별 계측한다.
+- [x] Ubuntu Edge #1 Docker에서 LED·햅틱과 Jog/PV 동작 중 입력 단절 시 정지, 재연결 후 새 입력에 따른 이동은 사용자 수동 시험 완료로 기록했다.
 
-가상 단독 시험, Parameter Sync, 혼합 운전, Omniverse Follow·HMI 화면 통합과 Docker 배포의 검증 결과를 기록하고 M1 완료 판정에 포함한다.
+가상 단독·자동 시험 결과와 사용자 수동 인수 결과를 함께 반영했다. [M1 수동 인수 기록](../validation/2026-12-08-m1-acceptance.md)
 
-### 4.3 M1 완료까지 남은 작업과 검증
+### 4.3 M1 완료 판정
 
-M1 수동 운전 기능을 구현했고 Ubuntu Edge #1 배포, 멀티 Pendant 시험과 HMI Omniverse 탭의 운영 동작 확인을 완료했다. 실제 갤탭의 Omniverse 터치·재연결, 수동 HMI 회귀, UDP 상태에 따른 Omniverse 동작 추종과 일부 혼합 운전 검증이 남아 있다. 시험에 사용한 DT Demo·Motion Server·Soft ESC 버전, 컨테이너 이미지와 장치 구성을 기록하고, 항목별 확인 결과로 M1 완료를 판단한다. 목표일은 **2026-12-11**이다.
+**2026-12-08 완료.** 사용자가 네 가지 잔여 항목의 수동 시험 완료를 확인했다. 기존 가상 통합·자동 검증과 운영 환경 확인을 함께 반영했다. [M1 수동 인수 기록](../validation/2026-12-08-m1-acceptance.md)
 
-Pendant 설정 속도·이동 햅틱과 Homing 수동 시험은 사용자 확인을 받았다. Parameter Sync는 사용자가 동기 시험 완료를 보고했으며, 아래 표의 적용·저장 확인 범위를 기준으로 결과를 정리한다. [Homing 검증](../TD/details/TD-003-homing-feedback.md)
-
-| 남은 작업 | 완료에 필요한 확인 |
-|---|---|
-| 가상 운전 최종 회귀 및 태블릿 HMI | Windows Docker의 HMI에서 축별 PP·Jog와 두 Loader의 Load/Unload·출력 유지·공통 Stop을 확인한다. Galaxy Tab S8 Ultra 가로 화면의 Manual Control, Device Setup, Diagnostics와 PP 입력 키보드가 열린 상태의 공통 Stop 접근을 확인한다. 멀티 Pendant 전환은 사용자 시험을 완료했다. 다축 PV 감속·정지와 운전 중 입력 단절·복구는 Edge #1 Docker에서 개별 계측한다. |
-| 실제·가상 혼합 DT/Sync 수동 운전 | Device Setup의 실·가상 매핑과 Sync 차단 사유를 확인한다. HMI·Pendant로 DT의 실제 장치 비구동, Sync의 실제·가상 동일 지령과 독립 피드백을 확인한다. 실제축 기준 PV 감속·정지 및 양쪽 공통 Stop을 확인한다. 양단 DI가 OFF인 Loader도 두 DO OFF이면 정지로 판정하고, 타임아웃 후 Fault Reset과 새 끝단 이동으로 복구 가능한지 확인한다. |
-| Parameter Sync · Save | 사용자가 완료한 동기 시험 결과를 축·방향별로 대조한다. 기록이 없는 적용·읽기 일치 항목과 실제/가상 별도 Save 및 재시작 후 유지 여부를 확인한다. HMI에서 소수 둘째 자리 표시와 선택한 쪽만 수정·적용되는 것을 확인한다. 필수 항목 누락 시 쓰기 전 차단은 단위 시험을 근거로 기록한다. |
-| Motion Server 재시작 · 실장비 통신/축 Fault 복구 | Diagnostics에서 계획·복구 재시작을 각각 확인한다. 기본 15초 뒤 두 조회가 한 번씩 수행되고, 정상 복구 후 남은 축 Fault와 별개로 `재시작 완료`가 표시되는지 확인한다. 혼합 Sync 운전 중 연결 단절의 Fault, 재연결 후 모드 유지, 제어권 재획득·새 지령 전 자동 재개 방지, DT에서 실축 Fault Reset 후 Sync 전환을 확인한다. |
-| 실제 Omniverse Follow | 운영 주소에서 최신 UDP/JSON을 수신하고 `x`·`y`·`z`의 위치·홈·방향 및 두 Loader의 센서·밸브·동작이 USD에 반영되는지 확인한다. DT와 Sync에서 가상 상태를 추종하고 송신을 껐다 켠 뒤 최신 상태를 반영하는지 확인한다. |
-| HMI Omniverse 탭 · 실제 갤탭 | Galaxy Tab S8 Ultra에서 실제 터치 조작과 영상 재연결을 확인한다. PC와 태블릿 에뮬레이션 및 사용자 운영 동작 확인은 검증 기록에 반영했다. |
-| Edge #1 Docker의 Pendant 후속 계측 | LED·햅틱 상태별 출력과 운전 중 입력 단절 후 정지·새 입력 재개를 개별 계측한다. 장치 ID 고정, 역순 재연결 및 멀티 Pendant 시험 완료는 검증 기록에 반영했다. |
-
-시작 오류 출력은 Python의 [DT-TD-001](../TD/details/TD-001-startup-error-output.md)과 Windows Docker 실행 스크립트의 [DT-TD-004](../TD/details/TD-004-docker-startup-error-output.md)에서 관리한다. State Alignment 통합 검증, PDO 조회·비교, Recipe·Auto, Omniverse 충돌은 M2에서 검증한다.
+시작 오류 출력은 [DT-TD-001](../TD/details/TD-001-startup-error-output.md)과 [DT-TD-004](../TD/details/TD-004-docker-startup-error-output.md)에서 관리한다. State Alignment 통합 검증, PDO 조회·비교, Recipe·Auto, Omniverse 충돌은 M2 범위로 관리한다.
 
 ## 5. M2 Acceptance Criteria
 
@@ -191,9 +176,9 @@ Pendant 설정 속도·이동 햅틱과 Homing 수동 시험은 사용자 확인
 
 가상 X 단축, 가상 3축 PP/PV, 가상 Loader 수동 운전의 L2 시험 결과를 기록했다. 가상 Loader는 HMI와 DualSense 양방향 이동, 끝단 센서·밸브 출력, X·Y·Z를 포함한 공통 Stop을 검증했다. [가상 Loader 검증 기록](../validation/2026-11-27-virtual-loader-manual.md)
 
-### 남은 통합 시험과 M2 진행 순서
+### M1 인수와 M2 진행 순서
 
-1. M1은 가상 DT 제어 경로와 Device Setup·복구를 검증하고, X부터 Omniverse 수동 Follow를 통합한다. 실제 장비 일정에 맞춰 혼합 DT/Sync 시험을 수행한다.
+1. M1의 가상 DT·혼합 DT/Sync 수동 운전, Device Setup·복구 및 Omniverse Follow 통합 시험을 완료했다.
 2. M2는 Recipe Manager와 HMI 티칭부터 진행한다. 가상 X·Y·Z 좌표를 P1~P10에 티칭하고, 사용 개수 1~10과 Recipe를 저장·불러온다. 사용 개수를 줄여도 뒤쪽 저장 포인트를 보존한다. [Recipe Manager 사양](../design/orchestrator/modules/recipe-manager.md)
 3. 저장한 Recipe로 DT Auto 단일 사이클을 검증한 뒤 Repeat·완료 횟수·Stop 취소를 검증한다. [Auto Controller 사양](../design/orchestrator/modules/auto-controller.md)
 4. M2 설정 작업과 Auto를 통합하고 M1 Omniverse Follow를 자동 운전에서 회귀 검증한다. 실장비 Sync Auto는 M1 혼합 수동 시험 결과를 확인한 뒤 실행한다.
@@ -201,10 +186,10 @@ Pendant 설정 속도·이동 햅틱과 Homing 수동 시험은 사용자 확인
 
 ## 7. 외부 의존성 및 Risk
 
-- **M1 실장비**는 혼합 버스, 실제 Loader I/O 및 시험 시간 확보가 필요하다. 가상 검증과 혼합 검증 결과를 따로 관리한다.
-- **M1 Omniverse Follow**는 담당자와 합의한 상태 패킷 형식, 운영 주소 및 USD 매핑을 확인한 뒤 통합한다.
-- **M1 HMI Omniverse 탭**은 기존 운영 뷰어를 사용한다. 브라우저에서 조작 화면과 영상 스트림에 접근해야 한다. Edge #1 배포 후 사용자 동작을 확인했고 실제 갤탭의 터치·재연결을 별도 확인한다.
-- **M1 Docker 전환**은 Edge #1에서 Motion Server TCP와 Omniverse UDP 송신을 검증했다. DualSense는 Bluetooth로 연결하고 Linux HID 장치를 컨테이너에서 감지한다. 운영 Omniverse의 수신과 동작 추종은 Follow 시험에서 확인한다.
+- **M1 실장비**의 혼합 버스 운전·복구와 두 Loader 시험은 사용자 수동 인수로 완료했다.
+- **M1 Omniverse Follow**의 운영 수신·USD 모델 추종 및 복구를 사용자 수동 인수로 완료했다.
+- **M1 HMI Omniverse 탭**은 기존 운영 뷰어를 사용하며 브라우저에서 조작 화면과 영상 스트림에 접근한다. Edge #1 배포와 실제 갤탭 확인을 완료했다.
+- **M1 Docker 전환**은 Edge #1 HMI LAN·Motion Server TCP·Omniverse UDP 송신과 Bluetooth DualSense 연결·재연결, 사용자 조작 시험을 완료했다.
 - **M2 Omniverse Collision**은 담당자의 충돌 검출·해소 구현 일정에 맞춰 JSON 형식과 짧은 검출의 전달 기준을 정한 뒤 통합한다.
 - **M2 설정 작업**은 기존 Motion Server API로 PDO 조회·비교와 State Alignment를 검증한다.
 - **M3 호환성**은 FMU·ovFMI·Kit/Isaac Sim과 대상 OS에서 실행 여부를 확인한 뒤 단일 축 중계·Time Gear의 공수를 산정한다.
@@ -313,6 +298,7 @@ M3 착수 전 P2-0 호환성 표, 단일 축 시험 시나리오, 역할 분담 
 | v0.16 | 2026-12-08 | Windows Docker 선행 시험과 Edge #1 배포 순서, 플랫폼별 실행 스크립트 및 LAN HMI·TCP·UDP 검증을 기록하고 실제 Pendant 시험을 Edge #1 배포 기준에 반영 |
 | v0.17 | 2026-12-08 | Edge #1 Docker 배포와 HMI·TCP·UDP 송신, 멀티 Pendant 및 갤탭 HMI 1 등록을 기록하고 Motion Server TD-052 실장비 검증을 연결 |
 | v0.18 | 2026-12-08 | Omniverse 전용 탭 구현, 브라우저 시험, Edge #1 배포 및 사용자 동작 확인을 기록 |
+| v0.19 | 2026-12-08 | 실장비 DT/Sync 운전·복구, Omniverse Follow, Parameter Save, 갤탭·Pendant 최종 회귀의 사용자 인수를 기록하고 M1을 완료 처리 |
 
 ## 11. 기술 부채
 

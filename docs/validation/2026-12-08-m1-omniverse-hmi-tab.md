@@ -11,6 +11,6 @@ DT Demo 커밋 `1392742`에서 Omniverse 전용 탭을 구현했다. Ubuntu Edge
 | 뷰어 복구와 공통 Stop | 뷰어 요청을 차단한 상태에서도 HMI WebSocket 갱신이 유지됐고 공통 Stop HTTP 요청을 확인했다. 차단을 해제하고 **다시 불러오기**로 뷰어가 복구됐다. 브라우저 시험의 카메라·Stop 요청은 가로채 기록했다. |
 | 자동 검증 | 단위 테스트 104개가 통과했다. |
 
-실제 Galaxy Tab S8 Ultra에서 터치 조작과 영상 재연결을 추가 확인한다. UDP 상태에 따른 축·Loader의 USD 동작 추종은 [Omniverse Follow 시험](2026-11-30-m1-omniverse-udp.md)에서 확인한다.
+실제 Galaxy Tab S8 Ultra의 터치 조작·영상 재연결과 UDP 상태에 따른 실제 Omniverse의 축·Loader 추종은 사용자 수동 인수에서 완료했다. [M1 수동 인수](2026-12-08-m1-acceptance.md)
 
 [HMI 모듈 사양](../design/orchestrator/modules/hmi-interface.md) · [Orchestrator 개발 계획](../planning/orchestrator-implementation-plan.md)
