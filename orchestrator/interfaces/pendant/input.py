@@ -10,7 +10,7 @@ from uuid import uuid4
 from orchestrator.core.system_controller import PENDANT_MODES, PENDANT_SOURCES, CommandRejected
 from orchestrator.devices.device_manager import AXES
 from orchestrator.interfaces.pendant.identity import JoystickIdentity, normalize_id
-from orchestrator.interfaces.pendant.output import PendantOutput, output_intent
+from orchestrator.interfaces.pendant.output import PendantLightbar, PendantOutput, output_intent
 
 
 PARAMETER_APPLY_HOLD = 1.0
@@ -26,6 +26,7 @@ def load_pendant_config():
 class PendantInput:
     def __init__(self, config=None):
         config = load_pendant_config() if config is None else config
+        self.lightbar = PendantLightbar(config)
         self.outputs = {source: PendantOutput(config) for source in PENDANT_SOURCES}
         self.ids = {name: value for index, name in enumerate(PENDANT_SOURCES, 1)
                     if (value := normalize_id(os.environ.get(f'DT_PENDANT_{index}_ID', '')))}
@@ -70,7 +71,7 @@ class PendantInput:
     def open(self):
         os.environ.setdefault('SDL_VIDEODRIVER', 'dummy')
         os.environ.setdefault('SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS', '1')
-        if any(output.lightbar_enabled or output.haptics_enabled for output in self.outputs.values()):
+        if self.lightbar.enabled or any(output.haptics_enabled for output in self.outputs.values()):
             os.environ.setdefault('SDL_JOYSTICK_HIDAPI_PS5_RUMBLE', '1')
         import pygame
 
@@ -131,6 +132,7 @@ class PendantInput:
         if len(self.joysticks) < (len(self.ids) or 1):
             self.find_joysticks(removed)
         now = monotonic()
+        light_color = self.lightbar.color(intent.light, now)
         samples = {}
         for name, joystick in tuple(self.joysticks.items()):
             try:
@@ -138,12 +140,13 @@ class PendantInput:
             except pygame.error:
                 self.detach(name)
                 continue
-            self.outputs[name].update(joystick, intent, now, allow_haptics=name == operator)
+            self.outputs[name].update(joystick, intent, now, light_color=light_color,
+                                      allow_haptics=name == operator)
         return samples
 
     def detach(self, name):
         joystick = self.joysticks.pop(name)
-        self.outputs[name].clear(joystick)
+        self.outputs[name].clear(joystick, lightbar_enabled=self.lightbar.enabled)
 
     def close(self):
         if hasattr(self, 'pygame'):

@@ -41,17 +41,29 @@ class PendantMappingTest(unittest.TestCase):
         reader.pygame.event.get.return_value = []
         reader.pygame.joystick.get_count.side_effect = lambda: len(candidates)
         reader.pygame.joystick.Joystick.side_effect = lambda index: candidates[index]
-        self.assertEqual(set(reader.poll('Pendant 1', OutputIntent())), {'Pendant 1', 'Pendant 2'})
+        fault = OutputIntent('fault', True)
+        with patch('orchestrator.interfaces.pendant.input.monotonic', return_value=10.0):
+            self.assertEqual(set(reader.poll('Pendant 1', fault)), {'Pendant 1', 'Pendant 2'})
         self.assertIs(reader.joysticks['Pendant 1'], first)
         self.assertIs(reader.joysticks['Pendant 2'], second)
+        first.set_led.assert_called_once_with((89, 0, 0))
+        second.set_led.assert_called_once_with((89, 0, 0))
 
         reconnected = joystick(30, 'bb00')
         candidates[:] = [first, reconnected]
         reader.pygame.event.get.return_value = [SimpleNamespace(type=1, instance_id=20)]
-        self.assertEqual(set(reader.poll('Pendant 1', OutputIntent())), {'Pendant 1'})
+        with patch('orchestrator.interfaces.pendant.input.monotonic', return_value=10.15):
+            self.assertEqual(set(reader.poll('Pendant 1', fault)), {'Pendant 1'})
         reader.pygame.event.get.return_value = []
-        self.assertEqual(set(reader.poll('Pendant 1', OutputIntent())), {'Pendant 1', 'Pendant 2'})
+        with patch('orchestrator.interfaces.pendant.input.monotonic', return_value=10.30):
+            self.assertEqual(set(reader.poll('Pendant 1', fault)), {'Pendant 1', 'Pendant 2'})
         self.assertIs(reader.joysticks['Pendant 2'], reconnected)
+        first.set_led.assert_called_with((0, 0, 0))
+        reconnected.set_led.assert_called_once_with((0, 0, 0))
+        with patch('orchestrator.interfaces.pendant.input.monotonic', return_value=10.55):
+            reader.poll('Pendant 2', fault)
+        first.set_led.assert_called_with((89, 0, 0))
+        self.assertEqual(reconnected.set_led.call_args_list, first.set_led.call_args_list[1:])
 
     def test_default_profile_maps_pv_axes_and_keeps_horizontal_jog(self):
         with patch.dict(os.environ, {}, clear=True):

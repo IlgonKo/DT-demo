@@ -4,7 +4,7 @@ from unittest.mock import Mock, call
 
 from orchestrator.core.system_controller import SystemController
 from orchestrator.devices.device_manager import DeviceManager, LoaderMapping
-from orchestrator.interfaces.pendant.output import OutputIntent, PendantOutput, output_intent
+from orchestrator.interfaces.pendant.output import OutputIntent, PendantLightbar, PendantOutput, output_intent
 
 
 class PendantOutputIntentTest(unittest.TestCase):
@@ -87,14 +87,16 @@ class PendantOutputIntentTest(unittest.TestCase):
 class PendantOutputTest(unittest.TestCase):
     def setUp(self):
         self.device = Mock()
+        self.lightbar = PendantLightbar({})
         self.output = PendantOutput({})
 
     def test_standby_receives_the_same_fault_led_without_rumbling(self):
         standby, standby_output = Mock(), PendantOutput({})
         for now, intent in ((0, OutputIntent('moving', False, True)),
                             (0.1, OutputIntent('fault', True, True))):
-            self.output.update(self.device, intent, now)
-            standby_output.update(standby, intent, now, allow_haptics=False)
+            color = self.lightbar.color(intent.light, now)
+            self.output.update(self.device, intent, now, light_color=color)
+            standby_output.update(standby, intent, now, light_color=color, allow_haptics=False)
         self.assertEqual(standby.set_led.call_args_list, self.device.set_led.call_args_list)
         standby.rumble.assert_not_called()
         self.device.rumble.assert_called_with(0.80, 1.00, 2000)
@@ -102,14 +104,17 @@ class PendantOutputTest(unittest.TestCase):
         self.device.stop_rumble.assert_called_once_with()
 
     def test_one_axis_alarm_pulse_and_return_to_latest_motion(self):
-        self.output.update(self.device, OutputIntent('authority', False, False), 0)
+        self.output.update(self.device, OutputIntent('authority', False, False), 0,
+                           light_color=self.lightbar.color('authority', 0))
         self.device.set_led.assert_called_once_with((0, 63, 63))
         self.output.update(self.device, OutputIntent('moving', False, True), 0.1)
         self.output.update(self.device, OutputIntent('moving', False, True), 0.2)
         self.device.rumble.assert_called_once_with(0.05, 0.10, 1000)
-        self.output.update(self.device, OutputIntent('fault', True, True), 0.3)
+        self.output.update(self.device, OutputIntent('fault', True, True), 0.3,
+                           light_color=self.lightbar.color('fault', 0.3))
         self.device.set_led.assert_called_with((89, 0, 0))
-        self.output.update(self.device, OutputIntent('fault', True, True), 0.6)
+        self.output.update(self.device, OutputIntent('fault', True, True), 0.6,
+                           light_color=self.lightbar.color('fault', 0.6))
         self.device.set_led.assert_called_with((0, 0, 0))
         self.output.update(self.device, OutputIntent('fault', True, True), 2.4)
         self.output.update(self.device, OutputIntent('fault', True, False), 2.5)
@@ -154,9 +159,10 @@ class PendantOutputTest(unittest.TestCase):
         self.output.update(self.device, OutputIntent('fault', True, False), 0.1)
         self.output.update(self.device, OutputIntent('fault'), 0.2)
         self.device.stop_rumble.assert_called_once_with()
-        self.output.clear(self.device)
+        self.output.clear(self.device, lightbar_enabled=True)
         new_device = Mock()
-        self.output.update(new_device, OutputIntent('fault', True, False), 0.3)
+        self.output.update(new_device, OutputIntent('fault', True, False), 0.3,
+                           light_color=self.lightbar.color('fault', 0.3))
         new_device.set_led.assert_called_once_with((89, 0, 0))
         new_device.rumble.assert_not_called()
 
@@ -177,20 +183,37 @@ class PendantOutputTest(unittest.TestCase):
     def test_led_failure_does_not_block_rumble_or_shutdown(self):
         self.device.set_led.side_effect = RuntimeError('LED failed')
         with self.assertLogs('orchestrator.interfaces.pendant.output', 'WARNING') as logs:
-            self.output.update(self.device, OutputIntent('moving', False, True), 0.1)
-            self.output.clear(self.device)
+            self.output.update(self.device, OutputIntent('moving', False, True), 0.1,
+                               light_color=self.lightbar.color('moving', 0.1))
+            self.output.clear(self.device, lightbar_enabled=True)
         self.assertEqual(len(logs.output), 1)
         self.device.rumble.assert_called_once_with(0.05, 0.10, 1000)
         self.device.stop_rumble.assert_called_once_with()
         self.device.set_led.assert_called_with((0, 0, 0))
 
     def test_config_accepts_overrides_and_rejects_invalid_values(self):
-        output = PendantOutput({
+        config = {
             'lightbar': {'brightness': 0.5, 'states': {'authority': {'color': '#008080'}}},
             'haptics': {'enabled': False},
-        })
-        output.update(self.device, OutputIntent('authority', False, True), 0)
+        }
+        output = PendantOutput(config)
+        output.update(self.device, OutputIntent('authority', False, True), 0,
+                      light_color=PendantLightbar(config).color('authority', 0))
         self.device.set_led.assert_called_once_with((0, 64, 64))
         self.device.rumble.assert_not_called()
         with self.assertRaisesRegex(ValueError, 'brightness'):
-            PendantOutput({'lightbar': {'brightness': 1.1}})
+            PendantLightbar({'lightbar': {'brightness': 1.1}})
+
+    def test_steady_color_is_retried_after_failure_and_refreshed_after_success(self):
+        self.device.set_led.side_effect = [False, True, True]
+        intent = OutputIntent('authority')
+        color = self.lightbar.color(intent.light, 0)
+        with self.assertLogs('orchestrator.interfaces.pendant.output', 'WARNING'):
+            self.output.update(self.device, intent, 0, light_color=color)
+        self.output.update(self.device, intent, 0.05, light_color=color)
+        self.device.set_led.assert_called_once_with(color)
+        self.output.update(self.device, intent, 0.2, light_color=color)
+        self.output.update(self.device, intent, 1, light_color=color)
+        self.assertEqual(self.device.set_led.call_count, 2)
+        self.output.update(self.device, intent, 5.4, light_color=color)
+        self.assertEqual(self.device.set_led.call_args_list, [call(color)] * 3)

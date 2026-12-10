@@ -8,6 +8,9 @@ from orchestrator.devices.device_manager import AXES
 LOG = logging.getLogger(__name__)
 MOTION_RUMBLE_DURATION_MS = 1000
 MOTION_RUMBLE_REFRESH_SECONDS = 0.25
+LIGHTBAR_RETRY_SECONDS = 0.1
+# SDL 2 suppresses identical LED requests for five seconds.
+LIGHTBAR_REFRESH_SECONDS = 5.1
 LIGHT_STATES = {
     'fault': ('#FF0000', 500),
     'warning': ('#FFB400', 1000),
@@ -82,12 +85,10 @@ def rumble_strength(settings, name, low, high):
             fraction(settings.get('high_frequency', high), f'haptics.{name}.high_frequency'))
 
 
-class PendantOutput:
+class PendantLightbar:
     def __init__(self, config):
         lightbar = config.get('lightbar', {})
-        haptics = config.get('haptics', {})
-        self.lightbar_enabled = enabled(lightbar, 'lightbar')
-        self.haptics_enabled = enabled(haptics, 'haptics')
+        self.enabled = enabled(lightbar, 'lightbar')
         brightness = fraction(lightbar.get('brightness', 0.35), 'lightbar.brightness')
         states = lightbar.get('states', {})
         if set(states) - LIGHT_STATES.keys():
@@ -103,6 +104,24 @@ class PendantOutput:
                 raise ValueError(f'lightbar.states.{name}.blink_period_ms must be a nonnegative integer')
             rgb = tuple(round(int(color[index:index + 2], 16) * brightness) for index in (1, 3, 5))
             self.lights[name] = rgb, period / 1000
+        self.state = None
+        self.since = 0.0
+
+    def color(self, state, now):
+        if not self.enabled:
+            return None
+        if state != self.state:
+            self.state, self.since = state, now
+        color, period = self.lights[state]
+        if state == 'off' or (period and (now - self.since) % period >= period / 2):
+            return (0, 0, 0)
+        return color
+
+
+class PendantOutput:
+    def __init__(self, config):
+        haptics = config.get('haptics', {})
+        self.haptics_enabled = enabled(haptics, 'haptics')
         alarm = haptics.get('alarm', {})
         duration = alarm.get('duration_ms', 2000)
         if type(duration) is not int or duration <= 0:
@@ -116,14 +135,14 @@ class PendantOutput:
         }
         self.previous_axis_fault = None
         self.failed_methods = set()
-        self.light_state = None
-        self.light_since = 0.0
         self.applied_color = None
+        self.light_refresh_at = 0.0
+        self.light_retry_at = 0.0
         self.rumble_mode = 'off'
         self.rumble_refresh_at = 0.0
         self.alarm_until = 0.0
 
-    def update(self, joystick, intent, now, *, allow_haptics=True):
+    def update(self, joystick, intent, now, *, light_color=None, allow_haptics=True):
         if not allow_haptics or joystick is None or intent.axis_fault is None:
             self.alarm_until = 0.0
         elif intent.axis_fault and self.previous_axis_fault is False:
@@ -133,20 +152,16 @@ class PendantOutput:
             self.previous_axis_fault = intent.axis_fault
         if joystick is None:
             return
-        if self.lightbar_enabled:
-            self.update_light(joystick, intent.light, now)
+        if (light_color is not None and now >= self.light_retry_at
+                and (light_color != self.applied_color or now >= self.light_refresh_at)):
+            if self.invoke(joystick, 'set_led', light_color):
+                self.applied_color = light_color
+                self.light_refresh_at = now + LIGHTBAR_REFRESH_SECONDS
+                self.light_retry_at = 0.0
+            else:
+                self.light_retry_at = now + LIGHTBAR_RETRY_SECONDS
         if self.haptics_enabled:
             self.update_rumble(joystick, intent if allow_haptics else OutputIntent(), now)
-
-    def update_light(self, joystick, state, now):
-        if state != self.light_state:
-            self.light_state, self.light_since = state, now
-        color, period = self.lights[state]
-        if state == 'off' or (period and (now - self.light_since) % period >= period / 2):
-            color = (0, 0, 0)
-        if color != self.applied_color:
-            self.invoke(joystick, 'set_led', color)
-            self.applied_color = color
 
     def update_rumble(self, joystick, intent, now):
         if now < self.alarm_until:
@@ -168,12 +183,14 @@ class PendantOutput:
             self.rumble_refresh_at = now + MOTION_RUMBLE_REFRESH_SECONDS
         self.rumble_mode = mode
 
-    def clear(self, joystick):
+    def clear(self, joystick, *, lightbar_enabled):
         if self.haptics_enabled:
             self.invoke(joystick, 'stop_rumble')
-        if self.lightbar_enabled:
+        if lightbar_enabled:
             self.invoke(joystick, 'set_led', (0, 0, 0))
-        self.light_state = self.applied_color = None
+        self.applied_color = None
+        self.light_refresh_at = 0.0
+        self.light_retry_at = 0.0
         self.alarm_until = 0.0
         self.rumble_mode = 'off'
         self.rumble_refresh_at = 0.0
@@ -183,10 +200,11 @@ class PendantOutput:
     def invoke(self, joystick, method, *args):
         try:
             if getattr(joystick, method)(*args) is not False:
-                return
+                return True
             detail = 'unsupported by the connected controller'
         except (AttributeError, OSError, RuntimeError, TypeError, ValueError, OverflowError) as error:
             detail = str(error)
         if method not in self.failed_methods:
             LOG.warning('Pendant %s: %s', method, detail)
             self.failed_methods.add(method)
+        return False
