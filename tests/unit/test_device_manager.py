@@ -503,16 +503,16 @@ class SyncRoutingTest(unittest.IsolatedAsyncioTestCase):
         await self.wait_for_request('system/axes/enable')
         self.feed()
         await self.controller.task
+        self.devices.motion.request.reset_mock()
         self.controller.dispatch('pv', 'Pendant', inputs={'X': 1, 'Y': -0.5, 'Z': 0})
-        await self.wait_for_request('system/axes/move_vel')
-        self.devices.motion.request.assert_awaited_with(
-            'system/axes/move_vel', axes=[2, 0, 1, 5, 3, 4], velocities=[0] * 6,
-        )
+        await self.wait_for_request('system/axis/mode')
         self.feed()
         await self.wait_for_request('system/axes/stop')
-        self.devices.motion.request.assert_any_await(
+        velocity_requests = [request for request in self.devices.motion.request.await_args_list
+                             if request.args[0] == 'system/axes/move_vel']
+        self.assertEqual(velocity_requests, [call(
             'system/axes/move_vel', axes=[2, 0, 1, 5, 3, 4], velocities=[2.5, -1.25, 0, 2.5, -1.25, 0],
-        )
+        )])
         self.feed()
         await self.controller.task
         self.assertEqual(self.controller.state, 'Fault')

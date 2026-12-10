@@ -214,10 +214,6 @@ class ManualController:
             for limit_state in limit_states.values():
                 limit_state.slow_direction = 0
             await self.devices.set_modes(targets, 'pv')
-            # A controlled PP stop can leave Halt set. Arm PV with neutral input before moving.
-            await self.devices.command_axis_group(
-                'move_vel', targets, velocities=[0.0] * len(targets), timeout=self.jog_ack_timeout,
-            )
             previous = dict.fromkeys(names, 0.0)
             version = self.devices.version
             while True:

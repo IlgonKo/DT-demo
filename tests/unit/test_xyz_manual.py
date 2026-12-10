@@ -75,6 +75,35 @@ class AxisGroupTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(complete({('virtual', 'X'): AxisState(5, 0, 0),
                                   ('virtual', 'Z'): AxisState(7, 0, 0)}))
 
+    async def test_pv_sends_zero_when_one_axis_returns_to_neutral(self):
+        devices = DeviceManager({'X': 0, 'Y': 1})
+        devices.motion = Mock(request=AsyncMock())
+        devices.read_pv_limits = AsyncMock(return_value={
+            name: AxisLimits(-100, 100, 80, 1000) for name in ('X', 'Y')
+        })
+        execution = Execution('pv', 'Pendant', axes=('X', 'Y'), inputs={'X': 1, 'Y': 0.5})
+        inputs = iter((execution.inputs, {'X': 0, 'Y': 0.5}))
+
+        async def wait_feedback(*args, **kwargs):
+            sample = next(inputs, None)
+            if sample is None:
+                raise asyncio.CancelledError
+            execution.inputs = sample
+            devices.update({'process_data_valid': True, 'server_health': {'initialized': True},
+                            'actual_positions': [0, 0], 'actual_velocities': [0, 0],
+                            'statuswords': [0x27, 0x27]})
+
+        manual = ManualController(devices, wait_feedback, 0.5)
+        with self.assertRaises(asyncio.CancelledError):
+            await manual.run_pv(execution, 10)
+
+        requests = [request for request in devices.motion.request.await_args_list
+                    if request.args[0] == 'system/axes/move_vel']
+        self.assertEqual(requests, [
+            call('system/axes/move_vel', axes=[0, 1], velocities=[10, 5]),
+            call('system/axes/move_vel', axes=[0, 1], velocities=[0, 5]),
+        ])
+
 
 class StartupSettingsTest(unittest.IsolatedAsyncioTestCase):
     async def test_startup_settings_reach_the_pv_setpoints(self):
@@ -119,7 +148,7 @@ class StartupSettingsTest(unittest.IsolatedAsyncioTestCase):
                     await manual.run_pv(Execution('pv', 'Pendant', axes=('X',), inputs={'X': 1}), 50)
                 speeds = [entry.kwargs['velocities'] for entry in devices.motion.request.await_args_list
                           if entry.args[0] == 'system/axes/move_vel']
-                self.assertEqual(speeds, [[0], [50], [7], [0]])
+                self.assertEqual(speeds, [[50], [7], [0]])
 
     async def test_motion_timeouts_from_env_are_applied_to_the_individual_operations(self):
         app = SimpleNamespace(state=SimpleNamespace())
@@ -229,7 +258,7 @@ class SyncPvTest(unittest.IsolatedAsyncioTestCase):
         commands = [entry.kwargs for entry in calls if entry.args[0] == 'system/axes/move_vel']
         self.assertTrue(all(command['axes'] == [0, 1] for command in commands))
         speeds = [command['velocities'] for command in commands]
-        self.assertEqual(speeds, [[0, 0], [50, 50], [5, 5], [0, 0], [0, 0], [-50, -50]])
+        self.assertEqual(speeds, [[50, 50], [5, 5], [0, 0], [-50, -50]])
 
     async def test_sync_does_not_send_velocity_with_unconfirmed_physical_deceleration(self):
         self.devices.motion = Mock(request=AsyncMock(side_effect=[self.status, {'value': 0}]))
