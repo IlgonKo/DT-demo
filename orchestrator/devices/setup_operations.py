@@ -1,8 +1,9 @@
+import asyncio
 import math
 import struct
 from dataclasses import dataclass, field
 
-from orchestrator.devices.device_manager import AXES, AxisTarget, finite_number, target_label
+from orchestrator.devices.device_manager import AXES, AXIS_MODE_DISPLAYS, AxisTarget, finite_number, target_label
 from orchestrator.interfaces.motion_server.client import MotionRejected
 
 
@@ -23,6 +24,7 @@ UINT32_MAX = (1 << 32) - 1
 # Convert drive user units to the millimetres or degrees used by the Motion Server API.
 DRIVE_UNITS_PER_API_UNIT = {0x0100: 0.001, 0x1000: math.pi / 180, 0x4100: 1.0, 0xB400: 1 / 360}
 ALIGNMENT_TOLERANCE_MM = 0.02
+ALIGNMENT_PP_SETTLE_SECONDS = 0.1
 PARAMETER_KEYS = frozenset(entry[0] for entry in PAIRING_OBJECTS)
 
 
@@ -318,7 +320,7 @@ class DeviceSetupOperations:
         matches = {direction: entries == virtual[direction] for direction, entries in physical.items()}
         return {'axis': name, 'physical': physical, 'virtual': virtual, 'matches': matches}
 
-    async def align(self, progress, *, servo_off_after=False):
+    async def align(self, progress):
         self.require_ready_targets(None, alignment=True)
         targets = self.devices.axis_targets(AXES, 'DT')
         positions = {target.name: self.devices.axis_feedback['physical'][target.name].position
@@ -352,10 +354,19 @@ class DeviceSetupOperations:
                                       - positions[target.name]) > ALIGNMENT_TOLERANCE_MM)
         names = tuple(target.name for target in moving_targets)
         if moving_targets:
+            def ready_in_pp(states):
+                return all(axis.mode_display == AXIS_MODE_DISPLAYS['pp'] and axis.enabled
+                           and not axis.moving and not axis.fault for axis in states.values())
+
             progress('가상 축 Servo On 및 PP 정렬')
             await self.devices.command_axis_group('enable', moving_targets)
             await self.wait_feedback(names, lambda states: all(axis.enabled for axis in states.values()))
             await self.devices.set_modes(moving_targets, 'pp')
+            progress('가상 축 PP 전환 및 정지 확인')
+            await self.wait_feedback(names, ready_in_pp)
+            await asyncio.sleep(ALIGNMENT_PP_SETTLE_SECONDS)
+            await self.wait_feedback(names, ready_in_pp)
+            progress('가상 축 위치 정렬')
             await self.devices.command_axis_group('move_abs', moving_targets,
                                                   positions=[positions[name] for name in names], profile_velocity=5.0)
             await self.wait_feedback(names, lambda states: all(
@@ -378,12 +389,11 @@ class DeviceSetupOperations:
                 and (sample.outputs_off or sample.at_commanded_endpoint(direction))
                 for name, direction in directions.items() for side in ('virtual', 'physical')),
             target_mode='Sync')
-        if servo_off_after:
-            enabled_targets = tuple(target for target in targets
-                                    if self.devices.axis_feedback['virtual'][target.name].enabled)
-            if enabled_targets:
-                progress('가상 축 Servo Off 확인')
-                await self.devices.command_axis_group('disable', enabled_targets)
-                await self.wait_feedback(AXES, lambda states: all(
-                    not axis.enabled and not axis.moving for axis in states.values()))
+        enabled_targets = tuple(target for target in targets
+                                if self.devices.axis_feedback['virtual'][target.name].enabled)
+        if enabled_targets:
+            progress('가상 축 Servo Off 확인')
+            await self.devices.command_axis_group('disable', enabled_targets)
+            await self.wait_feedback(AXES, lambda states: all(
+                not axis.enabled and not axis.moving for axis in states.values()))
         return {'axis_positions': positions, 'loader_endpoints': directions}

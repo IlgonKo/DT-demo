@@ -3,7 +3,9 @@ import math
 from dataclasses import asdict, dataclass
 from uuid import uuid4
 
-from orchestrator.devices.device_manager import AXES, AXIS_MODE_DISPLAYS, SIDES, finite_number, target_label
+from orchestrator.devices.device_manager import (
+    AXES, AXIS_MODE_DISPLAYS, JOG_STOP_RESPONSE_TIMEOUT_SECONDS, SIDES, finite_number, target_label,
+)
 from orchestrator.devices.setup_operations import PARAMETER_KEYS, DeviceSetupOperations, StaleParameterComparison
 from orchestrator.interfaces.motion_server.client import MotionRejected
 from orchestrator.operations.manual_controller import (
@@ -553,7 +555,7 @@ class SystemController:
         self.start(Execution('initialize', source, axes=axes, jog_axis=jog_axis,
                              target_mode=mode, loader_targets=loaders), {})
 
-    def stop(self, source, action='stop', axes=AXES, common=True):
+    def stop(self, source, action='stop', axes=AXES, common=True, *, restore_jog_mode=True):
         if self.execution and self.execution.action in SERVER_RESTART_ACTIONS:
             raise CommandRejected('Motion Server 재시작이 진행 중입니다.')
         if not self.devices.motion.connected or (source != 'System' and not self.devices.authority):
@@ -584,13 +586,13 @@ class SystemController:
         for target in loaders:
             self.loader_stops[target] = 'pending'
         self.stop_unconfirmed = []
-        jog_axis = old.jog_axis if old and old.jog_axis in axes else None
+        jog_axis = old.jog_axis if restore_jog_mode and old and old.jog_axis in axes else None
         self.start(Execution(action, source, axes=axes, jog_axis=jog_axis,
                              target_mode=mode, loader_targets=loaders), {})
 
-    def stop_after_fault(self):
+    def stop_after_fault(self, *, restore_jog_mode=True):
         try:
-            self.stop('System')
+            self.stop('System', restore_jog_mode=restore_jog_mode)
         except CommandRejected:
             self.disconnected_execution()
 
@@ -642,7 +644,7 @@ class SystemController:
                     execution.target_mode == 'Sync' and action in OPERATING_ACTIONS):
                 self.fault = str(error)
                 self.state = 'Fault'
-                self.stop_after_fault()
+                self.stop_after_fault(restore_jog_mode=action != 'jog')
             elif self.state != 'Fault':
                 self.state = 'Ready'
         except (ConnectionError, ValueError, RuntimeError, TimeoutError) as error:
@@ -658,7 +660,7 @@ class SystemController:
                     detail = 'Homing 실패 · 완료 확인 시간 초과'
                 self.fault = detail
                 if action in OPERATING_ACTIONS:
-                    self.stop_after_fault()
+                    self.stop_after_fault(restore_jog_mode=action != 'jog')
         else:
             if action in {'recover', 'initialize'}:
                 self.fault = None
@@ -731,7 +733,7 @@ class SystemController:
                     progress('PDO Assignment와 Mapping 읽는 중')
                     result = await self.setup.compare_pdo(name)
                 else:
-                    result = await self.setup.align(progress, servo_off_after=is_pendant(execution.source))
+                    result = await self.setup.align(progress)
         except (ConnectionError, MotionRejected, ValueError, RuntimeError, TimeoutError) as error:
             detail = str(error) or '작업 확인 시간 초과'
             if action == 'sync_stop':
@@ -903,9 +905,9 @@ class SystemController:
     async def execute_axes_or_manual(self, execution, data):
         if execution.action in {'stop', 'initialize'}:
             if execution.axes:
+                jog_timeout = min(JOG_STOP_RESPONSE_TIMEOUT_SECONDS, self.stop_timeout / 2)
                 await self.devices.stop(execution.axes, execution.jog_axis,
-                                        target_mode=execution.target_mode,
-                                        jog_timeout=min(0.5, self.stop_timeout / 2))
+                                        target_mode=execution.target_mode, jog_timeout=jog_timeout)
                 await self.wait_feedback(execution.axes, lambda states: all(
                     not axis.moving for axis in states.values()
                 ), target_mode=execution.target_mode)

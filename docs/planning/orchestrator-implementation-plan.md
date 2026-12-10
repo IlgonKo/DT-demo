@@ -45,7 +45,9 @@ Soft ESC 기반 패키지는 사용자 확인에 따라 완료로 기록한다. 
 | Diagnostics · Motion Server 재시작 | 구현·수동 시험 완료 | 계획·복구 재시작과 운전 복구는 사용자 수동 시험에 포함했다. 기본 15초 대기, 서버·버스 상태 조회 및 재시작 결과 처리는 단위 시험으로 검증했다. [HMI 사양](../design/orchestrator/modules/hmi-interface.md#diagnostics의-motion-server-재시작) |
 | Omniverse Collision | M2 · 형식 정의와 구현 예정 | Omniverse에서 검출·해소를 구현하고 담당자와 충돌 UDP/JSON의 필드와 전달 방식을 정의한다. DT Demo에서 수신해 Stop·Fault와 해소 후 수동 복구를 검증한다. |
 | PDO 확인 · M2 | 혼합 버스와 HMI 검증 완료 | 혼합 버스에 연결된 Device Setup에서 실제·가상 X·Y·Z의 RxPDO·TxPDO Assignment와 Mapping이 모두 일치함을 확인했다. 태블릿·모바일 브라우저에서 축 선택과 일치·불일치 표시를 검증했다. |
-| M2 자동 운전·설정 | 계획 | Recipe, Auto, State Alignment를 통합하고 DT·Sync에서 검증한다. |
+| State Alignment · M2 | 정상 정렬 사용자 수동 시험 완료 · 2026-12-10 | Edge에서 가상 X·Y의 PP 요청 후 약 190 ms 뒤 `move_abs`가 전달됐다. 가상 Loader 출력 지령과 가상 X·Y Servo Off 응답(`0x8023`)도 확인했다. DT에서 실제 Loader 초기 복귀 중 공통 Stop 동작은 단위 시험으로 검증했고 장비 시험은 남아 있다. [State Alignment 사양](../design/orchestrator/modules/device-manager.md#state-alignment) |
+| Jog 정지 및 축 속도 표시 | 구현·자동 검증 · Edge 적용 | Jog Stop 응답 상한을 700 ms로 늘렸다. Sync Jog 기동이 부분 실패하면 일반 Stop 한 건으로 전체 축을 정지한다. Manual Control과 Diagnostics의 실제 속도는 소수 첫째 자리로 표시한다. [DT-TD-007](../TD/details/TD-007-jog-start-fault-stop.md) |
+| M2 자동 운전·설정 | 계획 | Recipe와 Auto를 통합하고 DT·Sync에서 검증한다. |
 | M3 FMU 통합 | 계획 · 2027년 1월 말 목표 | ovFMI 실행 환경 확인, 단일 축 FMU 통합, Soft ESC 양방향 중계, Time Gear 및 DT의 실제 장비 Fault 표시를 검증한다. |
 
 Pendant 속도 표시·햅틱의 검증 기준은 `befe05d`다. 이 커밋 기준으로 단위 시험 93개와 HMI JavaScript 구문 검사가 통과했다. 현장 적용 버전과 통합 결과는 시험별로 기록한다.
@@ -139,7 +141,7 @@ M1 Device Setup에서 현재 매핑을 조회하고 Parameter Sync·Parameter Sa
 
 **2026-12-08 완료.** 사용자가 네 가지 잔여 항목의 수동 시험 완료를 확인했다. 기존 가상 통합·자동 검증과 운영 환경 확인을 함께 반영했다. [M1 수동 인수 기록](../validation/2026-12-08-m1-acceptance.md)
 
-시작 오류 출력은 [DT-TD-001](../TD/details/TD-001-startup-error-output.md)과 [DT-TD-004](../TD/details/TD-004-docker-startup-error-output.md)에서 관리한다. State Alignment 통합 검증, PDO 조회·비교, Recipe·Auto, Omniverse 충돌은 M2 범위로 관리한다.
+시작 오류 출력은 [DT-TD-001](../TD/details/TD-001-startup-error-output.md)과 [DT-TD-004](../TD/details/TD-004-docker-startup-error-output.md)에서 관리한다. State Alignment의 중단 조건 장비 검증, Recipe·Auto, Omniverse 충돌은 M2 범위로 관리한다.
 
 ## 5. M2 Acceptance Criteria
 
@@ -151,7 +153,8 @@ M1 Device Setup에서 현재 매핑을 조회하고 Parameter Sync·Parameter Sa
 
 - [x] 혼합 환경에서 Device Setup의 실제·가상 X·Y·Z RxPDO·TxPDO Assignment와 Mapping을 조회하고 구성별 일치 여부를 확인했다.
 
-- [ ] 실제 위치 기준 가상축 PP 및 Loader State Alignment. 가상축 Enable 확인과 DT 정렬 중 실제 Loader 초기 복귀에 대한 Stop 및 정렬 실패
+- [x] 실제 위치 기준 가상축 PP 및 Loader State Alignment. 가상축 Servo On, PP 전환 대기 후 이동, 정렬 후 가상축 Servo Off를 사용자 수동 시험과 Motion Server 로그로 확인했다.
+- [ ] DT 정렬 중 실제 Loader 초기 복귀에 대한 공통 Stop과 정렬 실패를 장비에서 확인한다. 이 경로의 단위 시험은 통과했다.
 
 - [ ] 자동 운전에서도 M1의 Omniverse Follow가 동작하는지 회귀 검증한다.
 - [ ] Omniverse 충돌 검출·해소와 UDP/JSON 계약을 구현하고, 수동·자동 DT/Sync에서 모드별 공통 Stop·Fault와 해소 후 명시 복구를 검증한다. 첫 충돌 시험에는 위치가 확인된 가상 축과 Loader 끝단을 사용한다.

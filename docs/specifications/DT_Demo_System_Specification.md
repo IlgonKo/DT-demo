@@ -452,8 +452,8 @@ HMI Device Setup에서 X·Y·Z 중 하나를 선택한다. Device Manager는 정
 | 1 | 실제 기준 장치 정지 확인, 축 현재 위치·Loader 센서 조회 | 정렬 기준 상태 확인 |
 | 2 | 실제 Loader 양단 센서 OFF이면 실제 Loader 초기 복귀 | 초기 끝단 센서 확인 |
 | 3 | 이동할 가상 축 Servo On 수행 | Enable 결과 확인 |
-| 4 | 실제 위치를 목표로 가상 축 일반 PP 실행, 실제 Loader 상태에 대응하는 가상 I/O 지령 | 대상 도달·정지·센서 일치 확인 |
-| 5 | Pendant가 조작 소스이면 가상축 Servo Off 요청 후 정렬 완료 | 가상축 Servo Off 피드백 확인. 정렬 결과 표시 |
+| 4 | 가상 축의 PP 전환·정지 피드백 확인 후 100 ms 대기. 새 피드백으로 PP·Servo On·정지를 재확인한 뒤 실제 위치를 목표로 `move_abs` 요청. 실제 Loader 상태에 맞춰 가상 I/O 지령 | 대상 도달·정지·센서 일치 확인 |
+| 5 | HMI와 Pendant 모두 Servo On인 가상축에 Servo Off 요청 | 가상축 전체의 Servo Off·정지 확인 후 정렬 결과 표시 |
 
 정렬 시작 시 실제 Loader는 일반 정지 기준을 적용한다. 두 DO가 모두 OFF이거나 DO 하나만 ON이고 같은 방향의 DI만 ON이면 정렬을 시작할 수 있다.
 

@@ -662,7 +662,7 @@ function axisDiagnostic(label, axis) {
   reading.className = 'feedback-reading';
   reading.append(
     description('p', axis.position.toFixed(3) + ' mm', 'position-value'),
-    description('p', axis.velocity.toFixed(3) + ' mm/s', 'velocity-value'),
+    description('p', axis.velocity.toFixed(1) + ' mm/s', 'velocity-value'),
   );
   const meta = document.createElement('div');
   meta.className = 'feedback-meta';
@@ -991,7 +991,7 @@ function renderAxisFeedback(row, physical, virtual, sync) {
     const block = row.querySelector(`[data-side="${side}"]`);
     block.hidden = side === 'physical' && !sync;
     block.querySelector('.axis-position').textContent = axis ? axis.position.toFixed(3) + ' mm' : '—';
-    block.querySelector('.axis-velocity').textContent = axis ? axis.velocity.toFixed(3) + ' mm/s' : '—';
+    block.querySelector('.axis-velocity').textContent = axis ? axis.velocity.toFixed(1) + ' mm/s' : '—';
     showHoming(block.querySelector('.axis-homing'), axis);
     showTone(block.querySelector('.axis-servo'), axis ? (axis.enabled ? 'Servo On' : 'Servo Off') : '—',
       axis?.enabled ? 'good' : 'muted');

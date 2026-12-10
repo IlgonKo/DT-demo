@@ -29,7 +29,7 @@ class DeviceSetupTest(unittest.IsolatedAsyncioTestCase):
         if task:
             await asyncio.gather(task, return_exceptions=True)
 
-    def feed(self, *, virtual_x=0, physical_x=10, enabled=False, physical_word=0x23,
+    def feed(self, *, virtual_x=0, physical_x=10, enabled=False, physical_word=0x23, virtual_x_mode=1,
              reference_sensors=(True, False), reference_coils=(False, False), virtual_coils=(False, False)):
         stations = []
         for io, sensors, coils in [('virtual', (True, False), virtual_coils),
@@ -45,6 +45,7 @@ class DeviceSetupTest(unittest.IsolatedAsyncioTestCase):
             'actual_positions': [virtual_x, 0, 0, physical_x, 0, 0],
             'actual_velocities': [0] * 6,
             'statuswords': [0x27 if enabled else 0x23, 0x23, 0x23, physical_word, 0x23, 0x23],
+            'mode_displays': [virtual_x_mode, 1, 1, 1, 1, 1],
             'io': {'devices': stations},
         })
 
@@ -439,14 +440,37 @@ class DeviceSetupTest(unittest.IsolatedAsyncioTestCase):
         self.feed(reference_coils=(True, False))
         self.controller.configure_devices('alignment')
         await self.wait_for_command('system/axes/enable', axes=[0])
+        self.feed(enabled=True, virtual_x_mode=3, reference_coils=(True, False))
+        await self.wait_for_command('system/axis/mode', axis=0, mode='pp')
+        moving = asyncio.Event()
+        request = self.devices.motion.request
+
+        async def reply(command, **fields):
+            if command == 'system/axes/move_abs':
+                moving.set()
+            return {'software_position_limits': [-50, 50]}
+
+        request.side_effect = reply
+        self.feed(enabled=True, virtual_x_mode=3, reference_coils=(True, False))
+        await asyncio.sleep(0.11)
+        self.assertFalse(moving.is_set())
+        self.feed(enabled=True, reference_coils=(True, False))
+        await asyncio.sleep(0.01)
+        self.feed(enabled=True, reference_coils=(True, False))
+        await asyncio.sleep(0.1)
+        self.assertFalse(moving.is_set())
         self.feed(enabled=True, reference_coils=(True, False))
         await self.wait_for_command('system/axes/move_abs', axes=[0], positions=[10])
         self.feed(virtual_x=10, enabled=True, reference_coils=(True, False))
         await asyncio.sleep(0.01)
-        self.feed(virtual_x=10, enabled=True, reference_coils=(True, False))
+        self.feed(virtual_x=10, enabled=True, physical_word=0x27, reference_coils=(True, False))
+        await self.wait_for_command('system/axes/disable', axes=[0])
+        self.assertEqual(self.controller.setup_operation['phase'], 'running')
+        self.feed(virtual_x=10, physical_word=0x27, reference_coils=(True, False))
         await asyncio.wait_for(self.controller.task, 0.3)
         self.assertEqual(self.controller.setup_operation['phase'], 'complete')
         self.assertEqual(self.controller.target_mode, 'DT')
+        self.assertTrue(self.controller.snapshot()['physical']['X']['enabled'])
         self.assertFalse(any(call.args[0] == 'system/io/output_write'
                              for call in self.devices.motion.request.await_args_list))
 
@@ -458,6 +482,10 @@ class DeviceSetupTest(unittest.IsolatedAsyncioTestCase):
         self.controller.configure_devices('alignment', source='Pendant')
 
         await self.wait_for_command('system/axes/enable', axes=[0])
+        self.feed(enabled=True)
+        await self.wait_for_command('system/axis/mode', axis=0, mode='pp')
+        self.feed(enabled=True)
+        await asyncio.sleep(0.11)
         self.feed(enabled=True)
         await self.wait_for_command('system/axes/move_abs', axes=[0], positions=[10])
         self.feed(virtual_x=10, enabled=True)

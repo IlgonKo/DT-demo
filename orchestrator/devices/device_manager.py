@@ -13,6 +13,7 @@ AXIS_MODE_DISPLAYS = MappingProxyType({'pp': 1, 'pv': 3})
 SIDES = {'DT': ('virtual',), 'Sync': ('virtual', 'physical')}
 SIDE_LABELS = {'virtual': '가상', 'physical': '실제'}
 RESTART_RECOVERY_STATES = {'bus_disconnected', 'initialization_error'}
+JOG_STOP_RESPONSE_TIMEOUT_SECONDS = 0.7
 
 
 @dataclass(frozen=True)
@@ -427,7 +428,8 @@ class DeviceManager:
         target = AxisTarget('physical', name, self.axis_mapping['physical'][name])
         await self.command_axis_group('stop', (target,))
 
-    async def stop(self, names, jog_axis=None, *, target_mode='DT', jog_timeout=0.5):
+    async def stop(self, names, jog_axis=None, *, target_mode='DT',
+                   jog_timeout=JOG_STOP_RESPONSE_TIMEOUT_SECONDS):
         names = tuple(names)
         if jog_axis is None:
             await self.axis_group('stop', names, target_mode=target_mode)

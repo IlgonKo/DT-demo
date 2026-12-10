@@ -121,6 +121,34 @@ class SyncRoutingTest(unittest.IsolatedAsyncioTestCase):
             call('system/axis/jog_start', axis=5, direction='negative', speed='fast'),
         ])
 
+    async def test_sync_partial_jog_start_rejection_stops_all_axes_once(self):
+        controller = self.controller
+        self.feed(statuswords=[0x23] * 6)
+        controller.change_target_mode('Sync')
+        self.feed()
+
+        async def reply(command, **fields):
+            if fields.get('axis') == 4 and command in ('system/axis/jog_start', 'system/axis/jog_stop'):
+                raise MotionRejected('Jog 기동 거절' if command.endswith('start') else 'Jog 정지 거절')
+            return {}
+
+        server = self.devices.motion.request
+        server.side_effect = reply
+        controller.dispatch('jog', axes=['Z'], direction='positive', hold='held')
+        await self.wait_for_request('system/axes/stop')
+        async with asyncio.timeout(0.5):
+            while not controller.task.done():
+                self.feed()
+                await asyncio.sleep(0.001)
+
+        self.assertEqual(server.await_args_list, [
+            call('system/axis/jog_start', axis=1, direction='positive', speed='slow'),
+            call('system/axis/jog_start', axis=4, direction='positive', speed='slow'),
+            call('system/axes/stop', axes=[2, 0, 1, 5, 3, 4]),
+        ])
+        self.assertEqual(controller.state, 'Fault')
+        self.assertEqual(controller.fault, '실제 Z: Jog 기동 거절')
+
     async def test_dt_fault_reset_reaches_real_axis_and_preserves_dt_routing(self):
         self.feed(statuswords=[0x23] * 5 + [0x08])
         self.assertEqual(self.controller.state, 'Fault')
