@@ -26,6 +26,8 @@ DT Manual 기본 매핑에서 L1은 Loader Unload(초기 끝단), R1은 Load, �
 
 조작권을 가진 Pendant의 Jog/PV 입력이 끊기면 Orchestrator가 해당 동작을 정지시킨다. HMI에서 다시 지정한 뒤 L2 해제와 스틱 중립을 확인하고 새 입력으로 운전을 시작한다. 대기 Pendant가 끊기면 연결 상태만 갱신하고 기존 조작권과 동작을 유지한다. [조작권 전환 조건](system-controller.md#수동-조작권-전환)
 
+다축 PV에서 L2를 유지한 채 스틱을 중립에 놓으면 Manual Controller에 중립 입력을 계속 전달한다. 중립 입력으로 0속도를 보내며, 정지 확인 전에 새 스틱 입력이 들어오면 같은 실행의 속도를 갱신한다. 중립을 유지해 정지가 확인되면 Ready로 돌아간다. [Manual Controller 속도 제어](manual-controller.md#pendant-속도-제어)
+
 두 Pendant와 HMI는 Pendant 조작 모드, 단축 대상 축, Loader, 다축 PV 속도 단계, 축별 Jog Low/High 및 Parameter Sync 대상 축·복사 방향을 공유한다. 새 조작자는 전환 시점의 선택을 이어받는다.
 
 ## DualSense 기본 키맵

@@ -51,7 +51,7 @@ Sync 전환 요청이 거절되면 조건을 충족하지 못한 대상과 사�
 | 화면 | 표시·조작 | 적용 조건·결과 |
 |---|---|---|
 | Auto Control | 저장 Recipe 선택, Start·Repeat, 현재 단계·경유점·Cycle 수, 실행 불가 사유 | Auto·Ready 및 실행 조건 확인. Repeat는 Ready에서만 변경 |
-| Manual Control | 축 위치·Servo·Homing·Fault, Servo 축별·전체, Jog, PP 축별·선택 축, 축별 Homing, Loader 조작·센서·출력, Pendant 설정 | 조작권을 가진 HMI에서 일반 수동 조작을 사용한다. 나머지 HMI에서는 상태를 표시하고 공통 조작의 개별 접수 조건을 적용한다. |
+| Manual Control | 축 위치·Servo·Homing·Fault, 축별 PP/PV 모드, Servo 축별·전체, Jog, 목표로 이동, 축별 Homing, Loader 조작·센서·출력, Pendant 설정 | 조작권을 가진 HMI에서 일반 수동 조작을 사용한다. 나머지 HMI에서는 상태를 표시하고 공통 조작의 개별 접수 조건을 적용한다. |
 | Recipe | 새로 만들기·불러오기·저장·다른 이름 저장, P1~P10 표, 사용 포인트 수 설정, 티칭, 이동 조건, 변경·입력 오류 | 좌표·Dwell은 표, 축별 조건은 선택 행 상세. 편집은 Ready, 위치 등록은 Manual·Ready·정지 |
 | Device Setup · M1 | X·Y·Z·Loader1·Loader2의 실제·가상 매핑, 피드백 유효 여부·정지·Fault, Sync 전환 차단 대상과 사유, 양방향 Parameter Sync와 **Parameter Save** | 현재 적용된 Axis Index와 실린더별 I/O ID·슬롯·채널을 조회한다. 매핑 변경은 시험 구성 파일에서 관리한다. 파라미터 비교, 적용 후 읽기 확인, 적용 차단 사유와 별도 저장 결과를 표시한다. |
 | Device Setup · M2 | PDO 확인, State Alignment, 작업 상태 | 실행은 [Device Manager](device-manager.md)가 맡는다. |
@@ -60,7 +60,9 @@ Sync 전환 요청이 거절되면 조건을 충족하지 못한 대상과 사�
 
 M1은 고정 프레임, Manual 운전, Device Setup의 조회·Parameter Sync·Parameter Save, Diagnostics의 기본 상태·Motion Server 재시작과 Omniverse 탭을 제공한다. Auto 운전과 Recipe 작업 화면은 M2에 연결한다.
 
-Manual Control의 축 표에서는 현재 속도를 표시하고, PP 목표 위치와 PP 지령 속도를 축별로 입력한다. **선택 축 PP 실행**은 선택한 축의 위치와 속도를 함께 전달한다.
+Manual Control의 축별 **PP / PV** 버튼은 **On / Off / Home** 앞에 배치한다. 축 정지를 확인한 Ready 상태에서 모드를 요청하고, 실제 Mode Display가 확인되면 해당 버튼을 선택 상태로 표시한다. Sync에서는 실제·가상 축의 모드를 각각 표시하며, 양쪽 모두 확인돼야 선택 상태를 표시한다.
+
+**목표로 이동**은 선택한 축의 PP 목표 위치와 지령 속도를 `move_abs`로 전달한다. 선택 축이 모두 PP 모드이고 Servo On·정지 상태일 때 버튼을 활성화한다. 소형 화면에서는 현재 표시한 축에 적용한다.
 
 Manual Control에서 각 축의 `Jog −`·`Jog +` 옆에 있는 속도 버튼으로 해당 축의 **Low**와 **High**를 전환한다. 버튼에는 현재 선택을 표시한다. HMI가 조작 소스이고 시스템이 Ready일 때 변경할 수 있다. 각 축의 시작값은 Low다. 선택한 속도는 해당 축의 다음 Jog 지령에 적용되며, 실행 중에는 해당 지령의 속도를 유지한다. 조작 소스가 Pendant이고 단축 Jog 모드이면 **Pendant 설정**에 선택한 축의 Jog 속도를 표시한다.
 

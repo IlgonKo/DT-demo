@@ -1,7 +1,7 @@
 import asyncio
 from dataclasses import dataclass, field
 
-from orchestrator.devices.device_manager import SIDES, target_label
+from orchestrator.devices.device_manager import AXIS_MODE_DISPLAYS, SIDES, target_label
 from orchestrator.interfaces.motion_server.client import MotionRejected
 
 
@@ -17,6 +17,7 @@ class Execution:
     loader_targets: tuple = ()
     target_mode: str = 'DT'
     stop_after: int | None = None
+    pv_neutral_pending: bool = False
 
 
 @dataclass(frozen=True)
@@ -93,12 +94,13 @@ class PvAxisLimitState:
 
 class ManualController:
     def __init__(self, devices, wait_feedback, jog_ack_timeout, pv_speed=10.0, *,
-                 pv_limit_settings=DEFAULT_PV_LIMIT_SETTINGS):
+                 pv_limit_settings=DEFAULT_PV_LIMIT_SETTINGS, stop_timeout=2.0):
         self.devices = devices
         self.wait_feedback = wait_feedback
         self.jog_ack_timeout = jog_ack_timeout
         self.pv_speed = pv_speed
         self.pv_limit_settings = pv_limit_settings
+        self.stop_timeout = stop_timeout
         self.pv_status = {}
         self.pv_limit_states = {}
 
@@ -133,13 +135,20 @@ class ManualController:
             await wait(lambda states: all(
                 axis.enabled == (action == 'enable') and not axis.moving for axis in states.values()
             ))
+        elif action == 'axis_mode':
+            requested = data['axis_mode']
+            display = AXIS_MODE_DISPLAYS[requested]
+            states = self.devices.axis_states(axes, mode)
+            changing = tuple(target for target in self.devices.axis_targets(axes, mode)
+                             if (axis := states[target.side, target.name]) is None or axis.mode_display != display)
+            await self.devices.set_modes(changing, requested)
+            await wait(lambda states: all(axis.mode_display == display for axis in states.values()))
         elif action == 'pp':
             positions = data['positions']
             speeds = data.get('profile_velocities')
             targets = self.devices.axis_targets(axes, mode)
             speed_fields = ({'profile_velocity': DEFAULT_PP_SPEED_MM_S} if speeds is None else
                             {'profile_velocities': [speeds[target.name] for target in targets]})
-            await self.devices.set_modes(targets, 'pp')
             await self.devices.command_axis_group(
                 'move_abs', targets, positions=[positions[target.name] for target in targets],
                 **speed_fields,
@@ -178,7 +187,7 @@ class ManualController:
                                    timeout=self.jog_ack_timeout)
             await asyncio.Future()
         elif action == 'pv':
-            await self.run_pv(execution, data.get('pv_speed', self.pv_speed))
+            await self.run_pv(execution, data.get('pv_speed', self.pv_speed), data['pv_limits'])
 
     async def home_axis(self, target, mode):
         await self.devices.axis_command('home', target,
@@ -200,29 +209,33 @@ class ManualController:
 
         await self.wait_feedback((target.name,), homing_finished, target_mode=mode)
 
-    async def run_pv(self, execution, pv_speed):
+    async def run_pv(self, execution, pv_speed, limits):
+        loop = asyncio.get_running_loop()
         names = execution.axes
         mode = execution.target_mode
         targets = self.devices.axis_targets(names, mode)
         reference_side = 'physical' if mode == 'Sync' else 'virtual'
         try:
-            limits = await self.devices.read_pv_limits(names, reference_side)
             limit_states = {
                 name: self.pv_limit_states.setdefault((mode, name), PvAxisLimitState(settings=self.pv_limit_settings))
                 for name in names
             }
             for limit_state in limit_states.values():
                 limit_state.slow_direction = 0
-            await self.devices.set_modes(targets, 'pv')
             previous = dict.fromkeys(names, 0.0)
             version = self.devices.version
+            neutral_deadline = None
             while True:
                 async with asyncio.timeout(0.5):
                     await self.wait_feedback(names, lambda _: True, after=version, target_mode=mode)
                 version = self.devices.version
+                inputs = execution.inputs
+                # Preserve a neutral transition even if a new input arrives between feedback samples.
+                neutral = execution.pv_neutral_pending or not any(inputs.values())
+                execution.pv_neutral_pending = False
                 velocities = {}
                 for name in names:
-                    request = execution.inputs[name] * pv_speed
+                    request = 0.0 if neutral else inputs[name] * pv_speed
                     limit = limits[name]
                     feedback = self.devices.axis_feedback[reference_side][name]
                     limit_state = limit_states[name]
@@ -240,5 +253,14 @@ class ManualController:
                         timeout=self.jog_ack_timeout,
                     )
                     previous = velocities
+                if not neutral or any(execution.inputs.values()):
+                    neutral_deadline = None
+                elif neutral_deadline is None:
+                    neutral_deadline = loop.time() + self.stop_timeout
+                    version = self.devices.version
+                elif loop.time() >= neutral_deadline:
+                    raise RuntimeError('PV 중립 정지 확인 시간 초과')
+                elif all(self.pv_axis_stopped(mode, name) for name in names):
+                    return
         finally:
             self.pv_status = {}

@@ -9,6 +9,7 @@ from types import MappingProxyType
 from orchestrator.interfaces.motion_server.client import MotionRejected
 
 AXES = ('X', 'Y', 'Z')
+AXIS_MODE_DISPLAYS = MappingProxyType({'pp': 1, 'pv': 3})
 SIDES = {'DT': ('virtual',), 'Sync': ('virtual', 'physical')}
 SIDE_LABELS = {'virtual': '가상', 'physical': '실제'}
 RESTART_RECOVERY_STATES = {'bus_disconnected', 'initialization_error'}
@@ -500,17 +501,24 @@ class DeviceManager:
         for target in targets:
             await self.axis_command('mode', target, mode=mode)
 
-    async def read_pv_limits(self, names, side):
+    async def read_pv_limits(self, names, target_mode):
         async with asyncio.timeout(self.command_timeout):
             status = await self.motion.request('system/axes/status')
+        axis_metadata = sequence_field(status, 'axis_metadata')
+        for target in self.axis_targets(names, target_mode):
+            metadata = axis_metadata[target.index] if target.index < len(axis_metadata) else None
+            if (not isinstance(metadata, dict) or not metadata.get('pv_allowed')
+                    or metadata.get('velocity_unit') != 'mm/s'):
+                raise RuntimeError(f'{target_label(target.side, target.name)} PV 지원 또는 속도 단위 미확인')
+
+        side = 'physical' if target_mode == 'Sync' else 'virtual'
         limits = {}
         for name in names:
             try:
                 index = self.axis_mapping[side][name]
-                metadata = status['axis_metadata'][index]
+                metadata = axis_metadata[index]
                 lower, upper = status['software_position_limits'][index * 2:index * 2 + 2]
-                if (not metadata.get('pv_allowed') or metadata.get('velocity_unit') != 'mm/s'
-                        or not all(map(finite_number, (lower, upper)))):
+                if not all(map(finite_number, (lower, upper))):
                     raise ValueError
                 if side == 'physical':
                     # Motion Server status can omit profile settings on real drives in PV.

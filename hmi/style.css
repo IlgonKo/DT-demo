@@ -176,6 +176,11 @@ input.target { width: 6rem; max-width: 100%; }
 .axis-operation input::-webkit-inner-spin-button { appearance: none; }
 .axis-actions, .axis-jog { display: flex; gap: .32rem; }
 :is(.axis-actions, .axis-jog) button { min-width: 3rem; padding-inline: .4rem; white-space: nowrap; }
+.axis-mode-controls { display: flex; gap: .2rem; }
+.axis-mode-controls button { min-width: 2.5rem; }
+.axis-mode-controls button[aria-pressed="true"] {
+  background: #edf7fc; border-color: var(--accent); color: var(--accent); box-shadow: inset 0 -3px var(--accent);
+}
 .jog-speed-toggle[aria-pressed="true"] {
   background: #edf7fc;
   border-color: var(--accent);
@@ -430,7 +435,7 @@ dialog::backdrop { background: rgb(23 43 59 / 50%); }
   #axis-heading { grid-area: title; }
   #axes { grid-area: cards; margin-top: 0; }
   .axis-footer { grid-area: actions; margin-top: 0; }
-  #pp-speed-hint { grid-area: hint; }
+  .axis-hints { grid-area: hint; }
   .axis-values .state-pill { font-size: .75rem; padding-inline: .35rem; }
 }
 
@@ -505,6 +510,7 @@ dialog::backdrop { background: rgb(23 43 59 / 50%); }
   .axis-pp { display: block; padding-inline: .35rem; }
   .axis-operation > :is(.axis-actions, .axis-jog) { grid-column: 1 / -1; }
   :is(.axis-actions, .axis-jog) button { flex: 1 1 0; }
+  .axis-mode-controls { flex: 2 1 0; }
   [data-page="manual-control"]:not([data-menu-open]) .manual-workspace:not([data-source="Pendant"]) .manual-input-panel { display: none; }
   .manual-input-panel .mode-controls { width: 100%; }
   .mode-field { display: grid; align-self: start; gap: .2rem; }

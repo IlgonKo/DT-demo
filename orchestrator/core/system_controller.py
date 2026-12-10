@@ -3,7 +3,7 @@ import math
 from dataclasses import asdict, dataclass
 from uuid import uuid4
 
-from orchestrator.devices.device_manager import AXES, SIDES, finite_number, target_label
+from orchestrator.devices.device_manager import AXES, AXIS_MODE_DISPLAYS, SIDES, finite_number, target_label
 from orchestrator.devices.setup_operations import PARAMETER_KEYS, DeviceSetupOperations, StaleParameterComparison
 from orchestrator.interfaces.motion_server.client import MotionRejected
 from orchestrator.operations.manual_controller import (
@@ -12,7 +12,7 @@ from orchestrator.operations.manual_controller import (
 
 MOTION_ACTIONS = {'home', 'pp', 'jog', 'pv', 'loader'}
 AXIS_MOTION_ACTIONS = MOTION_ACTIONS - {'loader'}
-OPERATING_ACTIONS = MOTION_ACTIONS | {'enable', 'alignment'}
+OPERATING_ACTIONS = MOTION_ACTIONS | {'enable', 'axis_mode', 'alignment'}
 PARAMETER_WRITES = {'parameter_apply', 'parameter_edit'}
 SETUP_ACTIONS = PARAMETER_WRITES | {'parameter_compare', 'parameter_save', 'pdo_compare', 'alignment', 'sync_stop'}
 SERVER_RESTART_ACTIONS = {'restart_server', 'restart_server_recovery'}
@@ -57,7 +57,8 @@ class SystemController:
         self.restart_status = None
         self.hold_timeout = hold_timeout
         self.manual = ManualController(devices, self.wait_feedback, hold_timeout, pv_speed,
-                                       pv_limit_settings=pv_limit_settings)
+                                       pv_limit_settings=pv_limit_settings, stop_timeout=stop_timeout)
+        self.pv_limits = None
         self.setup = DeviceSetupOperations(devices, self.wait_feedback)
         self.setup_operation = None
         self.parameter_preview = None
@@ -135,6 +136,12 @@ class SystemController:
 
     def receive_feedback(self, payload):
         self.devices.update(payload)
+        if self.pv_limits is not None and (
+            not self.devices.process_data_valid or not self.devices.authority or self.devices.server_fault
+            or any(axis is None or not axis.enabled for axis in
+                   self.devices.axis_states(AXES, self.target_mode).values())
+        ):
+            self.pv_limits = None
         self.signal_feedback()
         if self.execution and self.execution.action in SERVER_RESTART_ACTIONS | {'initialize'}:
             return
@@ -181,6 +188,7 @@ class SystemController:
     def disconnected(self, reason):
         self.devices.disconnect()
         self.parameter_preview = None
+        self.pv_limits = None
         self.signal_feedback()
         if self.execution and self.execution.action in SERVER_RESTART_ACTIONS | {'initialize'}:
             return
@@ -242,6 +250,7 @@ class SystemController:
         self.source = source
         self.operator_revision += 1
         self.pendant_input_neutral = False
+        self.pv_limits = None
 
     def require_operator(self, source):
         if source is None or source != self.source:
@@ -286,6 +295,7 @@ class SystemController:
         if issues:
             raise CommandRejected(', '.join(dict.fromkeys(issues)))
         self.target_mode = mode
+        self.pv_limits = None
 
     def change_pendant(self, mode=None, axis=None, loader=None, *, source='HMI',
                        speed_step=None, parameter_axis=None, parameter_side=None):
@@ -315,8 +325,9 @@ class SystemController:
             if parameter_side is not None and parameter_side != self.pendant_parameter_side:
                 self.pendant_parameter_side = parameter_side
                 self.parameter_preview = None
-        if mode is not None:
+        if mode is not None and mode != self.pendant_mode:
             self.pendant_mode = mode
+            self.pv_limits = None
         if axis is not None:
             self.pendant_axis = axis
         if loader is not None:
@@ -412,6 +423,9 @@ class SystemController:
             if speeds is not None and (not isinstance(speeds, dict) or speeds.keys() != data['positions'].keys()
                                        or any(not finite_number(speed) or speed <= 0 for speed in speeds.values())):
                 raise CommandRejected('선택한 모든 축의 PP 속도를 0보다 큰 값으로 입력하세요.')
+        if action == 'axis_mode' and (not axes or data.get('axis_mode') not in AXIS_MODE_DISPLAYS
+                                      or is_pendant(source)):
+            raise CommandRejected('HMI에서 축과 PP 또는 PV 모드를 지정하세요.')
         if action in {'stop', 'recover', 'pv'}:
             axes = AXES
         mode = self.target_mode
@@ -420,7 +434,7 @@ class SystemController:
         axes = () if action in {'loader', 'authority'} else tuple(axes)
         if ((not axes and action not in {'loader', 'authority'}) or len(set(axes)) != len(axes)
                 or any(name not in AXES for name in axes)
-                or (action in {'home', 'jog'} and len(axes) != 1)):
+                or (action in {'home', 'jog', 'axis_mode'} and len(axes) != 1)):
             raise CommandRejected('유효한 축을 선택하세요.')
         if action in {'stop', 'disable'}:
             if action == 'disable':
@@ -462,6 +476,17 @@ class SystemController:
             raise CommandRejected('Ready 상태, 선택된 조작 소스 및 제어권을 확인하세요.')
         if action in AXIS_MOTION_ACTIONS and any(not axis.enabled for axis in states.values()):
             raise CommandRejected('대상 축의 Servo를 모두 켜세요.')
+        if action in {'axis_mode', 'pp'} and any(axis.moving for axis in states.values()):
+            raise CommandRejected('대상 축의 정지를 확인하세요.')
+        if action == 'pp':
+            wrong_mode = [target_label(side, name) for (side, name), axis in states.items()
+                          if axis.mode_display != AXIS_MODE_DISPLAYS['pp']]
+            if wrong_mode:
+                raise CommandRejected(f'{", ".join(wrong_mode)} 축의 PP 모드를 확인하세요.')
+        if action == 'axis_mode' and all(
+            axis.mode_display == AXIS_MODE_DISPLAYS[data['axis_mode']] for axis in states.values()
+        ):
+            return
         if action == 'loader':
             for target in loaders:
                 label = target_label(*target)
@@ -477,7 +502,11 @@ class SystemController:
         if action == 'pv':
             if not is_pendant(source) or not valid_pv_inputs(inputs, axes):
                 raise CommandRejected('올바른 Pendant PV 입력이 필요합니다.')
+            if self.pv_limits is None:
+                self.notice = '다축 PV 준비가 필요합니다. L2를 놓고 다시 눌러 Servo On 하세요.'
+                raise CommandRejected(self.notice)
             data['pv_speed'] = self.manual.pv_speed * self.speed_scales[self.speed_index]
+            data['pv_limits'] = self.pv_limits
         elif action == 'jog':
             data['jog_speed'] = self.jog_speeds[axes[0]]
         execution = Execution(action, source, hold=data.get('hold'), axes=axes,
@@ -485,7 +514,7 @@ class SystemController:
                               target_mode=mode, loader_targets=loaders)
         if execution.hold:
             execution.expires_at = asyncio.get_running_loop().time() + self.hold_timeout
-        if action in MOTION_ACTIONS:
+        if action in MOTION_ACTIONS | {'axis_mode'}:
             self.state = 'Running'
         self.start(execution, data)
 
@@ -567,6 +596,8 @@ class SystemController:
 
     def start(self, execution, data):
         self.notice = None
+        if execution.action in SERVER_RESTART_ACTIONS | PARAMETER_WRITES | {'enable', 'disable', 'initialize', 'recover'}:
+            self.pv_limits = None
         self.execution = execution
         now = asyncio.get_running_loop().time()
         timeouts = self.motion_timeouts
@@ -878,6 +909,11 @@ class SystemController:
                 await self.wait_feedback(execution.axes, lambda states: all(
                     not axis.moving for axis in states.values()
                 ), target_mode=execution.target_mode)
+        elif (execution.action == 'enable' and is_pendant(execution.source)
+              and self.pendant_mode == 'Multi' and execution.axes == AXES):
+            limits = await self.devices.read_pv_limits(execution.axes, execution.target_mode)
+            await self.manual.execute(execution, data)
+            self.pv_limits = limits
         else:
             await self.manual.execute(execution, data)
 
@@ -1025,6 +1061,8 @@ class SystemController:
                 if not valid_pv_inputs(inputs, execution.axes):
                     self.input_lost(source)
                     return
+                if not any(inputs.values()) and any(execution.inputs.values()):
+                    execution.pv_neutral_pending = True
                 execution.inputs = inputs
             execution.expires_at = now + self.hold_timeout
         else:

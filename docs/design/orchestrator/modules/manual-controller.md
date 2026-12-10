@@ -9,9 +9,9 @@ System Controller가 승인한 수동 동작을 실행하고, 논리 장치 대�
 | ID | 기능 | 입력·처리 | 완료·정지 |
 |---|---|---|---|
 | MAN-01 | Pendant Single Axis | 선택한 X·Y·Z 중 한 축에 Jog 지령 | 중립 시 Jog 정지 |
-| MAN-02 | Pendant Multi Axis | 스틱 입력으로 축별 PV 속도 벡터 생성 | 중립 시 정지 요청. Enable 해제는 직접 Servo Off |
+| MAN-02 | Pendant Multi Axis | 스틱 입력으로 축별 PV 속도 벡터 생성 | L2 유지 중 스틱 중립은 PV 0속도로 감속. L2 해제는 Servo Off |
 | MAN-03 | HMI Jog | 축별 - / + 버튼과 Jog 속도 | 누르는 동안 이동, 놓으면 정지 요청 |
-| MAN-04 | HMI Positioning | 선택 축별 PP 목표 위치와 PP 지령 속도를 지정한다. 초기 입력값은 5 mm/s다. | 대상 축의 도달·정지 확인. 보간·동시 도착 없음 |
+| MAN-04 | HMI Positioning | 축별 PP/PV 전환을 따로 실행한다. **목표로 이동**은 PP 확인된 선택 축의 목표 위치와 지령 속도를 보낸다. 초기 속도 입력값은 5 mm/s다. | 대상 축의 도달·정지 확인. 보간·동시 도착 없음 |
 | MAN-05 | Servo | HMI 축별·전체 On/Off. Pendant Trigger–Enable 직접 연결 | 실제 구동 상태 Feedback 확인 |
 | MAN-06 | Homing | HMI 축별, Pendant 단축 선택 축 요청 | Homing 완료 또는 실패·타임아웃을 확인해 System Controller에 보고 |
 | MAN-07 | Loader | Unload(초기 끝단) / Load 이동 요청 | 해당 대상의 끝단 센서 확인 |
@@ -27,6 +27,10 @@ System Controller는 HMI와 Pendant가 공유하는 Jog Low·High 선택을 논�
 Trigger 누름·해제는 Servo On/Off에 직접 연결한다. Manual Controller가 스틱을 축별 목표 속도로 변환하고 두 단계의 감속·정지 및 반대 방향 재출발을 판단한다. Pendant Interface는 정규화된 스틱 값과 중립 입력을 전달한다. Device Manager는 S/W Limit, 프로파일 감속값 및 축 피드백을 제공하고 계산된 지령을 전달한다.
 
 다축 PV의 축별 요청 속도는 정규화된 스틱 입력에 `DT_PV_SPEED_MM_S`와 선택 배율을 곱해 계산한다. `DT_PV_SPEED_MM_S`는 100% 기준 속도이며 기본값은 10 mm/s다. 기본 설정에서 스틱을 끝까지 밀었을 때의 축당 최대 요청 속도는 단계별로 0.5, 1, 2.5, 5, 10 mm/s다. DT에서는 이 요청에 기존 거리·장치 한계를 적용한다.
+
+다축 PV의 L2 Servo On 처리 중 Device Manager가 대상 축의 PV 지원과 속도 단위, 위치 한계와 감속값을 한 번 확인한다. Servo On이 유지되는 동안 Manual Controller는 이 설정과 최신 위치·속도 피드백으로 `move_vel`을 계산한다. Motion Server가 이 지령으로 필요한 PV 모드 전환과 피드백 확인을 처리한다. [DT-TD-006](../../../TD/details/TD-006-redundant-pv-mode-request.md)
+
+L2를 유지하면서 모든 스틱을 중립으로 돌리면 PV 0속도를 한 번 보낸다. 정지 확인 전에 신호가 중립을 벗어나면 같은 실행에서 한계 조건을 반영해 속도를 갱신한다. 중립을 유지하면 새 피드백에서 모든 대상 축의 정지를 확인하고 Ready로 복귀한다. 정지 확인에는 기존 Stop 제한 시간을 사용한다.
 
 DT는 가상축을 기준으로 계산하고 작업 범위를 지정하면 서버 S/W Limit과의 교집합을 사용한다. Sync는 실제축의 위치·속도, S/W Limit 상·하한, 프로파일 감속값을 기준으로 계산하고 제한된 속도를 실제·가상 축 쌍에 동일하게 지령한다. 실제축의 S/W Limit이나 감속값을 확인할 수 없으면 PV를 시작하지 않는다. 개별 장치 속도 한계에 따른 Motion Server의 거절은 확인된 대상과 사유를 System Controller에 보고한다.
 

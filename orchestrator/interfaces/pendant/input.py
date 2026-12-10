@@ -209,6 +209,7 @@ class PendantInteraction:
     def __init__(self, source):
         self.source = source
         self.active = self.armed = self.previous_trigger = False
+        self.previous_neutral = False
         self.previous_buttons = None
         self.hold = None
         self.selection = None
@@ -278,6 +279,9 @@ class PendantInteraction:
             elif 'homing' in pressed:
                 request_setup(controller, self.source, 'alignment')
         else:
+            # A confirmed neutral stop completes the PV execution and releases its hold.
+            if multi and self.hold and controller.state == 'Ready' and (neutral or self.previous_neutral):
+                self.hold = None
             if trigger != self.previous_trigger and not stop:
                 self.dispatch(controller, 'enable' if trigger else 'disable', axes=axes)
                 if not trigger:
@@ -308,7 +312,7 @@ class PendantInteraction:
                     button = next(iter(loader_buttons))
                     if button in pressed:
                         self.dispatch(controller, 'loader', direction=button.removeprefix('loader_'))
-            if neutral or not trigger or stop:
+            if not trigger or stop or (neutral and not multi):
                 if self.hold:
                     controller.input_lost(self.source)
                     self.hold = None
@@ -324,6 +328,7 @@ class PendantInteraction:
                     self.hold = candidate
         self.active = selected
         self.previous_trigger = trigger
+        self.previous_neutral = neutral
         self.previous_buttons = buttons
 
 

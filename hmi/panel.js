@@ -1,6 +1,8 @@
 const find = (id) => document.getElementById(id);
 const names = ['X', 'Y', 'Z'];
 const HOMING_REFERENCED = 0x8000;
+const axisModeDisplays = {pp: 1, pv: 3};
+const axisModeLabels = {'-3': 'Jog', 1: 'PP', 3: 'PV', 6: 'Homing', 8: 'CSP'};
 const sideLabels = {virtual: '가상', physical: '실제'};
 const sides = ['physical', 'virtual'];
 const manual = find('manual-control');
@@ -55,6 +57,7 @@ for (const name of names) {
             <span class="axis-velocity">—</span>
             <span class="state-pill axis-servo">—</span>
             <span class="state-pill axis-motion">—</span>
+            <span class="state-pill axis-mode">—</span>
           </div>
         </div>`).join('')}
       </div>
@@ -66,8 +69,12 @@ for (const name of names) {
       <label class="pp-speed">PP 속도 (mm/s)
         <input class="target" aria-label="${name} PP 속도 (mm/s)" type="number" inputmode="decimal" step="any" readonly>
       </label>
-      <button type="button" class="primary axis-pp" disabled>PP 실행</button>
+      <button type="button" class="primary axis-pp" disabled>목표로 이동</button>
       <div class="axis-actions">
+        <div class="axis-mode-controls" role="group" aria-label="${name} 운전 모드">
+          <button type="button" data-axis-mode="pp" aria-label="${name} PP 모드" aria-pressed="false" disabled>PP</button>
+          <button type="button" data-axis-mode="pv" aria-label="${name} PV 모드" aria-pressed="false" disabled>PV</button>
+        </div>
         <button type="button" data-motion="enable" disabled>On</button>
         <button type="button" data-motion="disable" disabled>Off</button>
         <button type="button" data-motion="home" disabled>Home</button>
@@ -96,11 +103,15 @@ for (const name of names) {
       button.setAttribute('aria-pressed', String(button.dataset.axis === activeAxis));
     }
     for (const [axis, card] of rows) card.toggleAttribute('data-active', axis === activeAxis);
+    render();
   };
   row.querySelector('.selected').onchange = render;
   for (const field of row.querySelectorAll('input.target')) field.oninput = render;
   row.querySelector('.axis-pp').onclick = () => executePp([readTarget(name, row)]);
   row.querySelector('.jog-speed-toggle').onclick = () => toggleJogSpeed(name);
+  for (const button of row.querySelectorAll('[data-axis-mode]')) {
+    button.onclick = () => send('axis_mode', {axes: [name], axis_mode: button.dataset.axisMode});
+  }
   for (const button of row.querySelectorAll('[data-motion]')) {
     button.onclick = () => send(button.dataset.motion, {axes: [name]});
   }
@@ -924,6 +935,13 @@ function render() {
     row.querySelector('.axis-pp').disabled = !allowed || !hasPpSpeeds || !validPpTarget(readTarget(name, row));
     const hasFeedback = virtual && (!sync || physical);
     const enabled = virtual?.enabled && (!sync || physical?.enabled);
+    const modes = axisFeedback(name);
+    for (const button of row.querySelectorAll('[data-axis-mode]')) {
+      const display = axisModeDisplays[button.dataset.axisMode];
+      const active = modes.every(axis => axis?.mode_display === display);
+      button.setAttribute('aria-pressed', String(active));
+      button.disabled = !allowed || !hasFeedback || active || modes.some(axis => axis?.moving);
+    }
     const jogSpeed = snapshot.jog_speeds?.[name];
     const jogToggle = row.querySelector('.jog-speed-toggle');
     jogToggle.hidden = !Object.hasOwn(jogSpeeds, jogSpeed);
@@ -949,6 +967,10 @@ function render() {
   }
   const selection = selectedTargets();
   find('pp-speed-hint').hidden = !fresh || !snapshot.connected || hasPpSpeeds;
+  const selectedAxes = compact.matches ? [activeAxis] : selection.map(({name}) => name);
+  const needsPp = selectedAxes.filter(name => axisFeedback(name).every(Boolean) && !axisInPp(name));
+  find('pp-mode-hint').hidden = !allowed || !needsPp.length;
+  find('pp-mode-hint').textContent = needsPp.length ? `${needsPp.join('·')}축을 PP로 전환하세요.` : '';
   find('pp').disabled = !allowed || !hasPpSpeeds || !selection.length || !selection.every(validPpTarget);
   find('enable-all').disabled = !allowed ||
     names.some((name) => !snapshot.virtual[name] || (sync && !snapshot.physical[name]));
@@ -976,6 +998,7 @@ function renderAxisFeedback(row, physical, virtual, sync) {
     const faulted = axis && (axis.statusword & 0x08);
     showTone(block.querySelector('.axis-motion'), axis ? (faulted ? '축 Fault' : axis.moving ? '이동 중' : '정지') : '—',
       faulted ? 'error' : axis?.moving ? 'warning' : 'muted');
+    showTone(block.querySelector('.axis-mode'), axisModeLabels[axis?.mode_display] ?? '—', 'muted');
   }
 }
 
@@ -989,8 +1012,17 @@ function selectedTargets() {
     .map(([name, row]) => readTarget(name, row));
 }
 
+function axisFeedback(name) {
+  const virtual = snapshot.virtual[name];
+  return snapshot.target_mode === 'Sync' ? [virtual, snapshot.physical[name]] : [virtual];
+}
+
+function axisInPp(name) {
+  return axisFeedback(name).every(axis => axis?.mode_display === axisModeDisplays.pp);
+}
+
 function validPpTarget({name, position, speed}) {
-  return snapshot.virtual[name]?.enabled && (snapshot.target_mode !== 'Sync' || snapshot.physical[name]?.enabled)
+  return axisInPp(name) && axisFeedback(name).every(axis => axis.enabled && !axis.moving)
     && Number.isFinite(position) && Number.isFinite(speed) && speed > 0;
 }
 

@@ -66,7 +66,7 @@ class AxisGroupTest(unittest.IsolatedAsyncioTestCase):
         manual = ManualController(devices, wait_for_feedback, 0.5)
         await manual.execute(Execution('pp', 'HMI', axes=('X', 'Z')),
                              {'positions': {'X': 5, 'Z': 7}})
-        devices.motion.request.assert_awaited_with(
+        devices.motion.request.assert_awaited_once_with(
             'system/axes/move_abs', axes=[1, 2], positions=[5, 7], profile_velocity=5.0)
         names, complete = wait_for_feedback.await_args.args
         self.assertEqual(names, ('X', 'Z'))
@@ -78,28 +78,26 @@ class AxisGroupTest(unittest.IsolatedAsyncioTestCase):
     async def test_pv_sends_zero_when_one_axis_returns_to_neutral(self):
         devices = DeviceManager({'X': 0, 'Y': 1})
         devices.motion = Mock(request=AsyncMock())
-        devices.read_pv_limits = AsyncMock(return_value={
+        limits = {
             name: AxisLimits(-100, 100, 80, 1000) for name in ('X', 'Y')
-        })
+        }
         execution = Execution('pv', 'Pendant', axes=('X', 'Y'), inputs={'X': 1, 'Y': 0.5})
-        inputs = iter((execution.inputs, {'X': 0, 'Y': 0.5}))
+        samples = iter(((execution.inputs, [1, 1]), ({'X': 0, 'Y': 0.5}, [3, 3])))
 
         async def wait_feedback(*args, **kwargs):
-            sample = next(inputs, None)
+            sample = next(samples, None)
             if sample is None:
                 raise asyncio.CancelledError
-            execution.inputs = sample
+            execution.inputs, mode_displays = sample
             devices.update({'process_data_valid': True, 'server_health': {'initialized': True},
                             'actual_positions': [0, 0], 'actual_velocities': [0, 0],
-                            'statuswords': [0x27, 0x27]})
+                            'statuswords': [0x27, 0x27], 'mode_displays': mode_displays})
 
         manual = ManualController(devices, wait_feedback, 0.5)
         with self.assertRaises(asyncio.CancelledError):
-            await manual.run_pv(execution, 10)
+            await manual.run_pv(execution, 10, limits)
 
-        requests = [request for request in devices.motion.request.await_args_list
-                    if request.args[0] == 'system/axes/move_vel']
-        self.assertEqual(requests, [
+        self.assertEqual(devices.motion.request.await_args_list, [
             call('system/axes/move_vel', axes=[0, 1], velocities=[10, 5]),
             call('system/axes/move_vel', axes=[0, 1], velocities=[0, 5]),
         ])
@@ -130,7 +128,7 @@ class StartupSettingsTest(unittest.IsolatedAsyncioTestCase):
                 devices = manual.devices
                 self.assertEqual((devices.motion.host, devices.motion.port), ('127.0.0.1', 15005))
                 self.assertEqual((app.state.period, app.state.missed_frames), (0.08, 4))
-                devices.read_pv_limits = AsyncMock(return_value={'X': AxisLimits(-100, 100, 80, 1000)})
+                limits = {'X': AxisLimits(-100, 100, 80, 1000)}
                 devices.motion.request = AsyncMock()
                 samples = iter(((0, 0), (85, 50), (91.1, 50), (98.4, 7)))
 
@@ -145,7 +143,7 @@ class StartupSettingsTest(unittest.IsolatedAsyncioTestCase):
 
                 manual.wait_feedback = wait_feedback
                 with self.assertRaises(asyncio.CancelledError):
-                    await manual.run_pv(Execution('pv', 'Pendant', axes=('X',), inputs={'X': 1}), 50)
+                    await manual.run_pv(Execution('pv', 'Pendant', axes=('X',), inputs={'X': 1}), 50, limits)
                 speeds = [entry.kwargs['velocities'] for entry in devices.motion.request.await_args_list
                           if entry.args[0] == 'system/axes/move_vel']
                 self.assertEqual(speeds, [[50], [7], [0]])
@@ -238,9 +236,10 @@ class SyncPvTest(unittest.IsolatedAsyncioTestCase):
             manual.observe_pv_input('Sync', {'X': direction})
             self.execution.inputs['X'] = direction
 
+        limits = await self.devices.read_pv_limits(('X',), 'Sync')
         manual = ManualController(self.devices, wait_feedback, 0.5)
         with self.assertRaises(asyncio.CancelledError):
-            await manual.run_pv(self.execution, 50)
+            await manual.run_pv(self.execution, 50, limits)
         self.assertEqual(manual.pv_limit_states['Sync', 'X'].stop_direction, 1)
 
         samples = iter([
@@ -249,7 +248,7 @@ class SyncPvTest(unittest.IsolatedAsyncioTestCase):
             (16, 0, -1, False),
         ])
         with self.assertRaises(asyncio.CancelledError):
-            await manual.run_pv(self.execution, 50)
+            await manual.run_pv(self.execution, 50, limits)
 
         calls = self.devices.motion.request.await_args_list
         self.assertEqual(calls[:2], [call('system/axes/status'),
@@ -262,9 +261,18 @@ class SyncPvTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_sync_does_not_send_velocity_with_unconfirmed_physical_deceleration(self):
         self.devices.motion = Mock(request=AsyncMock(side_effect=[self.status, {'value': 0}]))
-        manual = ManualController(self.devices, AsyncMock(), 0.5)
 
         with self.assertRaisesRegex(RuntimeError, '실제 X.*감속값'):
-            await manual.run_pv(self.execution, 50)
+            await self.devices.read_pv_limits(('X',), 'Sync')
 
         self.assertEqual(self.devices.motion.request.await_count, 2)
+
+    async def test_sync_checks_virtual_axis_pv_support_before_sending_velocity(self):
+        metadata = self.status['axis_metadata']
+        status = self.status | {'axis_metadata': [metadata[0] | {'pv_allowed': False}, metadata[1]]}
+        self.devices.motion = Mock(request=AsyncMock(return_value=status))
+
+        with self.assertRaisesRegex(RuntimeError, '가상 X.*PV 지원'):
+            await self.devices.read_pv_limits(('X',), 'Sync')
+
+        self.devices.motion.request.assert_awaited_once_with('system/axes/status')

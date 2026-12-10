@@ -20,12 +20,13 @@ HMI_CONNECTION_REPLACED = 4001
 
 
 class Command(BaseModel):
-    action: Literal['authority', 'enable', 'disable', 'disable_all', 'home', 'pp', 'jog', 'jog_speed', 'loader',
+    action: Literal['authority', 'enable', 'disable', 'disable_all', 'home', 'axis_mode', 'pp', 'jog', 'jog_speed', 'loader',
                     'stop', 'initialize', 'recover', 'source', 'pendant_setup', 'target_mode',
                     'restart_server', 'restart_server_recovery']
     enabled: bool | None = None
     direction: Literal['positive', 'negative'] | None = None
     jog_speed: Literal['slow', 'fast'] | None = None
+    axis_mode: Literal['pp', 'pv'] | None = None
     loader_direction: Literal['initial', 'opposite'] | None = None
     loader_name: str | None = Field(default=None, min_length=1, max_length=80)
     positions: dict[Axis, FiniteFloat] | None = None
@@ -102,7 +103,7 @@ async def command(payload: Command, request: Request):
         else:
             fields = {
                 'authority': ('enabled',), 'jog': ('direction', 'hold'),
-                'pp': ('positions',),
+                'axis_mode': ('axis_mode',), 'pp': ('positions',),
             }.get(payload.action, ())
             data = {name: getattr(payload, name) for name in fields}
             if any(value is None for value in data.values()):

@@ -105,9 +105,12 @@
           <div id="axes"></div>
           <div class="actions axis-footer">
             <button id="enable-all" type="button" disabled>전체 Servo On</button>
-            <button id="pp" disabled>선택 축 PP 실행</button>
+            <button id="pp" type="submit" disabled>목표로 이동</button>
           </div>
-          <p id="pp-speed-hint" class="reading-context" role="status" hidden>축별 PP 속도를 적용하려면 DT Demo를 재시작하세요.</p>
+          <div class="axis-hints">
+            <p id="pp-speed-hint" class="reading-context" role="status" hidden>축별 PP 속도를 적용하려면 DT Demo를 재시작하세요.</p>
+            <p id="pp-mode-hint" class="reading-context" role="status" hidden></p>
+          </div>
         </form>
       </section>
       <section class="panel" id="loader-panel" aria-labelledby="loader-heading" hidden>
