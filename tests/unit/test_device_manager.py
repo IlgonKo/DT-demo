@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import AsyncMock, Mock, call, patch
 
 from orchestrator.core.system_controller import CommandRejected, SystemController
-from orchestrator.devices.device_manager import DeviceManager
+from orchestrator.devices.device_manager import AxisLimits, DeviceManager
 from orchestrator.interfaces.motion_server.client import MotionRejected
 from orchestrator.interfaces.pendant.input import PendantInteraction
 from orchestrator.operations.manual_controller import Execution
@@ -643,12 +643,10 @@ class SyncRoutingTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.controller.snapshot()['pendant_pv_max_speed'], 2.5)
         self.controller.dispatch('enable', 'Pendant', axes=('X', 'Y', 'Z'))
         await self.wait_for_request('system/axes/enable')
-        self.feed()
+        self.feed(mode_displays=[3] * 6)
         await self.controller.task
         self.devices.motion.request.reset_mock()
         self.controller.dispatch('pv', 'Pendant', inputs={'X': 1, 'Y': -0.5, 'Z': 0})
-        await asyncio.sleep(0)
-        self.feed(mode_displays=[3] * 6)
         await self.wait_for_request('system/axes/stop')
         self.assertNotIn('system/axis/mode', [request.args[0] for request in self.devices.motion.request.await_args_list])
         velocity_requests = [request for request in self.devices.motion.request.await_args_list
@@ -660,6 +658,58 @@ class SyncRoutingTest(unittest.IsolatedAsyncioTestCase):
         await self.controller.task
         self.assertEqual(self.controller.state, 'Fault')
         self.assertIn('axis 5 velocity limit exceeded', self.controller.fault)
+
+    async def test_pendant_pv_switches_only_non_pv_targets_and_waits_for_all(self):
+        controller = self.controller
+        server = self.devices.motion.request
+        self.devices.command_timeout = 0.25
+        self.feed(statuswords=[0x23] * 6)
+        controller.change_target_mode('Sync')
+        controller.change_source('Pendant')
+        controller.change_pendant(mode='Multi', source='Pendant')
+        controller.pv_limits = dict.fromkeys(('X', 'Y', 'Z'), AxisLimits(-100, 100, 80, 1000))
+        self.feed(mode_displays=[3, 3, 1, 3, 1, 3])
+
+        async def strict_server(command, **fields):
+            if command == 'system/axes/move_vel' and any(
+                axis.mode_display != 3 for axis in self.devices.axis_states(('X', 'Y', 'Z'), 'Sync').values()
+            ):
+                raise MotionRejected('PV mode required')
+            return {}
+
+        server.side_effect = strict_server
+        controller.dispatch('pv', 'Pendant', inputs={'X': 1, 'Y': 0, 'Z': 0})
+        await self.wait_for_request('system/axis/mode')
+        transitions = [call('system/axis/mode', axis=2, mode='pv'), call('system/axis/mode', axis=4, mode='pv')]
+        self.assertEqual(server.await_args_list, transitions)
+        self.feed(mode_displays=[3, 3, 3, 3, 1, 3])
+        await asyncio.sleep(0)
+        self.assertEqual(server.await_args_list, transitions)
+        self.feed(mode_displays=[3] * 6)
+        await self.wait_for_request('system/axes/move_vel')
+        self.assertEqual(server.await_args_list, transitions + [
+            call('system/axes/move_vel', axes=[2, 0, 1, 5, 3, 4], velocities=[1, 0, 0, 1, 0, 0]),
+        ])
+
+    async def test_pendant_pv_stops_without_velocity_if_mode_cannot_be_confirmed(self):
+        controller = self.controller
+        server = self.devices.motion.request
+        self.devices.command_timeout = 0.08
+        self.feed(statuswords=[0x23] * 6)
+        controller.change_source('Pendant')
+        controller.change_pendant(mode='Multi', source='Pendant')
+        self.feed(mode_displays=[3, 1, 3, 1, 1, 1])
+        controller.pv_limits = dict.fromkeys(('X', 'Y', 'Z'), AxisLimits(-100, 100, 80, 1000))
+
+        controller.dispatch('pv', 'Pendant', inputs={'X': 1, 'Y': 0, 'Z': 0})
+        await self.wait_for_request('system/axes/stop')
+        self.assertEqual(server.await_args_list, [
+            call('system/axis/mode', axis=1, mode='pv'), call('system/axes/stop', axes=[2, 0, 1]),
+        ])
+        self.feed(mode_displays=[3, 1, 3, 1, 1, 1])
+        await controller.task
+        self.assertEqual(controller.state, 'Fault')
+        self.assertIn('PV 모드 전환 확인 시간 초과', controller.fault)
 
     async def test_pendant_pv_prepares_once_at_servo_on_and_handles_neutral_within_the_same_execution(self):
         async def request(command, **fields):
@@ -702,33 +752,32 @@ class SyncRoutingTest(unittest.IsolatedAsyncioTestCase):
             call('system/axes/enable', axes=[2, 0, 1, 5, 3, 4]),
         ]
         self.assertEqual(server.await_args_list, preparation_requests)
-        self.feed()
+        pv_displays = [3] * 6
+        self.feed(mode_displays=pv_displays)
         await controller.task
         server.reset_mock()
 
         sample((1.0, 0.0, 0.0))
-        await asyncio.sleep(0)
-        self.feed()
         await wait_for_velocities(1)
         execution = controller.execution
         moving = [0x127] * 6
 
         sample()
         sample((0.0, 1.0, 0.0))
-        self.feed(statuswords=moving)
+        self.feed(statuswords=moving, mode_displays=pv_displays)
         await wait_for_velocities(2)
-        self.feed(statuswords=moving)
+        self.feed(statuswords=moving, mode_displays=pv_displays)
         await wait_for_velocities(3)
         self.assertIs(controller.execution, execution)
 
         sample()
-        self.feed(statuswords=moving)
+        self.feed(statuswords=moving, mode_displays=pv_displays)
         await wait_for_velocities(4)
-        self.feed(statuswords=moving)
+        self.feed(statuswords=moving, mode_displays=pv_displays)
         await asyncio.sleep(0)
         self.assertIs(controller.execution, execution)
         self.assertEqual(controller.state, 'Running')
-        self.feed()
+        self.feed(mode_displays=pv_displays)
         await controller.task
         self.assertEqual(controller.state, 'Ready')
         self.assertEqual(velocities(), [[1, 0, 0, 1, 0, 0], [0] * 6, [0, 1, 0, 0, 1, 0], [0] * 6])
@@ -737,8 +786,6 @@ class SyncRoutingTest(unittest.IsolatedAsyncioTestCase):
         sample((0.0, 0.0, 1.0))
         self.assertIsNot(controller.execution, execution)
         self.assertEqual(controller.execution.action, 'pv')
-        await asyncio.sleep(0)
-        self.feed()
         await wait_for_velocities(5)
         self.assertTrue(all(entry.args[0] == 'system/axes/move_vel' for entry in server.await_args_list))
         sample(trigger=False)

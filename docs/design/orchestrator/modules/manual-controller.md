@@ -28,7 +28,9 @@ Trigger 누름·해제는 Servo On/Off에 직접 연결한다. Manual Controller
 
 다축 PV의 축별 요청 속도는 정규화된 스틱 입력에 `DT_PV_SPEED_MM_S`와 선택 배율을 곱해 계산한다. `DT_PV_SPEED_MM_S`는 100% 기준 속도이며 기본값은 10 mm/s다. 기본 설정에서 스틱을 끝까지 밀었을 때의 축당 최대 요청 속도는 단계별로 0.5, 1, 2.5, 5, 10 mm/s다. DT에서는 이 요청에 기존 거리·장치 한계를 적용한다.
 
-다축 PV의 L2 Servo On 처리 중 Device Manager가 대상 축의 PV 지원과 속도 단위, 위치 한계와 감속값을 한 번 확인한다. Servo On이 유지되는 동안 Manual Controller는 이 설정과 최신 위치·속도 피드백으로 `move_vel`을 계산한다. Motion Server가 이 지령으로 필요한 PV 모드 전환과 피드백 확인을 처리한다. [DT-TD-006](../../../TD/details/TD-006-redundant-pv-mode-request.md)
+다축 PV의 L2 Servo On 처리 중 Device Manager가 대상 축의 PV 지원과 속도 단위, 위치 한계와 감속값을 한 번 확인한다. Servo On이 유지되는 동안 Manual Controller는 이 설정과 최신 위치·속도 피드백으로 `move_vel`을 계산한다.
+
+스틱 입력으로 다축 PV를 시작할 때 Manual Controller는 대상 축의 Mode Display를 확인한다. DT는 가상축, Sync는 실제·가상 축 전체가 대상이다. Device Manager를 통해 PV가 확인되지 않은 축에만 `system/axis/mode`를 보내고, 주기 피드백에서 대상 축 전체의 Mode Display가 PV(3)로 확인된 뒤 `move_vel`을 보낸다. 이미 전체 축이 PV이면 현재 피드백으로 바로 첫 속도 지령을 계산해 보낸다. 전환 거절 또는 확인 시간 초과 시 속도 지령 없이 기존 공통 Stop·Fault 처리로 전환한다. [DT-TD-006](../../../TD/details/TD-006-redundant-pv-mode-request.md)
 
 L2를 유지하면서 모든 스틱을 중립으로 돌리면 PV 0속도를 한 번 보낸다. 정지 확인 전에 신호가 중립을 벗어나면 같은 실행에서 한계 조건을 반영해 속도를 갱신한다. 중립을 유지하면 새 피드백에서 모든 대상 축의 정지를 확인하고 Ready로 복귀한다. 정지 확인에는 기존 Stop 제한 시간을 사용한다.
 
