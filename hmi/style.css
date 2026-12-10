@@ -13,7 +13,7 @@
   --frame-outline: #14374f;
   --content-width: 120rem;
   --gutter: clamp(.75rem, 2.2vw, 2rem);
-  --dock-space: 6rem;
+  --dock-space: 4rem;
   --dock-offset: 0px;
 }
 
@@ -65,7 +65,15 @@ h2 { margin: 0; font-size: 1.2rem; }
 .frame-cell .frame-label { margin-bottom: .22rem; }
 .frame-value, #state { display: inline-flex; align-items: center; min-height: 2.5rem; }
 .frame-client { grid-area: client; align-self: start; justify-self: end; white-space: nowrap; }
-#state { padding-inline: .65rem; border-radius: .4rem; background: var(--frame-outline); color: #fff; }
+#state {
+  inline-size: 6rem;
+  justify-content: center;
+  padding-inline: .65rem;
+  border-radius: .4rem;
+  background: var(--frame-outline);
+  color: #fff;
+  white-space: nowrap;
+}
 #state[data-state="Ready"] { background: #215a48; color: #d0f7e2; }
 #state[data-state="Fault"] { background: #78293a; color: #fff2f3; }
 .segments, .authority-controls { display: flex; align-items: center; gap: .3rem; }
@@ -211,13 +219,19 @@ body[data-page="omniverse"] .workspace {
 .omniverse-workspace {
   display: flex;
   flex-direction: column;
-  height: max(12rem, calc(100dvh - var(--frame-space, 8rem) - var(--dock-space) - var(--dock-offset) - 2 * var(--viewer-gap)));
+  min-height: calc(100dvh - var(--frame-space, 8rem) - var(--dock-space) - var(--dock-offset) - 2 * var(--viewer-gap));
 }
-.omniverse-workspace .workspace-heading { align-items: center; margin-bottom: var(--viewer-gap); }
+.omniverse-workspace .workspace-heading {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  margin-bottom: var(--viewer-gap);
+}
+#omniverse-pendant-settings { min-width: 0; }
 #omniverse-reload { margin-inline-start: auto; min-height: 2.6rem; }
 .omniverse-stage {
   flex: 1;
-  min-height: 0;
+  min-height: 12rem;
   position: relative;
   overflow: hidden;
   display: grid;
@@ -364,25 +378,33 @@ dialog::backdrop { background: rgb(23 43 59 / 50%); }
 }
 
 .command-inner {
+  --command-side-size: min(19.5rem, 42%);
   display: grid;
+  grid-template-columns: var(--command-side-size) minmax(0, 1fr) var(--command-side-size);
   align-items: center;
-  gap: .55rem 1rem;
+  gap: .65rem;
   padding-block: .5rem;
 }
 
-.common-actions { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto auto; gap: .45rem; }
-#recover { grid-column: 4; }
-#system-summary[data-tone="good"],
-.command-feedback:not(:has(p:not(:empty):not([hidden]):not(#system-summary[data-tone="good"]))) {
-  display: none;
-}
-[data-dock-raised] .command-feedback { max-height: 2.1rem; }
+.common-actions { display: flex; gap: .45rem; }
+.command-recovery { justify-content: flex-end; }
+#system-summary[data-tone="good"] { display: none; }
+[data-dock-raised] .command-feedback { block-size: 2.1rem; }
 [data-dock-raised] .command-bar { padding-bottom: 0; }
 .command-bar .stop { min-width: 9.5rem; border-color: #fff2f3; background: var(--red); color: #fff; font-weight: 750; }
-.command-feedback { min-width: 0; max-height: 4.3rem; overflow: auto; font-size: .88rem; }
-.command-feedback p { margin: 0; overflow-wrap: anywhere; }
+.command-feedback {
+  display: flex;
+  flex-direction: column;
+  justify-content: safe center;
+  min-width: 0;
+  block-size: 3rem;
+  overflow: auto;
+  font-size: .88rem;
+  text-align: center;
+}
+.command-feedback p { flex: none; margin: 0; overflow-wrap: anywhere; }
 .command-feedback p:empty { display: none; }
-#fault:not(:empty) { width: fit-content; padding: .1rem .4rem; border-radius: .3rem; background: #fff2f3; color: #78293a; font-weight: 700; }
+#fault:not(:empty) { align-self: center; max-width: 100%; padding: .1rem .4rem; border-radius: .3rem; background: #fff2f3; color: #78293a; font-weight: 700; }
 
 @media (min-width: 64rem) {
   .workspace-page .panel { padding: .8rem 1rem; }
@@ -440,7 +462,7 @@ dialog::backdrop { background: rgb(23 43 59 / 50%); }
 }
 
 @media (max-width: 47.999rem) {
-  :root { --dock-space: 8rem; }
+  :root { --dock-space: 7rem; }
   html[data-dock-raised] { scroll-padding-top: .75rem; }
   [data-dock-raised] .fixed-frame { position: static; }
   .page-header .frame-inner {
@@ -450,10 +472,10 @@ dialog::backdrop { background: rgb(23 43 59 / 50%); }
   }
   .frame-brand h1 { font-size: 1.1rem; }
   .frame-logo { padding: .34rem .4rem; }
-  .frame-logo img { width: 3.7rem; }
+  .frame-logo img { width: clamp(3.25rem, 16vw, 3.7rem); }
   .frame-system { border: 0; padding: 0; }
   .frame-system .frame-label { display: none; }
-  #state { min-height: 2rem; padding-inline: .4rem; }
+  #state { inline-size: 4.75rem; min-height: 2rem; padding-inline: .4rem; }
   .frame-statuses { gap: .3rem .45rem; }
   .frame-client { align-self: center; font-size: .82rem; }
   .frame-cell { padding-inline: 0 .35rem; border: 0; }
@@ -515,10 +537,17 @@ dialog::backdrop { background: rgb(23 43 59 / 50%); }
   .manual-input-panel .mode-controls { width: 100%; }
   .mode-field { display: grid; align-self: start; gap: .2rem; }
 
-  .common-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .35rem; }
-  #recover { grid-column: auto; }
-  .command-bar .common-actions button { min-width: 0; padding-inline: .25rem; font-size: .88rem; }
-  [data-dock-raised] .command-bar :is(#initialize, #recover) { display: none; }
+  .omniverse-workspace .workspace-heading { grid-template-columns: minmax(0, 1fr) auto; }
+  #omniverse-pendant-settings { grid-area: 2 / 1 / 3 / -1; }
+  #omniverse-reload { grid-area: 1 / 2; }
+
+  .command-inner { --command-side-size: clamp(6rem, 28%, 9.5rem); gap: .35rem; }
+  .common-actions { display: grid; grid-template-columns: minmax(0, 1fr); gap: .35rem; }
+  .command-bar .common-actions button { min-width: 0; min-height: 2.75rem; padding: .3rem .25rem; font-size: .85rem; line-height: 1.15; }
+  .command-feedback { block-size: 4.75rem; }
+  [data-dock-raised] .command-inner { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+  [data-dock-raised] .command-motion { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  [data-dock-raised] .command-recovery { display: none; }
 }
 
 @media (max-width: 44.999rem) {

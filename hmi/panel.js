@@ -6,6 +6,7 @@ const axisModeLabels = {'-3': 'Jog', 1: 'PP', 3: 'PV', 6: 'Homing', 8: 'CSP'};
 const sideLabels = {virtual: '가상', physical: '실제'};
 const sides = ['physical', 'virtual'];
 const manual = find('manual-control');
+const pendantControls = find('pendant-controls');
 const compact = matchMedia('(max-width: 47.999rem)');
 const numericInput = '#move input.target, .parameter-value input';
 const panelTabs = document.querySelectorAll('[data-panel-tab]');
@@ -22,7 +23,7 @@ const speedFormat = new Intl.NumberFormat('ko-KR', {maximumFractionDigits: 4});
 let snapshot;
 let lastFrame = 0;
 let lastReceivedAt;
-let lastServerNotice;
+let faultRecoveryRevision = 0;
 let fresh = false;
 let hold;
 let jogSpeedPending = false;
@@ -164,12 +165,15 @@ function ownsControls() {
 }
 
 async function send(action, fields = {}) {
+  const recoveryRevision = faultRecoveryRevision;
   try {
     await post('/api/command', {action, ...fields});
-    find('notice').textContent = '요청 접수';
+    if (recoveryRevision === faultRecoveryRevision) find('notice').textContent = '요청 접수';
     return true;
   } catch (error) {
-    find('notice').textContent = error instanceof TypeError ? '접수 여부 미확인' : error.message;
+    if (recoveryRevision === faultRecoveryRevision) {
+      find('notice').textContent = error instanceof TypeError ? '접수 여부 미확인' : error.message;
+    }
     return false;
   }
 }
@@ -181,6 +185,8 @@ function showPage() {
   setViewMenu(false);
   document.body.dataset.page = page;
   for (const id of pages) find(id).hidden = id !== page;
+  const pendantSettings = find(page === 'omniverse' ? 'omniverse-pendant-settings' : 'manual-pendant-settings');
+  if (pendantControls.parentElement !== pendantSettings) pendantSettings.append(pendantControls);
   document.querySelectorAll('.views a').forEach((link) => {
     if (link.hash === `#${page}`) {
       link.setAttribute('aria-current', 'page');
@@ -606,12 +612,13 @@ function renderPendantStatus(ready) {
   const mode = snapshot.pendant_mode;
   const status = find('pendant-status');
   const pendantSelected = snapshot.source?.startsWith('Pendant ');
+  const page = document.body.dataset.page;
   find('pendant-mode').value = mode;
   find('pendant-axis').value = snapshot.pendant_axis;
   find('pendant-mode').disabled = !ready;
   find('pendant-axis').disabled = !ready || mode !== 'Single';
   status.hidden = !pendantSelected;
-  const text = [pendantModes[mode]];
+  const text = page === 'omniverse' ? [] : [pendantModes[mode]];
   const speedValue = find('pendant-speed-value');
   const {pendant_pv_scale: scale, pendant_pv_max_speed: maxSpeed} = snapshot;
   let speed = '—';
@@ -621,7 +628,7 @@ function renderPendantStatus(ready) {
     const setting = speedFormat.format(scale * 100) + '%';
     const limit = speedFormat.format(maxSpeed) + ' mm/s';
     speed = setting + ' · ' + limit;
-    if (document.body.dataset.page !== 'manual-control') text.push(setting, '축당 최대 요청 ' + limit);
+    if (page !== 'manual-control' && page !== 'omniverse') text.push(setting, '축당 최대 요청 ' + limit);
   }
   find('pendant-speed-setting').hidden = mode !== 'Single' && mode !== 'Multi';
   if (speedValue.value !== speed) speedValue.value = speed;
@@ -807,6 +814,14 @@ function recordEvent(title, detail) {
 }
 
 function observeSnapshot(previous, next) {
+  const faultCleared = (previous?.fault || previous?.state === 'Fault') && !next.fault && next.state !== 'Fault';
+  if (faultCleared) faultRecoveryRevision++;
+  const noticeChanged = next.notice !== previous?.notice;
+  if (faultCleared || noticeChanged) {
+    const notice = find('notice');
+    notice.textContent = noticeChanged ? next.notice ?? '' : '';
+    delete notice.dataset.tone;
+  }
   if (!previous || !fresh) recordEvent(previous ? 'HMI 상태 갱신 재개' : 'HMI 상태 수신 시작');
   if (previous?.connected !== next.connected) {
     recordEvent(next.connected ? 'Motion Server 연결' : 'Motion Server 단절');
@@ -909,10 +924,6 @@ function render() {
   showTone(find('fault'), snapshot.fault || '', 'error');
   find('system-summary').hidden = fresh && Boolean(snapshot.fault);
   showTone(find('system-summary'), fresh ? 'Fault 없음' : '상태 갱신 중단', fresh ? 'good' : 'warning');
-  if (snapshot.notice && snapshot.notice !== lastServerNotice) {
-    find('notice').textContent = snapshot.notice;
-  }
-  lastServerNotice = snapshot.notice;
   renderPendantStatus(ready && hmi);
   const entries = Object.entries(snapshot.pv);
   find('pv').hidden = !entries.length;
@@ -983,7 +994,8 @@ function render() {
   find('release').hidden = !snapshot.authority;
   find('initialize').disabled = !fresh ||
     ['initialize', 'restart_server', 'restart_server_recovery'].includes(snapshot.activity);
-  find('recover').disabled = !fresh || snapshot.state !== 'Fault' || Boolean(snapshot.activity);
+  find('recover').disabled = !fresh || !snapshot.connected || Boolean(snapshot.activity) ||
+    !(snapshot.state === 'Fault' || snapshot.warning_reset_available);
 }
 
 function renderAxisFeedback(row, physical, virtual, sync) {

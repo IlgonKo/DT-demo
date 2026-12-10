@@ -170,6 +170,48 @@ class SyncRoutingTest(unittest.IsolatedAsyncioTestCase):
         await self.wait_for_request('system/axes/enable')
         self.devices.motion.request.assert_awaited_with('system/axes/enable', axes=[2])
 
+    async def test_ready_warning_reset_reaches_only_real_z_in_dt_mode(self):
+        self.feed(statuswords=[0x23] * 4 + [0xA7, 0x23])
+        self.controller.set_operator(None)
+        self.assertEqual(self.controller.state, 'Ready')
+        self.assertTrue(self.controller.snapshot()['warning_reset_available'])
+
+        self.controller.dispatch('recover')
+        await self.wait_for_request('system/axes/fault_reset')
+        self.devices.motion.request.assert_awaited_once_with('system/axes/fault_reset', axes=[4])
+        self.assertFalse(self.controller.task.done())
+        self.feed(statuswords=[0x23] * 6)
+        await self.controller.task
+        self.assertEqual(self.controller.state, 'Ready')
+        self.assertFalse(self.controller.snapshot()['warning_reset_available'])
+        self.assertEqual(self.controller.notice, 'Warning 해제 확인 실제 Z')
+
+    async def test_ready_warning_reset_rejects_moving_or_unavailable_targets(self):
+        for feedback in ({'statuswords': [0x23] * 6},
+                         {'statuswords': [0x23] * 5 + [0x1A7]},
+                         {'statuswords': [0x23] * 5 + [0xA7], 'positions': [0] * 5},
+                         {'statuswords': [0x23] * 5 + [0xA7], 'authority': False}):
+            with self.subTest(feedback=feedback):
+                self.feed(**feedback)
+                self.assertFalse(self.controller.snapshot()['warning_reset_available'])
+                with self.assertRaises(CommandRejected):
+                    self.controller.dispatch('recover')
+        self.devices.motion.request.assert_not_awaited()
+
+    async def test_warning_still_present_after_reset_does_not_create_a_fault(self):
+        words = [0x23] * 4 + [0xA7, 0x23]
+        self.feed(statuswords=words)
+        execution = Execution('warning_reset', 'Pendant')
+        self.controller.execution = execution
+        deadline = asyncio.get_running_loop().time() + 0.15
+        self.controller.task = asyncio.create_task(self.controller.execute(execution, {}, deadline))
+        await self.wait_for_request('system/axes/fault_reset')
+        self.feed(statuswords=words)
+        await self.controller.task
+        self.assertEqual(self.controller.state, 'Ready')
+        self.assertIsNone(self.controller.fault)
+        self.assertEqual(self.controller.notice, 'Warning 해제 미확인 실제 Z')
+
     async def test_sync_fault_reset_includes_axis_with_latched_diagnostic_and_resets_only_faulted_axes(self):
         metadata = {'code': 'AXIS_DRIVE_FAULT', 'level': 'fault'}
 
@@ -195,6 +237,16 @@ class SyncRoutingTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.controller.state, 'Ready')
         self.assertEqual(self.controller.target_mode, 'Sync')
         self.assertIn('Fault 해제 확인 가상 Y, 실제 X', self.controller.notice)
+
+    async def test_fault_reset_also_sends_to_stopped_warning_axes(self):
+        self.feed(statuswords=[0x08, 0x1A7, 0x23, 0x23, 0xA7, 0x23])
+        self.assertEqual(self.controller.state, 'Fault')
+        self.controller.dispatch('recover')
+        await self.wait_for_request('system/axes/fault_reset')
+        self.devices.motion.request.assert_awaited_once_with('system/axes/fault_reset', axes=[0, 4])
+        self.feed(statuswords=[0x23] * 6)
+        await self.controller.task
+        self.assertEqual(self.controller.state, 'Ready')
 
     async def test_fault_reset_preserves_fault_and_distinguishes_a_partial_clear(self):
         self.feed(statuswords=[0x08] + [0x23] * 4 + [0x08])

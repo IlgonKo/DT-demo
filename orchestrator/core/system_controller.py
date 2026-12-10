@@ -447,6 +447,15 @@ class SystemController:
             raise CommandRejected('Motion Server 연결이 필요합니다.')
         if self.execution:
             raise CommandRejected('다른 동작이 실행 중입니다.')
+        if action == 'recover' and self.state == 'Ready':
+            if not self.devices.process_data_valid:
+                raise CommandRejected('Warning 해제에 유효한 장치 피드백이 필요합니다.')
+            if not self.devices.authority:
+                raise CommandRejected('축 Warning 해제에 제어권이 필요합니다.')
+            if not self.devices.stopped_warning_axes():
+                raise CommandRejected('정지 상태에서 해제할 축 Warning을 확인하세요.')
+            self.start(Execution('warning_reset', source, target_mode=mode), {})
+            return
         loaders = ()
         if action == 'loader':
             name = data.get('loader_name')
@@ -598,7 +607,9 @@ class SystemController:
 
     def start(self, execution, data):
         self.notice = None
-        if execution.action in SERVER_RESTART_ACTIONS | PARAMETER_WRITES | {'enable', 'disable', 'initialize', 'recover'}:
+        if execution.action in SERVER_RESTART_ACTIONS | PARAMETER_WRITES | {
+            'enable', 'disable', 'initialize', 'recover', 'warning_reset',
+        }:
             self.pv_limits = None
         self.execution = execution
         now = asyncio.get_running_loop().time()
@@ -625,13 +636,15 @@ class SystemController:
                     self.execution = None
             return
         try:
-            async with asyncio.timeout_at(None if action == 'recover' else deadline):
+            async with asyncio.timeout_at(None if action in {'recover', 'warning_reset'} else deadline):
                 if action == 'initialize':
                     await self.run_initialization(execution)
                 elif action in {'stop', 'disable'}:
                     await self.execute_stop(execution)
                 elif action == 'recover':
                     await self.run_recovery(execution, deadline)
+                elif action == 'warning_reset':
+                    await self.run_warning_reset(deadline)
                 else:
                     await self.execute_axes_or_manual(execution, data)
         except asyncio.CancelledError:
@@ -919,6 +932,28 @@ class SystemController:
         else:
             await self.manual.execute(execution, data)
 
+    async def run_warning_reset(self, deadline):
+        if self.state != 'Ready' or not self.devices.process_data_valid or not self.devices.authority:
+            raise MotionRejected('Warning 해제에 Ready 상태, 유효한 피드백 및 제어권이 필요합니다.')
+        targets = self.devices.stopped_warning_axes()
+        if not targets:
+            raise MotionRejected('정지 상태에서 해제할 축 Warning을 확인하세요.')
+        labels = ', '.join(target_label(target.side, target.name) for target in targets)
+
+        def warnings_cleared(_):
+            return all(
+                (axis := self.devices.axis_feedback[target.side].get(target.name)) is not None
+                and not axis.warning and not axis.fault and not axis.moving for target in targets
+            )
+
+        try:
+            async with asyncio.timeout_at(deadline):
+                await self.devices.command_axis_group('fault_reset', targets)
+                await self.wait_feedback((), warnings_cleared)
+        except TimeoutError as error:
+            raise MotionRejected(f'Warning 해제 미확인 {labels}') from error
+        self.notice = f'Warning 해제 확인 {labels}'
+
     async def run_recovery(self, execution, deadline):
         def target_state(target):
             return self.devices.axis_feedback[target.side].get(target.name)
@@ -945,8 +980,10 @@ class SystemController:
                 if selected and not self.devices.authority:
                     raise RuntimeError('축 Fault 해제에 제어권이 필요합니다.')
                 after = self.devices.version
-                if selected:
-                    await self.devices.command_axis_group('fault_reset', selected)
+                warning_targets = self.devices.stopped_warning_axes() if self.devices.authority else ()
+                reset_targets = tuple(dict.fromkeys((*selected, *warning_targets)))
+                if reset_targets:
+                    await self.devices.command_axis_group('fault_reset', reset_targets)
                     after = self.devices.version
                 await self.wait_feedback((), axes_recovered, after=after, target_mode=execution.target_mode)
                 remaining = await self.devices.read_drive_fault_indices()
@@ -1115,6 +1152,8 @@ class SystemController:
             'hmi_sources': [source for source in self.connected_sources if source.startswith('HMI ')],
             'pendant_sources': {source: source in self.connected_sources for source in PENDANT_SOURCES},
             'authority': self.devices.authority, 'fault': self.fault,
+            'warning_reset_available': (self.state == 'Ready' and self.devices.authority
+                                        and bool(self.devices.stopped_warning_axes())),
             'notice': self.notice, 'activity': self.execution.action if self.execution else None,
             'pendant_connected': self.pendant_connected,
             'pendant_input_neutral': self.pendant_input_neutral,

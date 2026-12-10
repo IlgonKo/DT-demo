@@ -84,7 +84,7 @@ Diagnostics의 명시적 Motion Server 재시작에도 계획된 단절 정책�
 
 M2에서는 Omniverse 충돌을 Omniverse Interface에서 받아 모드별 Stop·취소·Fault로 처리한다. 충돌 해소용 단축 Jog 예외는 기존 사양을 따른다. Fault 해제는 원인 해소, 필요한 장치 Reset, 사용자 확인, 정지·준비 확인 후 Ready로 전환한다. 충돌 해소 메시지로 자동 전환하거나 운전을 재개하지 않는다.
 
-HMI와 Pendant의 축 Fault Reset은 System Controller가 공통으로 처리한다. DT/Sync에 관계없이 유효한 피드백의 Statusword B3 또는 Motion Server의 축별 드라이브 Fault 진단에서 확인된 매핑 축을 Device Manager를 통해 Reset한다. 전송 전 제어권과 대상 피드백을 확인하고, 새 피드백과 진단으로 해제된 축과 미확인 축을 구분한다. 일반 운전 지령은 현재 DT/Sync 운전 대상에 전달한다.
+HMI와 Pendant의 축 Fault Reset은 System Controller가 공통으로 처리한다. DT/Sync에 관계없이 유효한 피드백의 Statusword B3 또는 Motion Server의 축별 드라이브 Fault 진단에서 확인된 매핑 축을 Device Manager를 통해 Reset한다. 유효한 피드백에서 Statusword B7이 켜져 있고 정지한 매핑 축도 Reset 대상이다. Ready에서는 다른 동작이 없고 Motion Server 제어권을 보유할 때 Warning 해제를 요청할 수 있다. Fault 복구는 새 피드백과 진단으로 해제된 축과 미확인 축을 구분한다. Ready에서 요청한 Warning 해제는 새 피드백의 B7로 확인하며, Warning이 남으면 해제 미확인 메시지를 표시한다. 일반 운전 지령은 현재 DT/Sync 운전 대상에 전달한다.
 
 Loader의 Load/Unload 지령을 제한 시간 내 완료하지 못하면 Fault로 전환한다. 양단 센서 OFF는 끝단 미감지로 표시한다. Fault 해제 시 유효한 피드백에서 정지 미확인 Loader의 두 밸브 출력이 모두 OFF이고 다른 Fault 원인이 해소됐으면, 끝단 미감지 상태에서도 Ready로 복귀한다. Ready에서는 현재 DT/Sync 모드의 일반 운전이 가능하며 작업자가 새 Load 또는 Unload 지령으로 끝단에 복귀시킬 수 있다.
 

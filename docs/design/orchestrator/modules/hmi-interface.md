@@ -25,6 +25,7 @@ DT Demo 시작 시 공통 프레임에 `조작권 없음`을 표시한다. HMI�
 운전 모드 변경, Device Setup의 설정 적용·저장, Motion Server 계획 재시작 등 관리 명령은 조작권을 가진 HMI에서만 활성화한다. 조회와 조작권 선택은 연결된 HMI에서 유지한다. 공통 Stop은 기존 접수 조건을 따른다.
 
 Fault Reset, 초기화와 Motion Server 복구 재시작은 조작권이 없어도 각 기능의 기존 조건을 만족하면 요청할 수 있다.
+Ready에서도 정지한 매핑 축에 Warning이 있고 Motion Server 제어권을 보유하면 공통 프레임의 Fault 해제 버튼을 사용할 수 있다.
 
 ## 상태 전송과 재연결
 
@@ -40,11 +41,13 @@ Galaxy Tab S8 Ultra(2960×1848) 가로 화면을 기준으로 하나의 반응�
 
 | 고정 영역 | 표시·조작 |
 |---|---|
-| 상단 상태 및 모드 | 시스템 상태·Fault 요약, HMI 상태 갱신과 Motion Server 연결, Motion Server 제어권 및 획득·반납. Target Mode(DT/Sync)와 Operation Mode(Manual/Auto)를 분리해 표시하고 명시적으로 변경을 요청한다. Manual에서는 HMI 번호 또는 Pendant 번호로 조작권을 표시·전환하고, Auto에서는 Sequencer를 표시한다. |
+| 상단 상태 및 모드 | 시스템 상태·Fault 요약, HMI 상태 갱신과 Motion Server 연결, Motion Server 제어권 및 획득·반납. 시스템 상태 표시 너비를 고정해 상태 전환 중에도 오른쪽 조작 항목의 위치를 유지한다. Target Mode(DT/Sync)와 Operation Mode(Manual/Auto)를 분리해 표시하고 명시적으로 변경을 요청한다. Manual에서는 HMI 번호 또는 Pendant 번호로 조작권을 표시·전환하고, Auto에서는 Sequencer를 표시한다. |
 | 화면 탐색 | 운전, Recipe, Device Setup, Diagnostics, Omniverse. 운전 화면은 승인된 Manual/Auto 모드에 맞춰 중앙 작업 프레임을 선택한다. 화면 탐색과 운전 모드 변경은 별개의 조작이다. |
-| 하단 공통 조작 | 공통 Stop, 전체 Servo Off, 초기화, Fault 해제와 요청 상태·Fault 사유를 표시한다. 작은 화면에서도 접근할 수 있도록 하단에 유지한다. |
+| 하단 공통 조작 | 왼쪽에는 공통 Stop과 전체 Servo Off, 가운데에는 요청 상태와 Fault 사유, 오른쪽에는 Fault 해제와 초기화를 배치한다. 메시지 유무에 관계없이 같은 높이를 유지하며 긴 메시지는 가운데 영역 안에서 스크롤한다. |
 
 하단 공통 조작의 초기화 버튼은 최신 HMI 상태를 받는 동안 Motion Server 단절 상태에서도 요청할 수 있다. 초기화 작업 중에는 중복 조작을 차단하고 현재 작업과 결과를 표시한다. Motion Server 단절·Fault 또는 초기화가 감지되면 진행 중인 HMI Jog 유지 입력을 해제한다.
+
+상태 피드백에서 Fault 해제를 확인하면 하단의 이전 오류 메시지를 지운다. 같은 피드백에 새 복구 결과가 있으면 해당 결과를 표시한다.
 
 Sync 전환 요청이 거절되면 조건을 충족하지 못한 대상과 사유를 표시한다. 대상은 논리 장치 이름과 실제·가상 구분으로 식별한다.
 
@@ -83,6 +86,8 @@ DT의 **Sync 전환 준비**에는 이동 중인 실제 축과 출력이 남아 
 뷰어는 탭을 열 때 로드하고, **다시 불러오기**는 뷰어 프레임을 재연결한다. 탭에서 벗어나면 영상 연결을 닫는다. 프레임은 상단 HMI 상태와 하단 공통 Stop 사이에 맞춘다. 탭 안에서는 뷰어의 브라우저 전체화면을 제한한다. 뷰어 단절 시에도 HMI 상태 수신과 공통 조작은 각자의 연결을 사용한다.
 
 모든 HMI에서 뷰어의 회전·이동·확대 및 저장 뷰 기능을 사용할 수 있다. 같은 뷰어 포트에 연결된 PC와 태블릿은 카메라 시점과 저장 뷰를 공유한다. 카메라 조작은 장비 운전 조작권과 별개다. Diagnostics의 Omniverse UDP 송신 상태와 제어는 기존 경로를 사용한다.
+
+Omniverse 제목 옆에서 Manual Control과 같은 Pendant 모드, 단축 대상, Loader 선택, 설정 속도를 표시한다. 좁은 화면에서는 설정을 제목 아래에 배치한다. 설정 변경은 Manual Control과 동일한 조작권·Ready 조건을 적용한다.
 
 ## Diagnostics의 Motion Server 재시작
 

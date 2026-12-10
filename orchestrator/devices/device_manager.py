@@ -57,6 +57,10 @@ class AxisState:
     def fault(self):
         return bool(self.statusword & 0x0008)
 
+    @property
+    def warning(self):
+        return bool(self.statusword & 0x0080)
+
 
 @dataclass(frozen=True)
 class AxisLimits:
@@ -295,6 +299,13 @@ class DeviceManager:
     def drive_fault_indices(self):
         return {index for index, word in enumerate(self.bus_statuswords)
                 if type(word) is int and 0 <= word <= 0xFFFF and word & 0x0008}
+
+    def stopped_warning_axes(self):
+        return tuple(AxisTarget(side, name, index)
+                     for side, mapping in self.axis_mapping.items()
+                     for name, index in mapping.items()
+                     if (axis := self.axis_feedback[side].get(name)) is not None
+                     and axis.warning and not axis.moving and not axis.fault)
 
     async def read_drive_fault_indices(self):
         if not self.server_fault:

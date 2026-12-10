@@ -258,7 +258,8 @@ class PendantInteraction:
         if 'stop' in pressed:
             self.dispatch(controller, 'stop')
         elif ('fault_reset' in pressed and self.previous_buttons is not None and not stop
-              and selected and connected and controller.state == 'Fault' and not trigger and not self.previous_trigger
+              and selected and connected and controller.state in {'Fault', 'Ready'}
+              and not trigger and not self.previous_trigger
               and all_sticks_neutral):
             self.dispatch(controller, 'recover')
         if not selected or not connected or controller.state in {'Init', 'Fault'}:

@@ -51,7 +51,7 @@ DT Manual 기본 매핑에서 L1은 Loader Unload(초기 끝단), R1은 Load, �
 | State Alignment | △를 새로 누르면 정렬을 요청한다. 기존 State Alignment 접수 조건을 적용한다. |
 | Parameter Sync | D-pad 왼쪽·오른쪽으로 X·Y·Z 대상 축을 순환한다. ×를 누를 때마다 가상 → 실제와 실제 → 가상 방향을 전환한다. △를 짧게 눌러 비교하고 결과 확인 후 △를 1초 이상 눌러 같은 축·방향의 비교 결과를 적용한다. |
 
-State Alignment와 Parameter Sync 모드에서는 스틱 이동과 L2 Servo On을 차단한다. ○ 공통 Stop과 □ Fault Reset은 모든 Pendant 모드에서 공통으로 사용한다. □는 Fault 상태에서 L2를 놓고 조작 스틱을 중립에 둔 뒤 새로 누르면 HMI와 같은 Fault Reset을 요청한다.
+State Alignment와 Parameter Sync 모드에서는 스틱 이동과 L2 Servo On을 차단한다. ○ 공통 Stop과 □ Fault Reset은 모든 Pendant 모드에서 공통으로 사용한다. 조작권을 가진 Pendant에서 L2를 놓고 스틱을 중립에 둔 뒤 □를 새로 누르면 HMI와 같은 Fault Reset을 요청한다. 시스템이 Fault인 경우와 Ready에서 정지한 축에 Warning이 남은 경우에 사용할 수 있다.
 
 HMI에는 현재 Pendant 모드를 표시한다. Parameter Sync 모드에서는 선택한 축과 복사 방향을 항상 표시하고 비교 결과와 적용 상태를 확인할 수 있게 한다. Parameter Save와 PDO 비교는 HMI Device Setup의 별도 조작이다.
 

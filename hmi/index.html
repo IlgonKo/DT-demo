@@ -75,9 +75,9 @@
         <button type="button" data-panel-tab="axes" aria-controls="axes-panel" aria-pressed="true">축</button>
         <button type="button" data-panel-tab="loaders" aria-controls="loader-panel" aria-pressed="false" disabled>Loader</button>
       </div>
-      <section class="panel manual-input-panel" aria-labelledby="pendant-settings-title">
+      <section class="panel manual-input-panel" id="manual-pendant-settings" aria-labelledby="pendant-settings-title">
         <h2 id="pendant-settings-title">Pendant 설정</h2>
-        <div class="mode-controls">
+        <div class="mode-controls" id="pendant-controls">
           <label class="mode-field">Pendant 모드
             <select id="pendant-mode" disabled>
               <option value="Single">단축 Jog</option>
@@ -275,6 +275,7 @@
     <section class="omniverse-workspace" id="omniverse" aria-labelledby="omniverse-title" hidden>
       <div class="workspace-heading">
         <h2 id="omniverse-title">Omniverse</h2>
+        <div id="omniverse-pendant-settings" role="group" aria-label="Pendant 설정"></div>
         <button type="button" id="omniverse-reload" hidden>다시 불러오기</button>
       </div>
       <div class="omniverse-stage" id="omniverse-stage">
@@ -285,6 +286,10 @@
     </div>
     <section class="command-bar" aria-label="공통 조작">
       <div class="command-inner">
+        <div class="common-actions command-motion" role="group" aria-label="정지 조작">
+          <button id="stop" class="stop">공통 Stop</button>
+          <button id="disable" class="servo-off">전체 Servo Off</button>
+        </div>
         <div class="command-feedback">
           <p id="system-summary" class="signal">상태 수신 대기</p>
           <p id="fault" role="alert"></p>
@@ -292,9 +297,7 @@
           <p id="pendant-status" role="status" hidden></p>
           <p id="pv" role="status" hidden></p>
         </div>
-        <div class="actions common-actions">
-          <button id="stop" class="stop">공통 Stop</button>
-          <button id="disable" class="servo-off">전체 Servo Off</button>
+        <div class="common-actions command-recovery" role="group" aria-label="복구 조작">
           <button id="recover" disabled>Fault 해제</button>
           <button id="initialize" disabled>초기화</button>
         </div>
