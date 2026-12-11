@@ -11,5 +11,6 @@ DT Demo의 기술 부채와 후속 검증 상태를 관리한다. 원인, 변경
 | [DT-TD-005](details/TD-005-sync-entry-physical-stop.md) | DT 모드에서 정지 미확인 실제 Loader 또는 실제 축을 HMI에서 정지할 수 없어 Sync 전환이 차단된다. | 완료 · 2026-12-08 사용자 수동 시험 확인 |
 | [DT-TD-006](details/TD-006-redundant-pv-mode-request.md) | Pendant PV에서 중복 모드 요청과 스틱 중립 시 Stop이 다음 속도 갱신과 충돌한다. | 완료 · 2026-12-10 명시적 PV 전환 사용자 검증 확인 |
 | [DT-TD-007](details/TD-007-jog-start-fault-stop.md) | Sync Jog 일부 기동 실패 뒤 공통 정지에서 Jog Stop 거절과 추가 Stop이 발생한다. | 구현 · 자동 검증 · Edge 운전 재시험 대기 |
+| [DT-TD-008](details/TD-008-pendant-hidraw-after-edge-reboot.md) | Edge 재부팅 후 DT Demo가 이전 `hidraw` 주요 번호를 허용해 Bluetooth에 연결된 Pendant를 열지 못한다. | 미착수 · 2026-12-11 등록 |
 
 [Orchestrator 개발 계획](../planning/orchestrator-implementation-plan.md)

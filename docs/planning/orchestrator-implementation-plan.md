@@ -1,6 +1,6 @@
 # DT Demo — Orchestrator Implementation Plan
 
-**2026-12-08 · v0.19 · M1 수동 인수 완료**
+**2026-12-11 · v0.20 · M1 인수 후 개선 반영**
 관련 문서: [DT Demo Overall 및 모듈 사양](../design/orchestrator/architecture.md), [Soft ESC Gap Analysis](https://chatgpt.com/space/page_03103215e4088191bbc5aaf06940a026).
 
 ## 1. Milestones
@@ -19,7 +19,7 @@ Omniverse만 별도 담당자. 사용자와 ChatGPT/Codex가 Orchestrator, HMI, 
 
 ## 3. 진행 현황 및 통합 개발 일정
 
-### 3.1 진행 현황 (2026-12-08 기준)
+### 3.1 진행 현황 (2026-12-11 기준)
 
 Soft ESC 기반 패키지는 사용자 확인에 따라 완료로 기록한다. Orchestrator의 상위 구조와 모듈별 운전 사양은 문서화했다. 장치 구성과 외부 인터페이스 계약은 통합 준비에서 확인한다. 기반 패키지 완료와 DT Demo 통합 검증은 각각 기록한다.
 
@@ -41,6 +41,9 @@ Soft ESC 기반 패키지는 사용자 확인에 따라 완료로 기록한다. 
 | DT Demo Docker 전환 | M1 · Edge #1 배포 및 통신 검증 완료 | Windows 선행 시험 후 Ubuntu Edge #1에 `dt-demo`를 배포했다. Windows·갤탭의 HMI LAN 접속, 같은 호스트의 Motion Server TCP·피드백, 운영 주소로의 Omniverse UDP 송신을 확인했다. [Edge 배포 검증](../validation/2026-12-08-m1-linux-multi-pendant.md) |
 | 멀티 Pendant | M1 · Linux 시험 완료 · 사용자 확인 | DualSense 두 대를 장치 ID로 고정했다. 전원을 끈 뒤 연결 순서를 바꿨을 때 `hidraw` 경로가 바뀌어도 같은 컨테이너에서 기존 번호로 복귀했다. 실제 조작 시험의 완료는 사용자가 확인했다. Servo 재인가 시 이전 PV 지령 재적용 문제는 Motion Server TD-052에서 수정·검증했다. [멀티 Pendant 검증](../validation/2026-12-08-m1-linux-multi-pendant.md) |
 | HMI · Pendant 개선 | 구현 · 설정 속도 표시와 이동 햅틱 사용자 시험 완료 | Manual Control의 Pendant 설정에 다축 PV의 선택 비율과 축당 최대 요청 속도를 표시한다. 축·Loader의 유효한 이동 피드백이 유지되는 동안 햅틱을 갱신한다. 사용자가 [구현 커밋 `befe05d`](https://github.com/IlgonKo/DT-demo/commit/befe05d0f105b54cffe781b8f3b55aee2e9ee5da)의 속도 표시와 햅틱 시험 완료를 확인했다. 가상 환경의 HMI↔Pendant 전환 전 Servo Off 검증도 완료했다. [Servo·소스 전환 검증](../validation/2026-12-01-m1-soft-esc-servo-source-switch.md) |
+| HMI 공통 프레임 · Omniverse 탭 | M1 후속 개선 · 사용자 수동 확인 | Omniverse 제목 옆에 Manual Control과 같은 Pendant 설정을 표시한다. 시스템 상태가 바뀌어도 상단 오른쪽 조작 위치를 유지한다. 하단은 높이를 고정하고 버튼을 수직 중앙, 메시지를 바 가운데에 배치한다. Fault 해제를 확인하면 이전 오류를 지우고 새 복구 결과를 표시한다. [HMI 사양](../design/orchestrator/modules/hmi-interface.md) · [커밋 `fc2f86f`](https://github.com/IlgonKo/DT-demo/commit/fc2f86ffc66c00dcd5a9428f3eaf3d8ac1866f09) |
+| 축 Warning 해제 | M1 후속 개선 · 사용자 수동 확인 | HMI의 Fault 해제 또는 조작권을 가진 Pendant의 □로 요청한다. Ready에서도 Motion Server 제어권이 있고 유효한 피드백에서 Warning(B7)이 남은 축이 정지했으면 Reset을 보낸다. DT/Sync에 관계없이 해당 실제·가상 축을 대상으로 한다. [System Controller 사양](../design/orchestrator/modules/system-controller.md) · [커밋 `fc2f86f`](https://github.com/IlgonKo/DT-demo/commit/fc2f86ffc66c00dcd5a9428f3eaf3d8ac1866f09) |
+| Pendant 다축 PV 진입 | M1 후속 개선 · Edge 사용자 운전 시험 완료 | PV가 아닌 대상 축만 전환하고, 대상 전체의 Mode Display가 PV(3)로 확인된 뒤 `move_vel`을 보낸다. 전체가 이미 PV이면 바로 속도를 지령한다. 전환 거절·확인 시간 초과 시 공통 Stop·Fault로 처리한다. Windows와 Edge Docker에서 단위 시험 118개가 통과했다. [DT-TD-006](../TD/details/TD-006-redundant-pv-mode-request.md) · [커밋 `5ec352b`](https://github.com/IlgonKo/DT-demo/commit/5ec352b8ff4ff5a9a466448eb360020f0f192db6) |
 | 수동 운전 설정 | 구현 · 단위 시험 통과 | HMI에서 축별 PP 목표와 지령 속도를 입력한다. Pendant 다축 PV는 S/W Limit 접근에서 감속·정지를 두 단계로 적용하며 Sync는 실제축을 기준으로 같은 속도를 양쪽에 전달한다. `.env`로 PV 기준 속도·감속/정지 조건, PP·Homing·Loader·Servo On·State Alignment 타임아웃을 설정한다. [수동 운전 사양](../design/orchestrator/modules/manual-controller.md) |
 | Diagnostics · Motion Server 재시작 | 구현·수동 시험 완료 | 계획·복구 재시작과 운전 복구는 사용자 수동 시험에 포함했다. 기본 15초 대기, 서버·버스 상태 조회 및 재시작 결과 처리는 단위 시험으로 검증했다. [HMI 사양](../design/orchestrator/modules/hmi-interface.md#diagnostics의-motion-server-재시작) |
 | Omniverse Collision | M2 · 형식 정의와 구현 예정 | Omniverse에서 검출·해소를 구현하고 담당자와 충돌 UDP/JSON의 필드와 전달 방식을 정의한다. DT Demo에서 수신해 Stop·Fault와 해소 후 수동 복구를 검증한다. |
@@ -66,6 +69,7 @@ Pendant 속도 표시·햅틱의 검증 기준은 `befe05d`다. 이 커밋 기�
 | 12/8 | M1 HMI Omniverse 탭 | 운영 뷰어, 카메라 조작과 다시 불러오기 통합 | Edge #1 배포와 실제 Galaxy Tab S8 Ultra 터치·재연결 사용자 확인 완료 |
 | 12/8 | M1 Parameter Sync | 실제·가상 X·Y·Z의 8개 항목 양방향 적용·읽기 검증과 별도 Parameter Save 확인 | 사용자 동기·Save 시험 완료 |
 | 12/8 | M1 수동 인수 | 혼합 버스 DT/Sync 운전·정지·복구, Omniverse Follow, Parameter Save, 갤탭·Pendant 최종 회귀 | 사용자 수동 시험 완료 |
+| 12/10 | M1 인수 후 개선 | HMI 공통 프레임·Omniverse 탭, 축 Warning 해제, Pendant 다축 PV 진입 | 구현·사용자 확인 완료 |
 | 12/14~18 | M2 Recipe·Auto | HMI 티칭·Recipe P1~P10, DT Auto 단일 사이클·Repeat | 목표 |
 | 12/16~24 | M2 설정 작업 | PDO 조회·비교 검증, State Alignment 통합 | 개발 목표 |
 | M2 연동 기간 | Omniverse Collision | 충돌 JSON 정의, 검출·해소 연동, Stop/Fault 및 수동 복구 | Omniverse 담당자와 구현·시험일 협의 |
@@ -302,6 +306,7 @@ M3 착수 전 P2-0 호환성 표, 단일 축 시험 시나리오, 역할 분담 
 | v0.17 | 2026-12-08 | Edge #1 Docker 배포와 HMI·TCP·UDP 송신, 멀티 Pendant 및 갤탭 HMI 1 등록을 기록하고 Motion Server TD-052 실장비 검증을 연결 |
 | v0.18 | 2026-12-08 | Omniverse 전용 탭 구현, 브라우저 시험, Edge #1 배포 및 사용자 동작 확인을 기록 |
 | v0.19 | 2026-12-08 | 실장비 DT/Sync 운전·복구, Omniverse Follow, Parameter Save, 갤탭·Pendant 최종 회귀의 사용자 인수를 기록하고 M1을 완료 처리 |
+| v0.20 | 2026-12-11 | M1 인수 후 HMI 공통 프레임과 Omniverse 탭 개선, 축 Warning 해제, Pendant 다축 PV 진입의 구현·검증 결과를 반영 |
 
 ## 11. 기술 부채
 
