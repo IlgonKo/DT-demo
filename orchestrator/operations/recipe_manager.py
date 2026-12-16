@@ -37,6 +37,7 @@ class Overrides(Record):
 class AutoSetup(Record):
     position: Position
     speeds: Speeds
+    recipe_delay_s: FiniteFloat = Field(default=1.0, ge=0, le=10, multiple_of=0.1)
 
 
 class Point(Record):
@@ -72,6 +73,8 @@ def validate(model, data):
         return model.model_validate(data)
     except ValidationError as error:
         detail = error.errors()[0]
+        if detail['loc'] == ('recipe_delay_s',):
+            raise ValueError('Recipe 간 대기시간은 0.0~10.0초 범위에서 0.1초 단위로 입력하세요.') from None
         location = '.'.join(map(str, detail['loc'])) or 'Recipe'
         raise ValueError(f'{location} · 좌표와 사용 점 수, 양수 속도 및 0 이상의 Dwell을 확인하세요.') from None
 

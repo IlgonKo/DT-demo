@@ -59,13 +59,13 @@ class AutoController:
             self.system.check_auto_devices()
             await self.prepare()
             await self.return_home()
-            previous = None
             while True:
                 for index, recipe in sequence:
+                    if self.active is not None:
+                        await self.transition()
                     self.active = index
-                    await self.enter(recipe, previous)
+                    await self.enter(recipe)
                     await self.path(recipe)
-                    previous = index, recipe
                 if not repeat:
                     break
             await self.return_home()
@@ -210,30 +210,35 @@ class AutoController:
             raise RuntimeError('전체 초기 복귀 미확인')
         self.clear_required = False
 
-    async def enter(self, recipe, previous):
-        if previous:
-            self.phase = 'Z축 클리어 복귀'
-            await self.move(Z, self.setup)
+    async def transition(self):
+        self.phase = 'Z축 클리어 복귀'
+        await self.move(Z, self.setup)
         self.clear_required = True
+        self.phase = '이전 Loader Unload'
+        previous, self.loaded = self.loaded, None
+        await self.loader(previous, 'initial')
+        self.guard()
+        if not all(self.endpoint(n, 'initial') for n in LOADERS):
+            raise RuntimeError('두 Loader의 Unload 미확인')
+        self.counts[self.active] += 1
+        if self.setup.recipe_delay_s:
+            self.phase = 'Recipe 간 대기'
+            await asyncio.sleep(self.setup.recipe_delay_s)
+
+    async def enter(self, recipe):
+        self.clear_required = True
+        self.guard()
+        if not all(self.endpoint(n, 'initial') for n in LOADERS):
+            raise RuntimeError('두 Loader의 Unload를 확인하세요.')
         self.point = 1
-        self.phase = 'P1 X·Y 이동 / Loader 교체' if previous else 'P1 X·Y 이동 / Load'
+        self.phase = 'P1 X·Y 이동 / Load'
         first = recipe.points[0].motion(recipe.speeds)
 
-        async def exchange():
-            if previous:
-                index, old = previous
-                self.loaded = None
-                await self.loader(old.loader, 'initial')
-                self.guard()
-                if not self.endpoint(old.loader, 'initial'):
-                    raise RuntimeError('이전 Loader Unload 미확인')
-                self.counts[index] += 1
-            if not all(self.endpoint(n, 'initial') for n in LOADERS):
-                raise RuntimeError('두 Loader의 Unload를 확인하세요.')
+        async def load():
             await self.loader(recipe.loader, 'opposite')
             self.loaded = recipe.loader
 
-        await parallel(self.move(XY, first), exchange())
+        await parallel(self.move(XY, first), load())
         self.guard()
         if not self.arrived(XY, first):
             raise RuntimeError('P1 X·Y 도달 미확인')

@@ -412,12 +412,14 @@ X·Y·Z축의 장비 공통 초기 위치는 Recipe 티칭 포인트와 별도�
 | 복귀 시점 | 갠트리 | Loader |
 |---|---|---|
 | 새 Auto Start | X·Y·Z축이 각 초기 위치로 동시에 복귀 | Z축 클리어 즉시 Loader1·Loader2 동시 Unload |
-| 다음 Recipe로 전환 또는 Repeat로 목록 처음에 복귀 | Z만 초기 위치로 복귀한 후 다음 P1 X·Y 이동 | Z축 클리어 즉시 현재 Recipe의 Loader를 Unload하고 완료 확인 후 다음 Load 허용 |
+| 다음 Recipe로 전환 또는 Repeat로 목록 처음에 복귀 | Z만 초기 위치로 복귀하고 Unload 완료 및 Recipe 간 대기 후 다음 P1 X·Y 이동 | Z축 클리어 후 Unload하고 대기가 끝나면 다음 P1 X·Y 이동과 함께 Load |
 | Repeat OFF로 마지막 Recipe 정상 종료 | 마지막 포인트의 Dwell이 끝나면 X·Y·Z축이 각 초기 위치로 동시에 복귀 | Z축 클리어 즉시 Loader1·Loader2 동시 Unload |
 
 자동 운전에서 Load·Unload 전에는 Z축 클리어를 확인한다. 복귀 중 X·Y가 이동 중이어도 Z축이 클리어되면 즉시 Unload를 시작한다. 두 Loader는 서로의 복귀 완료를 기다리지 않는다. 이미 초기 위치에 있는 축과 Unload 끝단이 확인된 Loader에는 불필요한 복귀 지령을 보내지 않는다.
 
-첫 Recipe는 전체 초기 복귀 후 P1 X·Y 이동과 지정 Loader의 Load를 함께 시작한다. 전환 시 마지막 Dwell 후 Z만 초기 위치로 복귀한다. Z축 클리어 확인 즉시 다음 P1 X·Y 이동과 이전 Loader의 Unload를 함께 시작한다. Unload 끝단을 확인하면 X·Y를 기다리지 않고 다음 Loader를 Load한다. 같은 Loader 재사용과 Repeat 순환에도 적용한다.
+첫 Recipe는 전체 초기 복귀 후 대기 없이 P1 X·Y 이동과 지정 Loader의 Load를 함께 시작한다. 다음 Recipe가 있으면 마지막 Dwell 후 Z만 초기 위치로 복귀하고, 클리어 확인 후 현재 Loader를 Unload한다. 두 Loader의 Unload를 확인하면 현재 Recipe 완료를 집계하고 Auto Setup의 **Recipe 간 대기시간**만큼 Running과 Servo On을 유지한다. 대기 후 Z축 클리어와 두 Loader의 Unload를 다시 확인하고 다음 P1 X·Y 이동과 Load를 동시에 시작한다.
+
+대기시간은 장비 공통 설정으로 기본 1.0초, 범위 0.0~10.0초, 단위 0.1초다. 0.0초는 Unload 확인 직후 다음 Recipe를 시작한다. 목록 내 전환은 Repeat 설정과 무관하며 같은 Recipe 반복과 목록 순환에도 적용한다. 마지막 정상 종료에는 적용하지 않는다. 대기 중 Stop 또는 Fault가 발생하면 다음 이동과 Load를 취소한다.
 
 P1 X·Y 도달·정지와 Load 끝단이 모두 확인될 때까지 Z를 클리어 위치에 유지한다. 그 뒤 P1 Z 이동과 Dwell을 수행하고 P2~PN은 각 점의 X·Y·Z를 함께 이동한다. 병렬 구간에서 Stop·실패가 발생하면 양쪽 작업과 후속 지령을 취소한다. Repeat OFF의 마지막 복귀에는 다음 P1 이동이 없다.
 
@@ -445,9 +447,9 @@ Loader 완료는 DT의 가상 센서, Sync의 실제·가상 센서 모두로 �
 
 | 결과·설정 | Auto Control 처리 |
 |---|---|
-| Done · 다음 Recipe 있음 | Repeat 설정과 관계없이 Running 유지, 다음 Recipe의 Cycle Preparation 시작 |
+| Done · 다음 Recipe 있음 | Repeat 설정과 관계없이 Running 유지, Recipe 간 대기 후 다음 Recipe의 Cycle Preparation 시작 |
 | 마지막 Recipe Done + Repeat OFF | 전체 초기 복귀 완료 및 Servo Off 확인 후 Ready |
-| 마지막 Recipe Done + Repeat ON | Running과 누적 횟수 유지, 첫 번째 Recipe의 Cycle Preparation 시작 |
+| 마지막 Recipe Done + Repeat ON | Running과 누적 횟수 유지, Recipe 간 대기 후 첫 번째 Recipe의 Cycle Preparation 시작 |
 | Aborted / Stop | 반복 예약 취소. 정상 정지 후 Servo Off 확인, Fault가 없으면 Ready |
 | Fault | 반복 예약 취소. 복구 후 자동 재개 없음 |
 

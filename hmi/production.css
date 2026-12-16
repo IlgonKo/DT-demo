@@ -21,6 +21,9 @@
 .triple label {display:flex; align-items:center; gap:.35rem}
 .triple input, .point-row .target {width:100%}
 #auto-setup p {margin:.65rem 0 .35rem}
+.recipe-delay {display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; margin-top:.8rem}
+.recipe-delay input.target {width:6rem}
+.recipe-delay small {color:var(--muted)}
 #auto-setup .actions, .teaching .actions + .actions {margin-top:.8rem}
 .teaching {grid-column:1/-1; order:-1; border-left:.3rem solid var(--frame); overflow-wrap:anywhere}
 #teach-current, #teach-saved, #mode-detail {background:var(--tint); padding:.45rem; border-radius:.35rem; overflow-wrap:anywhere}

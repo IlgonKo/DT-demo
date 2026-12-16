@@ -60,7 +60,7 @@ Sync 전환 요청이 거절되면 조건을 충족하지 못한 대상과 사�
 | Manual Control · M2 티칭 | Recipe 이름·Loader, 대상 포인트(P1~P10), X·Y·Z 등록값과 현재값, 현재 위치 등록·다음 포인트·티칭 종료 | 티칭 중에만 표시한다. Pendant의 포인트 선택·등록과 저장 결과도 실시간으로 반영한다. |
 | Recipe | 새로 만들기·불러오기·저장·다른 이름 저장, 이름·설명·대상 Loader, P1~P10 표, 사용 개수(1~10), 티칭, 축별 PP 속도 기본값과 포인트별 속도 변경값, 미저장 변경·입력 오류 | 좌표·Dwell은 표, 축별 PP 속도는 선택 행 상세. 편집은 Ready, 위치 등록은 Manual·Ready·정지 |
 | Device Setup · M1 | X·Y·Z·Loader1·Loader2의 실제·가상 매핑, 피드백 유효 여부·정지·Fault, Sync 전환 차단 대상과 사유, 양방향 Parameter Sync와 **Parameter Save** | 현재 적용된 Axis Index와 실린더별 I/O ID·슬롯·채널을 조회한다. 매핑 변경은 시험 구성 파일에서 관리한다. 파라미터 비교, 적용 후 읽기 확인, 적용 차단 사유와 별도 저장 결과를 표시한다. |
-| Device Setup · M2 · Auto Setup | X·Y·Z축별 초기 위치와 복귀 PP 속도 조회·변경·저장. 초기 위치 직접 입력 및 현재 위치 등록(Teaching) | 장비 공통 설정. 복귀 가감속은 각 드라이브의 기존 설정 사용 |
+| Device Setup · M2 · Auto Setup | X·Y·Z축별 초기 위치, 복귀 PP 속도, Recipe 간 대기시간 조회·변경·저장. 초기 위치 직접 입력 및 현재 위치 등록(Teaching) | 장비 공통 설정. 복귀 가감속은 각 드라이브의 기존 설정 사용 |
 | Device Setup · M2 | PDO 확인, State Alignment, 작업 상태 | 실행은 [Device Manager](device-manager.md)가 맡는다. |
 | Diagnostics | 연결·EtherCAT·제어권, 실제·가상 축·I/O 비교, Fault 상세·복구 안내, 이벤트 이력, 서비스 관리의 Motion Server 재시작 | 모든 상태에서 조회 가능. 재시작은 허용 조건 충족 시 사용자 확인 후 실행한다. |
 | Omniverse · M1 | 기존 운영 뷰어의 실시간 영상, 카메라 조작, 저장 뷰 | 중앙 작업 프레임에서 표시한다. 카메라 조작은 운전 조작권과 관계없이 모든 HMI에서 가능하다. |
@@ -122,6 +122,8 @@ Recipe 화면에서 편집할 Recipe와 포인트를 선택하고 **티칭 시�
 이동 지령과 위치 등록은 별도 조작이다. DT에서는 가상축, Sync에서는 실제축의 현재 위치를 사용한다. 티칭 중에는 조작권을 가진 Pendant에서 편집 중인 Recipe를 저장할 수 있다. HMI에서는 티칭 종료 후 Recipe 화면에서 검토하고 저장할 수 있다. 포인트 등록이나 HMI의 **티칭 종료**만으로 자동 저장하지 않는다.
 
 ### M2 Auto Setup
+
+Manual·Ready에서 조작권을 가진 HMI는 복귀 PP 속도 아래 **Recipe 간 대기시간 (s)**에 0.0~10.0초를 0.1초 단위로 입력하고 **Auto Setup 저장**을 누른다. 기본값은 1.0초다. Auto Control은 다음 Recipe가 있을 때 현재 Recipe의 Unload 완료 후 설정한 시간 동안 `Recipe 간 대기`를 표시한다. 0.0초, 최초 시작, 최종 종료에는 대기 단계를 생략한다.
 
 장비 초기 위치 등록은 HMI에서만 수행한다. Device Setup의 **Auto Setup** 그룹에 X·Y·Z축별로 초기 위치(mm)와 복귀 PP 속도(mm/s)를 표시한다. 초기 위치는 좌표를 직접 입력하거나 현재 위치를 등록해 설정한다. 저장한 값은 모든 Recipe의 초기 복귀에 공통으로 적용한다. Z축 초기 위치가 Loader의 비간섭 높이이므로 해당 용도를 화면에 표시한다. 복귀 PP 가감속은 각 드라이브의 기존 값을 사용한다. [초기 위치 복귀 절차](auto-controller.md#cycle-preparation과-loader-비간섭-조건)
 

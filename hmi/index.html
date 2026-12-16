@@ -206,6 +206,11 @@
             <p>초기 위치 (mm) · Z는 Loader 비간섭 높이</p>
             <div id="home-position" class="triple"></div>
             <p>복귀 PP 속도 (mm/s)</p><div id="home-speeds" class="triple"></div>
+            <div class="recipe-delay">
+              <label for="recipe-delay">Recipe 간 대기시간 (s)</label>
+              <input class="target" id="recipe-delay" type="number" inputmode="decimal" min="0" max="10" step="0.1" value="1.0" required aria-describedby="recipe-delay-range">
+              <small id="recipe-delay-range">0.0~10.0초 · 0.1초 단위</small>
+            </div>
             <div class="actions"><button id="capture-setup">현재 위치 등록</button><button id="save-setup">Auto Setup 저장</button></div>
           </section>
           <section class="panel setup-operations" aria-labelledby="setup-alignment-title">

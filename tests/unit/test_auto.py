@@ -1,5 +1,6 @@
 import asyncio
 import unittest
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
@@ -136,6 +137,7 @@ class ProductionTest(unittest.IsolatedAsyncioTestCase):
         await self.until(lambda: len(self.moves) == n+1)
 
     async def test_xy_first_then_loader_first_across_boundary_and_final_return(self):
+        self.store.save(validate(AutoSetup, dict(HOME, recipe_delay_s=0.2)))
         self.start('B')
         await self.first()
         self.finish_move()
@@ -145,11 +147,18 @@ class ProductionTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.moves[-1]['axes'], [5])
         self.assertNotIn(('io1', 0), self.events)
         self.finish_move()
-        await self.until(lambda: len(self.moves) == 4 and ('io1', 0) in self.events)
-        self.assertEqual(self.moves[-1]['positions'], [20, 21])
+        await self.until(lambda: ('io1', 0) in self.events)
+        self.assertEqual(len(self.moves), 3)
         self.assertNotIn(('io1', 3), self.events)
+        start = asyncio.get_running_loop().time()
         self.sensors()
+        await self.until(lambda: self.c.auto.phase == 'Recipe 간 대기')
+        self.assertEqual(self.c.auto.active, 0)
+        self.assertEqual(len(self.moves), 3)
+        self.assertNotIn(('io1', 3), self.events)
         await self.until(lambda: ('io1', 3) in self.events)
+        self.assertGreaterEqual(asyncio.get_running_loop().time() - start, .19)
+        self.assertEqual(self.moves[-1]['positions'], [20, 21])
         self.sensors()
         await self.tick()
         self.assertEqual(self.c.auto.counts, [1, 0, 0, 0])
@@ -183,16 +192,62 @@ class ProductionTest(unittest.IsolatedAsyncioTestCase):
         await self.tick()
         self.assertEqual(len(self.moves), 3)
         self.finish_move()
-        await self.until(lambda: len(self.moves) == 4 and ('io0', 0) in self.events)
+        await self.until(lambda: ('io0', 0) in self.events)
+        self.sensors('io1')
+        await self.tick()
+        self.assertEqual(self.c.auto.phase, '이전 Loader Unload')
         self.c.dispatch('stop', source='HMI 2')
         self.sensors()
         await self.until(lambda: self.c.execution is None)
         self.assertEqual(self.c.auto.counts, [0]*4)
         self.assertNotIn(('io1', 3), self.events)
-        self.assertEqual(len(self.moves), 4)
+        self.assertEqual(len(self.moves), 3)
         self.assertLess(self.events.index('stop'), self.events.index('disable'))
 
+    async def test_delay_default_legacy_file_validation_and_reload(self):
+        (Path(self.root) / 'setup.json').write_text(self.store.setup.model_dump_json(exclude={'recipe_delay_s'}))
+        self.assertEqual(RecipeManager(self.root).setup.recipe_delay_s, 1.0)
+        for value in (None, -0.1, 0.15, 10.1, True, '1.0'):
+            with self.assertRaisesRegex(ValueError, 'Recipe 간 대기시간'):
+                self.command('save_setup', record=dict(HOME, recipe_delay_s=value))
+        for value in (0, 2.3, 10):
+            self.command('save_setup', record=dict(HOME, recipe_delay_s=value))
+            await self.c.task
+            self.assertEqual(RecipeManager(self.root).setup.recipe_delay_s, value)
+            self.assertEqual(self.c.production.snapshot()['setup']['recipe_delay_s'], value)
+
+    async def test_stop_during_repeat_delay_prevents_reload(self):
+        self.start(repeat=True)
+        await self.first()
+        await self.finish_point(2)
+        self.finish_move()
+        await self.until(lambda: ('io1', 0) in self.events)
+        self.sensors()
+        await self.until(lambda: self.c.auto.phase == 'Recipe 간 대기')
+        self.c.dispatch('stop')
+        await self.until(lambda: not self.c.execution)
+        self.assertEqual(self.c.auto.counts[0], 1)
+        self.assertEqual(self.events.count(('io1', 1)), 1)
+        self.assertEqual(len(self.moves), 3)
+        self.assertEqual(self.events[-1], 'disable')
+
+    async def test_clearance_loss_during_delay_blocks_both_next_commands(self):
+        self.start('B')
+        await self.first()
+        await self.finish_point(2)
+        self.finish_move()
+        await self.until(lambda: ('io1', 0) in self.events)
+        self.sensors()
+        await self.until(lambda: self.c.auto.phase == 'Recipe 간 대기')
+        self.pos[5] = 0.5
+        self.feed()
+        await self.until(lambda: not self.c.execution)
+        self.assertEqual(self.c.state, 'Fault')
+        self.assertNotIn(('io1', 3), self.events)
+        self.assertEqual(len(self.moves), 3)
+
     async def test_repeat_same_loader_reloads_and_owner_loss_cancels(self):
+        self.store.save(validate(AutoSetup, dict(HOME, recipe_delay_s=0)))
         self.start(repeat=True)
         await self.first()
         await self.finish_point(2)
@@ -250,6 +305,7 @@ class ProductionTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.events)
 
     async def test_initial_return_and_two_points(self):
+        self.store.save(validate(AutoSetup, dict(HOME, recipe_delay_s=10)))
         self.store.save(validate(Recipe, dict(recipe('A', 'Loader1'), count=2)))
         self.pos[3:] = [20, 20, 20]
         self.di['io1'][2:] = [False, True]

@@ -123,7 +123,13 @@ const productionUI = (() => {
       markUnused();
     };
     el('capture-setup').onclick = () => request('capture_setup', {}, p => fill('initial', p));
-    el('save-setup').onclick = () => request('save_setup', {record:{position:read('initial'), speeds:read('return')}});
+    el('save-setup').onclick = () => {
+      const delay = el('recipe-delay');
+      if (!delay.reportValidity()) return;
+      request('save_setup', {record:{
+        position:read('initial'), speeds:read('return'), recipe_delay_s:delay.valueAsNumber
+      }});
+    };
     for (const button of document.querySelectorAll('[data-operation-mode]')) {
       button.onclick = () => request('mode', {enabled:button.dataset.operationMode === 'Auto'});
     }
@@ -172,6 +178,7 @@ const productionUI = (() => {
       setup = JSON.stringify(a.setup);
       fill('initial', a.setup.position);
       fill('return', a.setup.speeds);
+      el('recipe-delay').value = a.setup.recipe_delay_s.toFixed(1);
     }
     if (revision !== a.revision && a.draft && (teaching || a.teaching || ownsControls() && revision !== undefined)) {
       const original = editing;

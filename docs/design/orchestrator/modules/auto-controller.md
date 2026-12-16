@@ -39,12 +39,14 @@ X·Y·Z축의 장비 공통 초기 위치는 Recipe 티칭 포인트와 별도�
 | 복귀 시점 | 갠트리 | Loader |
 |---|---|---|
 | 새 Auto Start | X·Y·Z축이 각 초기 위치로 동시에 복귀 | Z축 클리어 즉시 Loader1·Loader2 동시 Unload |
-| 다음 Recipe로 전환 또는 Repeat로 목록 처음에 복귀 | Z만 초기 위치로 복귀한 후 다음 P1 X·Y 이동 | Z축 클리어 즉시 현재 Recipe의 Loader를 Unload하고 완료 확인 후 다음 Load 허용 |
+| 다음 Recipe로 전환 또는 Repeat로 목록 처음에 복귀 | Z만 초기 위치로 복귀하고 Unload 완료 및 Recipe 간 대기 후 다음 P1 X·Y 이동 | Z축 클리어 후 Unload하고 대기가 끝나면 다음 P1 X·Y 이동과 함께 Load |
 | Repeat OFF로 마지막 Recipe 정상 종료 | 마지막 포인트의 Dwell이 끝나면 X·Y·Z축이 각 초기 위치로 동시에 복귀 | Z축 클리어 즉시 Loader1·Loader2 동시 Unload |
 
 자동 운전에서 Load·Unload 전에는 Z축 클리어를 확인한다. 복귀 중 X·Y가 이동 중이어도 Z축이 클리어되면 즉시 Unload를 시작한다. 두 Loader는 서로의 복귀 완료를 기다리지 않는다. 이미 초기 위치에 있는 축과 Unload 끝단이 확인된 Loader에는 불필요한 복귀 지령을 보내지 않는다.
 
-첫 Recipe는 전체 초기 복귀 후 P1 X·Y 이동과 지정 Loader의 Load를 함께 시작한다. 전환 시 마지막 Dwell 후 Z만 초기 위치로 복귀한다. Z축 클리어 확인 즉시 다음 P1 X·Y 이동과 이전 Loader의 Unload를 함께 시작한다. Unload 끝단을 확인하면 X·Y를 기다리지 않고 다음 Loader를 Load한다. 같은 Loader 재사용과 Repeat 순환에도 적용한다.
+첫 Recipe는 전체 초기 복귀 후 대기 없이 P1 X·Y 이동과 지정 Loader의 Load를 함께 시작한다. 다음 Recipe가 있으면 마지막 Dwell 후 Z만 초기 위치로 복귀하고, 클리어 확인 후 현재 Loader를 Unload한다. 두 Loader의 Unload를 확인하면 현재 Recipe 완료를 집계하고 Auto Setup의 **Recipe 간 대기시간**만큼 Running과 Servo On을 유지한다. 대기 후 Z축 클리어와 두 Loader의 Unload를 다시 확인하고 다음 P1 X·Y 이동과 Load를 동시에 시작한다.
+
+대기시간은 장비 공통 설정으로 기본 1.0초, 범위 0.0~10.0초, 단위 0.1초다. 0.0초는 Unload 확인 직후 다음 Recipe를 시작한다. 목록 내 전환은 Repeat 설정과 무관하며 같은 Recipe 반복과 목록 순환에도 적용한다. 마지막 정상 종료에는 적용하지 않는다. 대기 중 Stop 또는 Fault가 발생하면 다음 이동과 Load를 취소한다.
 
 P1 X·Y 도달·정지와 Load 끝단이 모두 확인될 때까지 Z를 클리어 위치에 유지한다. 그 뒤 P1 Z 이동과 Dwell을 수행하고 P2~PN은 각 점의 X·Y·Z를 함께 이동한다. 병렬 구간에서 Stop·실패가 발생하면 양쪽 작업과 후속 지령을 취소한다. Repeat OFF의 마지막 복귀에는 다음 P1 이동이 없다.
 
@@ -75,7 +77,7 @@ Auto 운전 중 조작권 보유 HMI 또는 Pendant의 연결이 끊기면 Syste
 [Pendant 피드백](pendant-interface.md#led와-햅틱)은 Auto Start 접수와 전체 정상 완료를 구분한다. 개별 사이클이나 반복 목록 완료는 전체 운전의 완료 신호를 발생시키지 않는다. Auto에서는 축과 Loader의 연속 이동 햅틱을 사용하지 않는다.
 
 - 새 Start를 접수하면 목록의 첫 번째 Recipe부터 시작하며 전체 및 실행 순서별 완료 횟수를 0으로 초기화한다. 현재 실행의 Recipe가 정상 완료(Done)될 때마다 전체와 해당 순서의 완료 횟수를 각각 1씩 올린다.
-- 목록에 다음 Recipe가 있으면 Repeat 설정과 관계없이 Running을 유지하며 다음 Recipe의 Cycle Preparation을 시작한다.
+- 목록에 다음 Recipe가 있으면 Repeat 설정과 관계없이 Running을 유지하며 Recipe 간 대기 후 다음 Recipe의 Cycle Preparation을 시작한다.
 - Repeat는 Auto·Ready에서 조작권을 가진 장치로 변경하는 ON/OFF 토글이다. 마지막 Recipe까지 완료하면 OFF에서는 전체 초기 복귀와 Servo Off를 확인한 뒤 운전을 종료하고, ON에서는 Running을 유지하며 첫 번째 Recipe부터 무한 반복한다. 목록이 처음으로 돌아가도 누적 횟수는 유지한다.
 - Stop 또는 Fault에서 후속 지령과 반복 예약을 취소한다. Stop 접수 후 늦게 도착한 사이클 완료를 집계하거나 다음 사이클을 시작하는 데 사용하지 않는다. 복구 후 새 Start는 실행 조건 확인과 Cycle Preparation부터 시작한다.
 - 전체 Auto Start 한 건에 대해 대상 실행, 완료·실패·취소 여부와 실패·취소 사유를 System Controller에 한 번 보고한다. 개별 사이클 결과와 완료 횟수는 Auto Controller가 관리한다.
