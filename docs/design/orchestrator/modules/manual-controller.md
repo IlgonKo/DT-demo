@@ -1,6 +1,6 @@
 # Manual Controller 사양
 
-[Overall 사양](../architecture.md) · 기준일 2026-11-27
+[Overall 사양](../architecture.md) · 기준일 2026-12-16
 
 ## 실행 책임
 
@@ -71,6 +71,10 @@ Home 시작 성공 응답 후 2초가 지나 수신한 유효 피드백부터 �
 | Loader Load / Unload | `DT_LOADER_SECONDS` | 5초 |
 | Servo On | `DT_SERVO_ON_SECONDS` | 5초 |
 
-수동 동작 한 건당 최종 결과를 한 번 System Controller에 보고한다. 대상 실행, 완료·실패·취소 여부와 실패·취소 사유를 포함한다. 취소를 받으면 해당 실행의 후속 지령을 중단한다. 공통 Stop 요청과 정지 확인 후 시스템 상태 전이는 [System Controller](system-controller.md)가 맡는다. 티칭을 위한 축 이동은 이 모듈이, 현재 좌표 등록은 [Recipe Manager](recipe-manager.md)가 맡는다.
+수동 동작 한 건당 최종 결과를 한 번 System Controller에 보고한다. 대상 실행, 완료·실패·취소 여부와 실패·취소 사유를 포함한다. 취소를 받으면 해당 실행의 후속 지령을 중단한다. 공통 Stop 요청과 정지 확인 후 시스템 상태 전이는 [System Controller](system-controller.md)가 맡는다.
+
+## M2 Recipe 티칭을 위한 이동
+
+HMI의 Jog 또는 **목표로 이동**(PP 절대위치 이동), Pendant의 다축 PV로 티칭 위치까지 이동한다. 이동 완료만으로 포인트를 변경하지 않는다. 기존 수동 운전의 조작권과 축별 실행 조건을 적용한다. 정지 후 별도 등록 요청을 받으면 [Recipe Manager](recipe-manager.md)가 피드백 좌표를 기록한다.
 
 [수동 운전 사양](../../../specifications/DT_Demo_System_Specification.md#6-manual-control)

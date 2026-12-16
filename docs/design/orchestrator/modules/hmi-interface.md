@@ -1,6 +1,6 @@
 # HMI Interface 사양
 
-[Overall 사양](../architecture.md) · 기준일 2026-11-27
+[Overall 사양](../architecture.md) · 기준일 2026-12-16
 
 ## 웹 명령
 
@@ -10,19 +10,21 @@
 
 조작권을 가진 HMI의 Jog/PV 입력이 끊기면 Orchestrator가 해당 동작을 정지시킨다. 다시 조작하려면 HMI에서 조작 장치를 지정하고 새 입력을 보내야 한다. 조회 중인 HMI가 끊기면 연결 상태만 갱신한다.
 
+Auto 운전 중 조작권 보유 HMI 또는 Pendant의 연결이 끊기면 System Controller가 조작권을 해제하고 공통 Stop을 접수한다. 후속 지령과 Repeat를 취소하고 복귀 이동 없이 전체 정지를 확인한 뒤 Servo Off를 요청한다. 정지·Servo Off 확인에 실패하면 Fault로 처리한다. 조작권이 없는 장치의 단절은 운전에 영향을 주지 않는다. 재연결만으로 조작권이나 운전을 복원하지 않으며, HMI에서 조작권을 다시 지정하고 새 Start를 요청해야 한다.
+
 ## 다중 HMI 연결
 
 웹 서버가 처음 접속한 브라우저에 접수 순서대로 `HMI 1`, `HMI 2` 번호를 부여한다. 서버가 실행 중인 동안 같은 주소와 브라우저 프로필의 새로고침·재연결에는 기존 번호를 사용한다. 최대 동시 연결 수는 `.env`의 `DT_HMI_MAX_CONNECTIONS`로 설정하며 기본값은 2다. Diagnostics의 **HMI 1 등록용 ID**를 `.env`의 `DT_HMI_PRIMARY_BROWSER_ID`에 넣으면 서버를 재시작해도 해당 주소와 브라우저 프로필에 `HMI 1`을 예약한다. 이 경우 다른 브라우저는 `HMI 2`부터 최초 접속 순서대로 번호를 받는다. 예약한 브라우저는 실제로 연결된 동안에만 동시 연결 수에 포함된다. 모든 HMI는 같은 시스템 상태를 조회한다. 공통 프레임 오른쪽 위에는 내 HMI 번호를 표시하고, 조작권 영역에는 연결된 HMI·Pendant를 버튼으로 표시해 현재 선택을 강조한다. 현재 조작권을 가진 HMI에서만 일반 수동 조작을 활성화한다.
 
-같은 브라우저의 새 연결은 기존 연결을 교체하며 동시 연결 자리는 하나만 사용한다. 교체된 탭에는 안내를 표시하고 자동 재접속을 멈춘다. 새 연결에는 새 명령 세션을 부여하고 수동 조작권은 HMI에서 다시 선택한다.
+같은 브라우저의 새 연결은 기존 연결을 교체하며 동시 연결 자리는 하나만 사용한다. 교체된 탭에는 안내를 표시하고 자동 재접속을 멈춘다. 새 연결에는 새 명령 세션을 부여하고 조작권은 HMI에서 다시 선택한다.
 
-각 HMI는 자신의 버튼과 연결된 Pendant 버튼으로 조작권 전환을 요청할 수 있다. 다른 HMI의 버튼은 조작권 표시용이다. 서버는 요청한 HMI 세션과 선택한 장치를 확인한다. 화면에는 실제로 적용된 조작권과 전환이 되지 않은 사유를 표시한다. 공통 Stop은 조작권과 관계없이 요청할 수 있다. [조작권 전환 조건](system-controller.md#수동-조작권-전환)
+각 HMI는 자신의 버튼과 연결된 Pendant 버튼으로 조작권 전환을 요청할 수 있다. 다른 HMI의 버튼은 조작권 표시용이다. 서버는 요청한 HMI 세션과 선택한 장치를 확인한다. 화면에는 실제로 적용된 조작권과 전환이 되지 않은 사유를 표시한다. 공통 Stop은 조작권과 관계없이 요청할 수 있다. [조작권 전환 조건](system-controller.md#조작권-전환)
 
 DT Demo 시작 시 공통 프레임에 `조작권 없음`을 표시한다. HMI에서 연결된 조작 장치를 선택하고 System Controller가 승인하면 해당 장치에 일반 수동 조작을 허용한다.
 
 모든 HMI는 Orchestrator의 공통 조작 설정을 표시한다. Pendant 조작 모드·대상·속도와 축별 Jog Low/High는 HMI 또는 Pendant 사이에서 조작권을 넘겨도 현재 값을 이어서 사용한다.
 
-운전 모드 변경, Device Setup의 설정 적용·저장, Motion Server 계획 재시작 등 관리 명령은 조작권을 가진 HMI에서만 활성화한다. 조회와 조작권 선택은 연결된 HMI에서 유지한다. 공통 Stop은 기존 접수 조건을 따른다.
+HMI 화면에서 운전 모드 변경, Device Setup 설정 적용·저장, Motion Server 계획 재시작은 해당 HMI가 조작권을 가진 경우에만 활성화한다. 조회와 조작권 선택은 연결된 HMI에서 유지한다. 공통 Stop은 기존 접수 조건을 따른다.
 
 Fault Reset, 초기화와 Motion Server 복구 재시작은 조작권이 없어도 각 기능의 기존 조건을 만족하면 요청할 수 있다.
 Ready에서도 정지한 매핑 축에 Warning이 있고 Motion Server 제어권을 보유하면 공통 프레임의 Fault 해제 버튼을 사용할 수 있다.
@@ -31,7 +33,7 @@ Ready에서도 정지한 매핑 축에 Warning이 있고 Motion Server 제어권
 
 - 최초 WebSocket 연결과 재연결에서 최신 전체 Snapshot을 첫 상태 메시지로 즉시 보낸다.
 - 이후 설정된 주기마다 최신 전체 Snapshot을 같은 연결에서 순서대로 보낸다. 기본값은 100 ms(10 Hz)다. 상태 변경에 따른 추가 전송은 없다.
-- Snapshot에는 Init·Ready·Running·Fault, DT/Sync와 Manual/Auto, 연결된 HMI·Pendant와 수동 조작권 보유자, Motion Server 제어권, 실제·가상 축·I/O, 현재 Fault 및 자동 운전 진행 상태를 포함한다. HMI는 메시지를 받을 때 표시 상태를 교체한다.
+- Snapshot에는 Init·Ready·Running·Fault, DT/Sync와 Manual/Auto, 연결된 HMI·Pendant와 조작권 보유자, Motion Server 제어권, 실제·가상 축·I/O, 현재 Fault 및 자동 운전 진행 상태를 포함한다. HMI는 메시지를 받을 때 표시 상태를 교체한다.
 - WebSocket 단절을 감지하면 즉시, 연결은 유지되더라도 마지막 유효 Snapshot 이후 전송 주기 × 중단 판단 배수가 경과하면 갱신 중단으로 처리한다. 기본 배수는 5로 기본 주기에선 500 ms다. 전송 주기와 배수는 Orchestrator 설정으로 변경 가능하다.
 - 갱신 중단 시 마지막 값과 수신 시각을 표시하고 일반 운전 명령을 차단한다. HTTP 요청이 가능하면 공통 Stop과 전체 Servo Off(Disable)를 보낼 수 있고 System Controller가 접수 여부를 판단한다. 최신 Snapshot을 다시 받아 현재 상태를 기준으로 조작 가능 여부를 갱신한다.
 
@@ -41,7 +43,7 @@ Galaxy Tab S8 Ultra(2960×1848) 가로 화면을 기준으로 하나의 반응�
 
 | 고정 영역 | 표시·조작 |
 |---|---|
-| 상단 상태 및 모드 | 시스템 상태·Fault 요약, HMI 상태 갱신과 Motion Server 연결, Motion Server 제어권 및 획득·반납. 시스템 상태 표시 너비를 고정해 상태 전환 중에도 오른쪽 조작 항목의 위치를 유지한다. Target Mode(DT/Sync)와 Operation Mode(Manual/Auto)를 분리해 표시하고 명시적으로 변경을 요청한다. Manual에서는 HMI 번호 또는 Pendant 번호로 조작권을 표시·전환하고, Auto에서는 Sequencer를 표시한다. |
+| 상단 상태 및 모드 | 시스템 상태·Fault 요약, HMI 상태 갱신과 Motion Server 연결, Motion Server 제어권 및 획득·반납. 시스템 상태 표시 너비를 고정해 상태 전환 중에도 오른쪽 조작 항목의 위치를 유지한다. Target Mode(DT/Sync)와 Operation Mode(Manual/Auto)를 분리해 표시하고 명시적으로 변경을 요청한다. Manual과 Auto에서 모두 조작권 보유 장치(HMI 번호 또는 Pendant 번호, 미지정 시 없음)를 표시한다. 모드가 바뀌어도 조작권은 유지한다. |
 | 화면 탐색 | 운전, Recipe, Device Setup, Diagnostics, Omniverse. 운전 화면은 승인된 Manual/Auto 모드에 맞춰 중앙 작업 프레임을 선택한다. 화면 탐색과 운전 모드 변경은 별개의 조작이다. |
 | 하단 공통 조작 | 왼쪽에는 공통 Stop과 전체 Servo Off, 가운데에는 요청 상태와 Fault 사유, 오른쪽에는 Fault 해제와 초기화를 배치한다. 메시지 유무에 관계없이 같은 높이를 유지하며 긴 메시지는 가운데 영역 안에서 스크롤한다. |
 
@@ -53,10 +55,12 @@ Sync 전환 요청이 거절되면 조건을 충족하지 못한 대상과 사�
 
 | 화면 | 표시·조작 | 적용 조건·결과 |
 |---|---|---|
-| Auto Control | 저장 Recipe 선택, Start·Repeat, 현재 단계·경유점·Cycle 수, 실행 불가 사유 | Auto·Ready 및 실행 조건 확인. Repeat는 Ready에서만 변경 |
+| Auto Control | 실행 순서별 Recipe 선택(1~4개), 대상 Loader 자동 표시, Start·Repeat 토글, 현재 Recipe·단계·경유점, 전체 및 순서별 완료 횟수, 실행 불가 사유 | Auto·Ready에서 조작권을 가진 HMI 또는 Pendant만 선택·변경 가능. Start는 실행 조건도 확인 |
 | Manual Control | 축 위치·Servo·Homing·Fault, 축별 PP/PV 모드, Servo 축별·전체, Jog, 목표로 이동, 축별 Homing, Loader 조작·센서·출력, Pendant 설정 | 조작권을 가진 HMI에서 일반 수동 조작을 사용한다. 나머지 HMI에서는 상태를 표시하고 공통 조작의 개별 접수 조건을 적용한다. |
-| Recipe | 새로 만들기·불러오기·저장·다른 이름 저장, P1~P10 표, 사용 포인트 수 설정, 티칭, 이동 조건, 변경·입력 오류 | 좌표·Dwell은 표, 축별 조건은 선택 행 상세. 편집은 Ready, 위치 등록은 Manual·Ready·정지 |
+| Manual Control · M2 티칭 | Recipe 이름·Loader, 대상 포인트(P1~P10), X·Y·Z 등록값과 현재값, 현재 위치 등록·다음 포인트·티칭 종료 | 티칭 중에만 표시한다. Pendant의 포인트 선택·등록과 저장 결과도 실시간으로 반영한다. |
+| Recipe | 새로 만들기·불러오기·저장·다른 이름 저장, 이름·설명·대상 Loader, P1~P10 표, 사용 개수(1~10), 티칭, 축별 PP 속도 기본값과 포인트별 속도 변경값, 미저장 변경·입력 오류 | 좌표·Dwell은 표, 축별 PP 속도는 선택 행 상세. 편집은 Ready, 위치 등록은 Manual·Ready·정지 |
 | Device Setup · M1 | X·Y·Z·Loader1·Loader2의 실제·가상 매핑, 피드백 유효 여부·정지·Fault, Sync 전환 차단 대상과 사유, 양방향 Parameter Sync와 **Parameter Save** | 현재 적용된 Axis Index와 실린더별 I/O ID·슬롯·채널을 조회한다. 매핑 변경은 시험 구성 파일에서 관리한다. 파라미터 비교, 적용 후 읽기 확인, 적용 차단 사유와 별도 저장 결과를 표시한다. |
+| Device Setup · M2 · Auto Setup | X·Y·Z축별 초기 위치와 복귀 PP 속도 조회·변경·저장. 초기 위치 직접 입력 및 현재 위치 등록(Teaching) | 장비 공통 설정. 복귀 가감속은 각 드라이브의 기존 설정 사용 |
 | Device Setup · M2 | PDO 확인, State Alignment, 작업 상태 | 실행은 [Device Manager](device-manager.md)가 맡는다. |
 | Diagnostics | 연결·EtherCAT·제어권, 실제·가상 축·I/O 비교, Fault 상세·복구 안내, 이벤트 이력, 서비스 관리의 Motion Server 재시작 | 모든 상태에서 조회 가능. 재시작은 허용 조건 충족 시 사용자 확인 후 실행한다. |
 | Omniverse · M1 | 기존 운영 뷰어의 실시간 영상, 카메라 조작, 저장 뷰 | 중앙 작업 프레임에서 표시한다. 카메라 조작은 운전 조작권과 관계없이 모든 HMI에서 가능하다. |
@@ -79,6 +83,61 @@ Device Setup의 Parameter 비교 후에는 실제·가상 각각의 현재 값�
 
 DT의 **Sync 전환 준비**에는 이동 중인 실제 축과 출력이 남아 있는 정지 미확인 실제 Loader의 정지 버튼을 장치별로 표시한다. 해당 HMI의 조작권, Ready 상태, 최신 HMI 상태 및 Motion Server 제어권이 유효할 때 사용한다. 선택한 장치의 정지 확인 진행과 결과를 같은 영역에 표시하고 작업자가 Sync 전환을 별도로 요청한다.
 
+### M2 Pendant 설정바
+
+Manual Control과 Omniverse 탭은 같은 Pendant 설정바를 사용한다. **Pendant 모드**는 항상 표시하고, 선택한 모드에 해당하는 항목만 추가로 표시한다. 사용하지 않는 항목은 이름과 입력란을 함께 숨긴다. 같은 화면 크기에서 모드 전환이나 티칭 활성화로 설정바 높이와 아래 작업 영역의 위치가 바뀌지 않도록 한다.
+
+| Pendant 모드 | 설정바에 추가로 표시할 항목 |
+|---|---|
+| 단축 Jog | 단축 대상(X·Y·Z), Pendant Loader, 선택 축의 설정 속도(Jog Low/High) |
+| 다축 PV | Pendant Loader, 설정 속도(배율과 축당 최대 요청 속도). 티칭 대상 선택 시 Recipe 번호·이름을 표시하고, 티칭 중에는 포인트를 추가 표시한다. |
+| State Alignment | 정렬 진행 상태 |
+| Parameter Sync | Parameter 대상 축, 복사 방향 |
+| Auto | 수동 설정 항목을 숨기고 실행 목록과 Repeat는 Auto Control 화면에 표시한다. |
+
+단축 대상과 Parameter Sync 대상 축은 별도 설정이다. 항목을 숨겨도 선택값은 유지한다. 각 항목의 조작 권한과 실행 조건은 기존 사양을 따른다.
+
+조작권을 가진 Pendant는 Ready·L2 해제·스틱 중립에서 터치패드로 시스템 전체의 Manual/Auto 전환을 요청할 수 있다. System Controller가 승인한 모드를 모든 HMI에 반영하고, 거절 시 기존 모드를 유지한다. Running 중에는 전환할 수 없다. Auto 진입만으로 Servo On이나 운전을 시작하지 않는다. 터치패드로 Auto를 벗어나면 Manual의 단축 Jog로, HMI로 Manual에 복귀하면 이전 수동 모드로 돌아간다.
+
+### M2 Recipe 티칭
+
+Recipe 화면에서 편집할 Recipe와 포인트를 선택하고 **티칭 시작**을 누르면 Manual Control로 전환한다. 편집 내용과 선택 대상을 유지하고 티칭 중에만 기존 수동 조작 영역과 함께 **Teaching** 그룹을 표시한다.
+
+| 항목 | 표시와 조작 |
+|---|---|
+| 티칭 대상 | Recipe 이름, 대상 Loader, P1~P10 선택란과 **다음 포인트** 버튼 |
+| 좌표 비교 | 선택한 점의 X·Y·Z 등록값과 현재 피드백을 mm 단위로 나란히 표시 |
+| 등록·저장 상태 | **현재 위치 등록** 결과, 미저장 변경, 저장 성공 또는 실패 사유를 표시한다. Pendant에서 선택·등록·저장해도 같은 그룹을 실시간으로 갱신한다. |
+| 티칭 종료 | Teaching 그룹을 닫고 Recipe 화면으로 복귀한다. 미저장 편집 내용은 유지한다. |
+
+- **HMI 조작** — 조작권을 가진 HMI에서 Jog 또는 **목표로 이동**(PP 절대위치 이동)으로 위치를 잡는다. Manual·Ready 상태에서 X·Y·Z 정지를 확인한 후 **현재 위치 등록**을 누르면 선택한 점에 세 축의 현재 피드백 좌표를 함께 기록한다. Pendant 연결 없이 이 절차를 완료할 수 있다.
+- **Pendant 조작** — 조작권을 가진 Pendant의 다축 PV에서 ×로 저장된 Recipe를 고르고 △를 1초 이상 눌러 티칭을 시작할 수 있다. Manual Control에 Teaching 그룹을 표시한다. ×로 포인트를 순환 선택하고 △를 짧게 눌러 등록한다. △를 다시 1초 이상 누르면 현재 위치를 재등록하지 않고 저장을 요청한다. 성공하면 Teaching 그룹을 닫고 다축 PV를 유지한다. 실패하면 사유를 표시하고 편집과 티칭을 유지한다.
+
+이동 지령과 위치 등록은 별도 조작이다. DT에서는 가상축, Sync에서는 실제축의 현재 위치를 사용한다. 티칭 중에는 조작권을 가진 Pendant에서 편집 중인 Recipe를 저장할 수 있다. HMI에서는 티칭 종료 후 Recipe 화면에서 검토하고 저장할 수 있다. 포인트 등록이나 HMI의 **티칭 종료**만으로 자동 저장하지 않는다.
+
+### M2 Auto Setup
+
+장비 초기 위치 등록은 HMI에서만 수행한다. Device Setup의 **Auto Setup** 그룹에 X·Y·Z축별로 초기 위치(mm)와 복귀 PP 속도(mm/s)를 표시한다. 초기 위치는 좌표를 직접 입력하거나 현재 위치를 등록해 설정한다. 저장한 값은 모든 Recipe의 초기 복귀에 공통으로 적용한다. Z축 초기 위치가 Loader의 비간섭 높이이므로 해당 용도를 화면에 표시한다. 복귀 PP 가감속은 각 드라이브의 기존 값을 사용한다. [초기 위치 복귀 절차](auto-controller.md#cycle-preparation과-loader-비간섭-조건)
+
+### M2 Recipe와 Auto Control
+
+Recipe 화면에서 대상 Loader, 좌표, 축별 PP 속도와 Dwell을 설정한다. 가감속 입력란은 두지 않으며 기존 Device Setup의 Parameter Sync 대상은 유지한다. Auto Control에는 실행 순서 1~4에 해당하는 선택란을 두고, 선택한 저장본의 Loader를 각 행에 자동으로 표시한다. Loader별로 목록을 나누지 않는다.
+
+Auto·Ready에서 조작권을 가진 HMI 또는 Pendant만 저장 Recipe의 실행 순서, Repeat 및 Auto Start를 요청할 수 있다. 실행 목록과 Repeat는 장치 간에 공유하며 조작권을 넘겨도 유지한다. Running 중에는 조작권 전환, 목록·Repeat 변경과 중복 Start를 거절한다. 모든 연결 장치에서 공통 Stop을 요청할 수 있다.
+
+Auto Start는 Servo Off 상태에서도 다른 시작 조건을 충족하면 요청할 수 있다. 준비 중 Servo On 확인과 종료 시 Servo Off 확인 상태를 표시한다. Stop은 정지 확인 후, Repeat OFF 정상 종료는 전체 초기 복귀 확인 후 Servo Off를 요청한다.
+
+[Pendant Auto 조작](pendant-interface.md#m2-auto-조작) 중에는 선택한 행을 강조하고 해당 행의 Recipe와 Loader, Repeat 상태를 모든 HMI에 반영한다. 미선택 행은 건너뛴다. 선택한 Recipe가 없으면 시작할 수 없는 이유를 표시한다.
+
+| 선택 순서 | Repeat OFF · 한 번 | Repeat ON · 무한 반복 |
+|---|---|---|
+| A | A 후 종료 | A → A → … |
+| A, B | A → B 후 종료 | A → B → A → B → … |
+| A, B, C | A → B → C 후 종료 | A → B → C → A → … |
+| A, B, C, D | A → B → C → D 후 종료 | A → B → C → D → A → … |
+
+A, B, C를 한 번씩 정상 완료하면 전체 완료 횟수는 3이고 각 실행 순서의 완료 횟수는 1이다. [Auto Controller 사양](auto-controller.md)
+
 ## Omniverse 탭
 
 `.env`의 `DT_OMNIVERSE_VIEW_URL`을 HMI에 전달한다. 현재 뷰어 주소는 `http://192.168.5.251:8212/`이고, 뷰어의 내부 WebRTC 페이지는 같은 호스트의 `8211`을 사용한다. PC와 태블릿의 브라우저에서 뷰어와 영상 스트림에 접근할 수 있어야 한다.
@@ -87,7 +146,7 @@ DT의 **Sync 전환 준비**에는 이동 중인 실제 축과 출력이 남아 
 
 모든 HMI에서 뷰어의 회전·이동·확대 및 저장 뷰 기능을 사용할 수 있다. 같은 뷰어 포트에 연결된 PC와 태블릿은 카메라 시점과 저장 뷰를 공유한다. 카메라 조작은 장비 운전 조작권과 별개다. Diagnostics의 Omniverse UDP 송신 상태와 제어는 기존 경로를 사용한다.
 
-Omniverse 제목 옆에서 Manual Control과 같은 Pendant 모드, 단축 대상, Loader 선택, 설정 속도를 표시한다. 좁은 화면에서는 설정을 제목 아래에 배치한다. 설정 변경은 Manual Control과 동일한 조작권·Ready 조건을 적용한다.
+Omniverse 제목 옆에 Manual Control과 동일한 [모드별 Pendant 설정바](#m2-pendant-설정바)를 표시한다. 좁은 화면에서는 설정을 제목 아래에 배치한다. 설정 변경은 Manual Control과 동일한 조작권·Ready 조건을 적용한다.
 
 ## Diagnostics의 Motion Server 재시작
 
@@ -105,7 +164,7 @@ PDO 확인에서는 X·Y·Z 중 축을 선택해 실제·가상 RxPDO·TxPDO Ass
 
 수동 화면에서 Loader1·Loader2의 Unload(초기 끝단)와 Load 버튼, 센서·밸브 출력, 현재 감지한 끝단과 공통 Stop 정지 확인을 각각 표시한다. Loader 이동 버튼은 HMI가 조작 소스이고 제어권과 유효한 Loader 피드백을 확보한 Ready 상태에서 활성화된다. **Pendant 설정**의 단축 대상과 Pendant Loader는 각각 DualSense와 같은 선택 상태를 사용한다. DualSense에서 대상을 순환 선택하면 HMI에 반영한다. [Pendant 기본 키맵](pendant-interface.md#dualsense-기본-키맵)
 
-HMI에 현재 Pendant 모드를 표시한다. Parameter Sync 모드에서는 선택 축과 복사 방향을 항상 표시하며 비교 결과와 적용 상태는 Device Setup에서 확인할 수 있게 한다. 조작 절차는 [Pendant 4모드 사양](pendant-interface.md#pendant-4모드-순환)을 따른다.
+HMI에 현재 Pendant 모드를 표시한다. Parameter Sync 모드에서는 선택 축과 복사 방향을 항상 표시하며 비교 결과와 적용 상태는 Device Setup에서 확인할 수 있게 한다. 조작 절차는 [Pendant 5모드 사양](pendant-interface.md#pendant-5모드-순환)을 따른다.
 
 수동 화면과 축 명령에서 논리 이름 X·Y·Z를 사용한다.
 

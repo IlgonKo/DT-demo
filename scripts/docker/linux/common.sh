@@ -12,3 +12,10 @@ fi
 export DT_ENV_FILE="$(cd -- "$(dirname -- "$env_file")" && pwd -P)/$(basename -- "$env_file")"
 compose_dir="$project_root/docker/dt-demo"
 compose=(docker compose --env-file "$DT_ENV_FILE" -f "$compose_dir/compose.yaml")
+boot_service=dt-demo-boot.service
+boot_stop_marker="$HOME/.local/state/dt-demo/stopped"
+
+mark_boot_stopped() {
+    mkdir -p -- "$(dirname -- "$boot_stop_marker")"
+    touch -- "$boot_stop_marker"
+}

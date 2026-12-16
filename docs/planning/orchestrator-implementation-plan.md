@@ -1,6 +1,6 @@
 # DT Demo — Orchestrator Implementation Plan
 
-**2026-12-11 · v0.20 · M1 인수 후 개선 반영**
+**2026-12-16 · v0.21 · M2 Recipe 및 자동 운전 설계**
 관련 문서: [DT Demo Overall 및 모듈 사양](../design/orchestrator/architecture.md), [Soft ESC Gap Analysis](https://chatgpt.com/space/page_03103215e4088191bbc5aaf06940a026).
 
 ## 1. Milestones
@@ -19,7 +19,7 @@ Omniverse만 별도 담당자. 사용자와 ChatGPT/Codex가 Orchestrator, HMI, 
 
 ## 3. 진행 현황 및 통합 개발 일정
 
-### 3.1 진행 현황 (2026-12-11 기준)
+### 3.1 진행 현황 (2026-12-16 기준)
 
 Soft ESC 기반 패키지는 사용자 확인에 따라 완료로 기록한다. Orchestrator의 상위 구조와 모듈별 운전 사양은 문서화했다. 장치 구성과 외부 인터페이스 계약은 통합 준비에서 확인한다. 기반 패키지 완료와 DT Demo 통합 검증은 각각 기록한다.
 
@@ -50,7 +50,7 @@ Soft ESC 기반 패키지는 사용자 확인에 따라 완료로 기록한다. 
 | PDO 확인 · M2 | 혼합 버스와 HMI 검증 완료 | 혼합 버스에 연결된 Device Setup에서 실제·가상 X·Y·Z의 RxPDO·TxPDO Assignment와 Mapping이 모두 일치함을 확인했다. 태블릿·모바일 브라우저에서 축 선택과 일치·불일치 표시를 검증했다. |
 | State Alignment · M2 | 정상 정렬 사용자 수동 시험 완료 · 2026-12-10 | Edge에서 가상 X·Y의 PP 요청 후 약 190 ms 뒤 `move_abs`가 전달됐다. 가상 Loader 출력 지령과 가상 X·Y Servo Off 응답(`0x8023`)도 확인했다. DT에서 실제 Loader 초기 복귀 중 공통 Stop 동작은 단위 시험으로 검증했고 장비 시험은 남아 있다. [State Alignment 사양](../design/orchestrator/modules/device-manager.md#state-alignment) |
 | Jog 정지 및 축 속도 표시 | 구현·자동 검증 · Edge 적용 | Jog Stop 응답 상한을 700 ms로 늘렸다. Sync Jog 기동이 부분 실패하면 일반 Stop 한 건으로 전체 축을 정지한다. Manual Control과 Diagnostics의 실제 속도는 소수 첫째 자리로 표시한다. [DT-TD-007](../TD/details/TD-007-jog-start-fault-stop.md) |
-| M2 자동 운전·설정 | 계획 | Recipe와 Auto를 통합하고 DT·Sync에서 검증한다. |
+| M2 자동 운전·설정 | Recipe 저장·실행 방식 합의 · 구현 예정 | Recipe별 Loader와 PP 속도·Dwell을 저장하고 1~4개 순차 실행 및 목록 반복을 DT·Sync에서 검증한다. |
 | M3 FMU 통합 | 계획 · 2027년 1월 말 목표 | ovFMI 실행 환경 확인, 단일 축 FMU 통합, Soft ESC 양방향 중계, Time Gear 및 DT의 실제 장비 Fault 표시를 검증한다. |
 
 Pendant 속도 표시·햅틱의 검증 기준은 `befe05d`다. 이 커밋 기준으로 단위 시험 93개와 HMI JavaScript 구문 검사가 통과했다. 현장 적용 버전과 통합 결과는 시험별로 기록한다.
@@ -149,11 +149,27 @@ M1 Device Setup에서 현재 매핑을 조회하고 Parameter Sync·Parameter Sa
 
 ## 5. M2 Acceptance Criteria
 
-- [ ] P1~P10 Teaching, 편집, 저장/불러오기, 사용 포인트 수 1~10 설정, PP 조건 및 Dwell
+- [ ] Recipe별 JSON 저장·불러오기, 이름·설명·대상 Loader, P1~P10 티칭·편집, 사용 개수 1~10, 축별 PP 속도 기본값·포인트별 속도 변경값 및 Dwell. Recipe 편집·저장·실행에서 가감속을 제외하고 드라이브 설정이 유지되는지 확인한다. 저장 개수에는 별도 상한을 두지 않는다.
 
-- [ ] Cycle Preparation, PCB Loading, 저장된 사용 개수에 따른 경유점 이동, PCB Unloading
+- [ ] Pendant 없이 HMI Jog 및 PP 절대위치 이동 후 각각 현재 위치를 등록한다. 화면 전환 시 Recipe와 대상 포인트가 유지되고, 이동만으로 등록되지 않으며, DT는 가상축·Sync는 실제축의 정지 후 X·Y·Z 피드백이 함께 기록되는지 확인한다.
+- [ ] Manual Control과 Omniverse 탭에서 [Pendant 설정바](../design/orchestrator/modules/hmi-interface.md#m2-pendant-설정바)의 다섯 모드를 순환한다. 단축 대상은 단축 Jog에서만, 선택한 Recipe 번호·이름은 다축 PV에서, 대상 포인트는 다축 PV 티칭 중에만 보이는지 확인한다. 모드별 표시 항목, 설정바 높이와 작업 영역 위치 유지, 이전 선택값 보존을 확인한다.
+- [ ] [M2 라이트바와 햅틱](../design/orchestrator/modules/pendant-interface.md#led와-햅틱)을 검증한다. 두 라이트바의 Teaching 분홍 점등·Auto Ready 초록 점등·Running 초록 1초 점멸과 경보 우선순위를 확인한다. 조작권 보유 Pendant에서만 티칭 진입·등록·저장과 Auto Start·전체 정상 완료의 진동 세기·시간·횟수를 확인한다.
+- [ ] Manual·Teaching에서 축과 Loader의 이동 진동을 유지하고 Auto에서는 연속 진동을 차단한다. Dwell·Loader 이동 중 초록 점멸 유지, 개별 Recipe·반복·Stop·실패 시 정상 완료 진동 없음, 새 축 Fault 강진동 우선 처리를 확인한다.
+- [ ] Pendant 다축 PV에서 ×로 저장 Recipe를 선택하고 △ 1초 이상으로 티칭을 시작한다. 티칭 중 ×로 P1~P10 순환, △ 1초 미만 입력으로 위치 등록(성공 햅틱 1회), 1초 이상 입력으로 Recipe 저장(성공 햅틱 2회)을 검증한다. 시작 버튼을 유지해도 저장되지 않으며 다시 길게 누르면 위치 재등록 없이 저장 성공 후 티칭을 종료하는지 확인한다. 저장 실패 시 성공 햅틱 없이 티칭과 편집 내용을 유지한다. Manual Control의 Teaching 그룹에 대상·등록값·현재값·결과가 실시간으로 반영되고, HMI의 티칭 종료 시 편집 내용을 유지한 채 Recipe 화면으로 복귀하는지 확인한다.
+- [ ] 티칭 중 조작권을 가진 Pendant에서 저장한 경우와 종료 후 HMI에서 저장한 경우 모두 Recipe를 다시 불러와 비교한다. 위치 등록·HMI의 티칭 종료만으로는 저장되지 않고, 저장 시 현재 좌표가 재등록되지 않으며, 저장 실패 시 기존 저장본과 편집 내용이 유지되는지 확인한다. 단축 Jog에서는 Pendant 티칭을 차단하고 기존 △ Homing을 유지한다. HMI Jog·PP 티칭은 별도로 검증한다.
+- [ ] Device Setup → Auto Setup에서 X·Y·Z축별 초기 위치(직접 입력·현재 위치 등록)와 복귀 PP 속도를 저장하고 다시 조회한다. Recipe를 바꿔도 공통 설정이 유지되고 복귀 시 드라이브별 기존 가감속이 적용되는지 확인한다.
+- [ ] 조작권이 있는 Pendant에서 Ready·L2 해제·스틱 중립 조건으로 터치패드를 눌러 단축 Jog → 다축 PV → State Alignment → Parameter Sync → Auto → 단축 Jog 순환과 HMI 동기화를 검증한다. Auto 진입만으로 Servo On·Start가 실행되지 않고 Running 중에는 전환되지 않아야 한다.
+- [ ] Auto 운전 중 조작권이 있는 HMI·Pendant의 연결 단절을 각각 시험한다. 후속 지령·반복 취소, 공통 Stop, 정지 확인 후 Servo Off 및 재연결 후 조작권 재선택·새 Start를 검증한다. 비보유 장치의 단절은 기존 운전에 영향을 주지 않아야 한다.
+- [ ] Manual/Auto 전환 시 조작권과 표시가 유지되는지 확인한다. Auto·Ready에서 현재 조작자만 실행 목록·Repeat·Start를 요청하고, Running 중에는 설정 변경·조작권 전환·재시작이 거절되며 모든 장치에서 공통 Stop이 가능한지 검증한다.
+- [ ] [Pendant Auto 기본 키](../design/orchestrator/modules/pendant-interface.md#m2-auto-조작)로 네 행의 Recipe 선택·해제, Repeat 토글, △ 1초 이상 Start, ○ Stop, □ Fault Reset과 HMI 표시를 검증한다. 빈 목록·짧은 △ 입력·수동 조작 입력으로 운전이 시작되지 않는지 확인한다.
+- [ ] DT·Sync에서 HMI와 Pendant 각각 L2 없이 Auto Start를 요청한다. 대상 축 전체의 Servo On 확인 전에는 준비 이동을 시작하지 않고 Recipe 전환 및 Repeat ON 구간에는 Servo On을 유지한다. Stop 시 복귀 이동 없이 전체 정지 확인 후, Repeat OFF 정상 완료 시 전체 초기 복귀 확인 후 Servo Off를 요청하고 전체 Off 확인 후 Ready로 전환하는지 검증한다.
+- [ ] 새 Auto Start와 최종 정상 종료 시 X·Y·Z 동시 복귀를 검증한다. Z축 클리어(초기 위치 도달) 전에는 Unload를 시작하지 않고, 확인 즉시 X·Y 도착을 기다리지 않고 두 Loader가 함께 Unload하는지 확인한다. 이미 복귀한 장치의 지령은 생략한다.
+- [ ] Recipe 간 전환과 Repeat로 목록 처음에 돌아갈 때는 X·Y를 유지하고 Z축만 복귀시킨다. DT에서는 가상 Z축, Sync에서는 실제·가상 Z축 모두의 클리어를 확인한 후 Load·Unload하는지 검증한다.
+- [ ] PCB Loading, 저장된 사용 개수에 따른 경유점 이동, PCB Unloading을 순서대로 검증한다.
 
-- [ ] DT/Sync Auto, Repeat, Cycle Count, 모든 대상 도달/정지 및 센서 확인
+- [ ] DT/Sync Auto에서 Recipe 1~4개를 선택 순서대로 실행한다. 전체 축의 도달·정지와 Loader 센서를 확인한다. 자동 운전에서 두 Loader의 동시 Loading을 막고, 같은 Loader를 연속 사용하는 경우에도 앞선 Unload 완료 후 다음 Loading을 시작한다.
+
+- [ ] Repeat OFF에서 목록 한 번, ON에서 목록 무한 반복을 확인한다. 정상 완료한 Recipe마다 전체·실행 순서별 횟수를 집계하고 Stop 이후의 완료 보고는 제외한다.
 
 - [x] 혼합 환경에서 Device Setup의 실제·가상 X·Y·Z RxPDO·TxPDO Assignment와 Mapping을 조회하고 구성별 일치 여부를 확인했다.
 
@@ -187,7 +203,7 @@ M1 Device Setup에서 현재 매핑을 조회하고 Parameter Sync·Parameter Sa
 
 1. M1의 가상 DT·혼합 DT/Sync 수동 운전, Device Setup·복구 및 Omniverse Follow 통합 시험을 완료했다.
 2. M2는 Recipe Manager와 HMI 티칭부터 진행한다. 가상 X·Y·Z 좌표를 P1~P10에 티칭하고, 사용 개수 1~10과 Recipe를 저장·불러온다. 사용 개수를 줄여도 뒤쪽 저장 포인트를 보존한다. [Recipe Manager 사양](../design/orchestrator/modules/recipe-manager.md)
-3. 저장한 Recipe로 DT Auto 단일 사이클을 검증한 뒤 Repeat·완료 횟수·Stop 취소를 검증한다. [Auto Controller 사양](../design/orchestrator/modules/auto-controller.md)
+3. 저장한 Recipe로 DT Auto 단일 사이클을 검증한 뒤 최대 4개의 순차 실행·목록 반복·완료 횟수·Stop 취소를 검증한다. [Auto Controller 사양](../design/orchestrator/modules/auto-controller.md)
 4. M2 설정 작업과 Auto를 통합하고 M1 Omniverse Follow를 자동 운전에서 회귀 검증한다. 실장비 Sync Auto는 M1 혼합 수동 시험 결과를 확인한 뒤 실행한다.
 5. M2에서 Omniverse 담당자와 충돌 JSON 형식과 전달 기준을 정의하고 충돌 검출·해소를 통합 검증한다.
 
@@ -307,6 +323,7 @@ M3 착수 전 P2-0 호환성 표, 단일 축 시험 시나리오, 역할 분담 
 | v0.18 | 2026-12-08 | Omniverse 전용 탭 구현, 브라우저 시험, Edge #1 배포 및 사용자 동작 확인을 기록 |
 | v0.19 | 2026-12-08 | 실장비 DT/Sync 운전·복구, Omniverse Follow, Parameter Save, 갤탭·Pendant 최종 회귀의 사용자 인수를 기록하고 M1을 완료 처리 |
 | v0.20 | 2026-12-11 | M1 인수 후 HMI 공통 프레임과 Omniverse 탭 개선, 축 Warning 해제, Pendant 다축 PV 진입의 구현·검증 결과를 반영 |
+| v0.21 | 2026-12-16 | M2 Pendant 5모드 순환과 Auto 조작 장치 단절 처리, Teaching·Auto LED와 햅틱, Auto 조작권 유지 및 Pendant 실행 목록·Repeat·Start 키 배정, 모드별 Pendant 설정바, Manual Control 티칭 그룹, HMI Jog·절대위치 및 Pendant 다축 PV 티칭, 양쪽에서 Recipe 저장, Recipe별 JSON 저장과 Loader 지정 및 가감속 제외, 최대 4개 순차 실행, Auto Setup의 축별 초기 위치·복귀 PP 속도, 세 축 동시 복귀와 Z축 클리어 후 두 Loader 동시 Unload, 자동 운전의 동시 Loading 금지, Repeat 토글 및 완료 집계 기준을 반영 |
 
 ## 11. 기술 부채
 

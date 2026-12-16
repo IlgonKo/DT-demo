@@ -82,6 +82,16 @@ docker compose --env-file .env -f docker/dt-demo/compose.yaml logs --tail 100 dt
 
 시작 스크립트는 `DT_PENDANT=1`일 때 호스트의 장치 목록을 읽기 전용으로 연결하고, `hidraw` 장치에 대한 읽기·쓰기 권한을 추가한다. 연결 순서나 `hidraw` 번호가 바뀌어도 실행 중에 재연결을 감지하고 기존 장치 ID의 Pendant 번호를 유지한다. HMI 상단에서 두 연결 상태를 확인한다.
 
+Edge 재부팅 때도 현재 `hidraw` 주요 번호를 적용하려면 Docker를 실행하는 계정으로 부팅 서비스를 한 번 등록한다. 설치에는 `sudo` 권한이 필요하며 다음 부팅부터 실행한다.
+
+```bash
+bash scripts/docker/linux/install-boot-service.sh
+systemctl is-enabled dt-demo-boot.service
+journalctl -u dt-demo-boot.service -b
+```
+
+부팅 서비스는 Docker와 네트워크가 준비된 뒤 Linux 시작 스크립트를 실행한다. 스크립트가 호스트의 현재 `hidraw` 주요 번호를 읽고 Compose에 전달한다. Compose는 저장된 컨테이너 설정과 번호가 다르면 새 번호로 컨테이너를 재생성한다. 부팅 서비스가 활성화된 Edge에서 Docker의 재시작 정책은 `on-failure`이며, 수동 정지 기록은 다음 명시적 시작까지 유지한다.
+
 ## 가상 X·Y·Z 및 Loader 수동 운전
 
 M1 수동 운전은 Device Manager의 논리 이름 X·Y·Z·Loader1·Loader2를 사용한다. DT는 가상 장치, Sync는 등록된 실제·가상 장치 쌍에 지령을 보낸다. 프로젝트 루트에서 Python 3.11 이상으로 실행한다. 처음 시작할 때 아래 명령으로 `.env`를 만든 뒤 `DT_MOTION_HOST`와 장치 설정을 실제 환경에 맞게 수정한다.

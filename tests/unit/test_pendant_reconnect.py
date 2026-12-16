@@ -35,7 +35,8 @@ class PendantMappingTest(unittest.TestCase):
 
         first, second = joystick(10, 'aa00'), joystick(20, 'bb00')
         candidates = [second, first]
-        reader.identity = SimpleNamespace(read=lambda device: device.serial)
+        set_player_index = Mock()
+        reader.identity = SimpleNamespace(read=lambda device: device.serial, set_player_index=set_player_index)
         reader.pygame = SimpleNamespace(JOYDEVICEREMOVED=1, error=RuntimeError,
                                        event=Mock(), joystick=Mock())
         reader.pygame.event.get.return_value = []
@@ -46,6 +47,7 @@ class PendantMappingTest(unittest.TestCase):
             self.assertEqual(set(reader.poll('Pendant 1', fault)), {'Pendant 1', 'Pendant 2'})
         self.assertIs(reader.joysticks['Pendant 1'], first)
         self.assertIs(reader.joysticks['Pendant 2'], second)
+        self.assertEqual(set_player_index.call_args_list, [call(first, 0), call(second, 1)])
         first.set_led.assert_called_once_with((89, 0, 0))
         second.set_led.assert_called_once_with((89, 0, 0))
 
@@ -58,6 +60,7 @@ class PendantMappingTest(unittest.TestCase):
         with patch('orchestrator.interfaces.pendant.input.monotonic', return_value=10.30):
             self.assertEqual(set(reader.poll('Pendant 1', fault)), {'Pendant 1', 'Pendant 2'})
         self.assertIs(reader.joysticks['Pendant 2'], reconnected)
+        self.assertEqual(set_player_index.call_args_list, [call(first, 0), call(second, 1), call(reconnected, 1)])
         first.set_led.assert_called_with((0, 0, 0))
         reconnected.set_led.assert_called_once_with((0, 0, 0))
         with patch('orchestrator.interfaces.pendant.input.monotonic', return_value=10.55):

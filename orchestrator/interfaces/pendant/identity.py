@@ -21,6 +21,14 @@ class JoystickIdentity:
         self.path = self.library.SDL_JoystickPath
         self.path.argtypes = [ctypes.c_void_p]
         self.path.restype = ctypes.c_char_p
+        self.set_index = getattr(self.library, 'SDL_JoystickSetPlayerIndex', None)
+        if self.set_index is not None:
+            self.set_index.argtypes = [ctypes.c_void_p, ctypes.c_int]
+            self.set_index.restype = None
+
+    def set_player_index(self, joystick, index):
+        if self.set_index is not None and (handle := self.from_instance(joystick.get_instance_id())):
+            self.set_index(handle, index)
 
     def read(self, joystick):
         handle = self.from_instance(joystick.get_instance_id())

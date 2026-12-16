@@ -1,6 +1,6 @@
 # DT Demo Overall 사양
 
-기준일 2026-11-27 · 1차 데모 설계 기준
+기준일 2026-12-16 · 1차 데모 설계 기준
 
 이 문서는 시연 범위, 상위 구성, 공통 운전 흐름과 통합 검증을 정의한다. 세부 동작은 아래 모듈 사양에서 확인한다.
 
@@ -22,11 +22,11 @@ Motion Server 한 인스턴스가 실제·가상 Slave의 주기 통신을 유�
 
 | 모듈 | 책임 |
 |---|---|
-| [System Controller](modules/system-controller.md) | 명령 접수, 시스템 상태·모드, 수동 조작권, Stop·Fault·복구 |
+| [System Controller](modules/system-controller.md) | 명령 접수, 시스템 상태·모드, 조작권, Stop·Fault·복구 |
 | [Device Manager](modules/device-manager.md) | 논리 장치 매핑, DT/Sync 라우팅, 실제·가상 피드백, Parameter Sync, PDO 조회·비교, State Alignment |
 | [Manual Controller](modules/manual-controller.md) | Servo, Jog, PV, PP, Homing, Loader 수동 동작 |
-| [Auto Controller](modules/auto-controller.md) | 자동 운전 준비·사이클 실행·반복·완료 횟수 |
-| [Recipe Manager](modules/recipe-manager.md) | 티칭, Recipe 편집·저장·검증·실행 Snapshot |
+| [Auto Controller](modules/auto-controller.md) | 선택한 Recipe 1~4개의 순차 실행·Loader 간섭 방지·목록 반복·완료 횟수 |
+| [Recipe Manager](modules/recipe-manager.md) | 티칭, 대상 Loader를 포함한 Recipe 편집·JSON 저장·검증·실행 Snapshot |
 | [HMI Interface](modules/hmi-interface.md) | HTTP 명령 응답, 웹 HMI의 WebSocket 상태 |
 | [Pendant Interface](modules/pendant-interface.md) | DualSense 입력 변환, LED·햅틱 |
 | [Motion Server Interface](modules/motion-server-interface.md) | 기존 TCP API, Heartbeat, 응답·피드백·재연결 |
@@ -40,8 +40,8 @@ Sequencer는 Auto Controller의 하위 모듈이며 한 사이클을 수행한�
 |---|---|
 | DT | 가상 장치가 운전 지령을 받는다. |
 | Sync | 페어링된 실제·가상 장치가 같은 논리 지령을 받는다. |
-| Manual | 연결된 HMI·Pendant 중 수동 조작권을 가진 한 대의 일반 운전 지령을 접수한다. |
-| Auto | HMI 또는 Pendant가 Start를 요청하고 Auto Controller가 저장 Recipe로 운전을 실행한다. |
+| Manual | 연결된 HMI·Pendant 중 조작권을 가진 한 대의 일반 운전 지령을 접수한다. |
+| Auto | 조작권을 가진 HMI 또는 Pendant가 실행 목록과 Repeat를 설정하고 Start를 요청한다. Auto Controller가 선택한 순서로 각 Recipe를 실행한다. Repeat OFF는 목록 한 번, ON은 목록 무한 반복이다. Start 접수 후 L2와 무관하게 Servo On을 요청한다. Stop 후 전체 정지 또는 Repeat OFF 정상 완료 시 전체 초기 복귀를 확인한 뒤 Servo Off를 요청한다. |
 
 일반 경로는 HMI/Pendant → System Controller → 실행 모듈 → Device Manager → Motion Server Interface → Motion Server다. 실제·가상 피드백은 Device Manager가 각각 보관하고, HMI와 실행 모듈은 읽기 전용 상태 Snapshot을 사용한다. Omniverse에는 항상 가상 상태만 발행한다. 명시적으로 요청한 Pairing·Alignment는 개별 대상에 접근할 수 있다. DT의 State Alignment에서 실제 Loader 초기 복귀 중 공통 Stop을 접수하면 그 Loader도 정지 대상에 포함하고, 정렬 결과는 실패로 처리한다. [정지와 복구 기준](modules/system-controller.md#공통-stop)
 
@@ -49,21 +49,23 @@ Sequencer는 Auto Controller의 하위 모듈이며 한 사이클을 수행한�
 
 ### 다중 HMI·Pendant 조작권
 
-모든 연결 장치는 수동 조작권을 받을 수 있다. HMI는 브라우저의 최초 접속 순서대로 `HMI 1`, `HMI 2` 등으로 표시하고, 서버가 실행 중인 동안 같은 브라우저의 재연결에는 해당 번호를 재사용한다. `.env`에서 브라우저 하나에 `HMI 1`을 예약하면 나머지 번호는 `HMI 2`부터 부여한다. 예약된 브라우저도 연결된 동안에만 `.env`의 HMI 동시 연결 한도에 포함된다. Pendant는 최대 두 대를 연결하며 장치 ID에 `Pendant 1`, `Pendant 2`를 고정 배정한다. 모든 HMI는 같은 시스템 상태와 현재 조작권 보유자를 표시한다.
+모든 연결 장치는 조작권을 받을 수 있다. HMI는 브라우저의 최초 접속 순서대로 `HMI 1`, `HMI 2` 등으로 표시하고, 서버가 실행 중인 동안 같은 브라우저의 재연결에는 해당 번호를 재사용한다. `.env`에서 브라우저 하나에 `HMI 1`을 예약하면 나머지 번호는 `HMI 2`부터 부여한다. 예약된 브라우저도 연결된 동안에만 `.env`의 HMI 동시 연결 한도에 포함된다. Pendant는 최대 두 대를 연결하며 장치 ID에 `Pendant 1`, `Pendant 2`를 고정 배정한다. 모든 HMI는 같은 시스템 상태와 현재 조작권 보유자를 표시한다.
 
-DT Demo가 시작되면 수동 조작권 보유자는 없다. 각 HMI에서는 자신의 HMI 또는 연결된 Pendant를 선택해 조작권을 부여하거나 전환할 수 있다. System Controller는 Ready에서 정지를 확인하고, 필요한 경우 Servo Off를 요청한 뒤 피드백으로 Servo Off가 확인되면 선택한 장치에 조작권을 부여한다. 기존 조작자의 별도 반납은 필요 없다. Motion Server 제어권은 Orchestrator의 서버 연결에 유지된다.
+DT Demo가 시작되면 조작권 보유자는 없다. 각 HMI에서는 자신의 HMI 또는 연결된 Pendant를 선택해 조작권을 부여하거나 전환할 수 있다. System Controller는 Ready에서 정지를 확인하고, 필요한 경우 Servo Off를 요청한 뒤 피드백으로 Servo Off가 확인되면 선택한 장치에 조작권을 부여한다. 기존 조작자의 별도 반납은 필요 없다. Motion Server 제어권은 Orchestrator의 서버 연결에 유지된다.
 
-운전 모드와 조작 대상·속도의 선택 상태는 Orchestrator에서 하나로 관리한다. 조작권을 넘겨도 현재 설정을 이어서 사용한다.
+Manual과 Auto를 전환해도 조작권 보유 장치는 유지된다. Running 중에는 조작권 변경을 허용하지 않는다. 운전 모드, 조작 대상·속도, Auto 실행 목록과 Repeat는 Orchestrator에서 하나로 관리한다. 조작권을 넘겨도 현재 설정을 이어서 사용한다.
 
-HMI의 운전 모드 변경, Device Setup의 설정 적용·저장, Motion Server 계획 재시작 같은 관리 명령은 현재 조작권을 가진 HMI에서만 접수한다. 시스템 상태 조회와 조작권 선택은 연결된 HMI에서 할 수 있다. Fault Reset, 초기화와 Motion Server 복구 재시작은 조작권과 관계없이 각각의 기존 접수 조건을 적용한다.
+DT/Sync 전환, Device Setup의 설정 적용·저장, Motion Server 계획 재시작은 현재 조작권을 가진 HMI에서만 접수한다. Manual/Auto 전환은 조작권을 가진 HMI 또는 [Pendant의 터치패드](modules/pendant-interface.md#pendant-5모드-순환)에서 요청한다. 시스템 상태 조회와 조작권 선택은 연결된 HMI에서 할 수 있다. Fault Reset, 초기화와 Motion Server 복구 재시작은 조작권과 관계없이 각각의 기존 접수 조건을 적용한다.
 
-연결된 HMI와 Pendant는 수동 조작권과 관계없이 공통 Stop을 요청할 수 있다. 조작권이 없는 장치의 단절은 연결 상태에만 반영한다. 조작권을 가진 장치의 Jog/PV 입력이 끊기면 해당 동작을 정지시키고, 조작권을 자동으로 넘기지 않는다. HMI에서 다시 선택한 뒤 새 조작 입력으로 운전을 재개한다. [System Controller](modules/system-controller.md#수동-조작권-전환) · [HMI Interface](modules/hmi-interface.md#다중-hmi-연결) · [Pendant Interface](modules/pendant-interface.md#입력과-권한)
+Auto 운전 중 조작권 보유 HMI 또는 Pendant의 연결이 끊기면 System Controller가 조작권을 해제하고 공통 Stop을 접수한다. 후속 지령과 Repeat를 취소하고 복귀 이동 없이 전체 정지를 확인한 뒤 Servo Off를 요청한다. 정지·Servo Off 확인에 실패하면 Fault로 처리한다. 조작권이 없는 장치의 단절은 운전에 영향을 주지 않는다. 재연결만으로 조작권이나 운전을 복원하지 않으며, HMI에서 조작권을 다시 지정하고 새 Start를 요청해야 한다.
+
+연결된 HMI와 Pendant는 조작권과 관계없이 공통 Stop을 요청할 수 있다. 조작권이 없는 장치의 단절은 연결 상태에만 반영한다. 조작권을 가진 장치의 Jog/PV 입력이 끊기면 해당 동작을 정지시키고, 조작권을 자동으로 넘기지 않는다. HMI에서 다시 선택한 뒤 새 조작 입력으로 운전을 재개한다. [System Controller](modules/system-controller.md#조작권-전환) · [HMI Interface](modules/hmi-interface.md#다중-hmi-연결) · [Pendant Interface](modules/pendant-interface.md#입력과-권한)
 
 ## 실행 구조와 구현 경계
 
 Function Block 기반 Python 모듈의 Modular Monolith로 구성하며 단일 Orchestrator 프로세스·Container를 사용한다. 모듈 간 직접 호출, 비동기 이벤트 큐, 읽기 전용 상태 Snapshot을 사용한다. 상태마다 변경 책임을 가진 모듈을 하나 둔다. 장치 응답 대기나 블로킹 I/O와 별개로 제어 판단을 계속한다.
 
-Python asyncio, FastAPI/WebSocket, UDP/JSON, YAML 설정, JSON Recipe, Docker는 기술 후보로 기록한다. 내부 ID, 데이터 구조, 모듈 내부 API와 코드 재사용은 합의된 운전 동작을 만족하도록 구현 과정에서 결정한다. 외부 연동 호환성, 운전 동작 또는 검증 범위에 영향이 있는 결정은 별도로 합의한다.
+Python asyncio, FastAPI/WebSocket, UDP/JSON, YAML 설정, Docker는 기술 후보로 기록한다. Recipe는 건별 JSON 파일로 저장한다. 내부 ID, 데이터 구조, 모듈 내부 API와 코드 재사용은 합의된 운전 동작을 만족하도록 구현 과정에서 결정한다. 외부 연동 호환성, 운전 동작 또는 검증 범위에 영향이 있는 결정은 별도로 합의한다.
 
 시스템 상태와 모드 변경은 System Controller가, 장치 피드백과 매핑은 Device Manager가, 자동 운전 진행과 반복 집계는 Auto Controller가, Recipe 편집과 저장본은 Recipe Manager가 각각 관리한다.
 

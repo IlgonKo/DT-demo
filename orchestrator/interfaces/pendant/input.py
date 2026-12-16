@@ -107,13 +107,19 @@ class PendantInput:
         for name, device_id in self.ids.items():
             matches = [joystick for candidate_id, joystick in candidates if candidate_id == device_id]
             if name not in removed and name not in self.joysticks and len(matches) == 1:
-                self.joysticks[name] = matches[0]
+                self.attach(name, matches[0])
         single = PENDANT_SOURCES[0]
         if not self.ids and not self.joysticks and single not in removed:
             matches = [(device_id, joystick) for device_id, joystick in candidates
                        if not self.single_id or self.single_id == device_id]
             if len(matches) == 1:
-                self.single_id, self.joysticks[single] = matches[0]
+                self.single_id, joystick = matches[0]
+                self.attach(single, joystick)
+
+    def attach(self, name, joystick):
+        self.joysticks[name] = joystick
+        if self.identity:
+            self.identity.set_player_index(joystick, PENDANT_SOURCES.index(name))
 
     def sample(self, joystick):
         return (

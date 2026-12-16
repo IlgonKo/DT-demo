@@ -11,3 +11,4 @@ fi
 
 source "$(dirname -- "${BASH_SOURCE[0]}")/common.sh"
 "${compose[@]}" stop dt-demo
+mark_boot_stopped

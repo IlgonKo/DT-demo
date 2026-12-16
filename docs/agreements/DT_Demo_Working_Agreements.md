@@ -1,6 +1,6 @@
 # Fieldbus 기반 Digital Twin 데모 — 작업 합의 및 원고
 
-최종 갱신: 2026-12-07 (한국 시간)
+최종 갱신: 2026-12-16 (한국 시간)
 
 ## 1. 문서 목적과 작업 방식 — 확정
 
@@ -117,7 +117,7 @@ Digital Twin을 Fieldbus layer까지 확장하여, 엔지니어링부터 실제 
 
 ### 이후 라이브 시연 흐름 — 발표 구성 미확정
 
-1. Virtual Teaching & Configuration: DT 조그·경로 티칭, 레시피·속도·가감속 설정.
+1. Virtual Teaching & Configuration: DT 조그·경로 티칭, 레시피·PP 속도·Dwell 설정.
 2. Virtual Validation: 가상 로딩·경로 이동·언로딩 시퀀스, 경로·충돌·한계·통신 확인.
 3. Deployment to the Physical System: 검증 결과 적용 및 실제 위치 기준 DT 정렬.
 4. Physical Execution & DT Synchronization: Sync 모드에서 실제·가상 시퀀스 병렬 실행, Omniverse는 가상 장치 상태 추종. Festo AX는 이번 1차 시연에서 제외한다.
@@ -487,9 +487,9 @@ stateDiagram-v2
 
 | 운전 모드 | 실행 전 확인 조건 |
 |---|---|
-| DT · Manual | 가상 장치 준비, 선택된 Manual Control Source의 유효한 입력, 요청 동작의 실행 조건 충족 |
+| DT · Manual | 가상 장치 준비, 선택된 Control Source의 유효한 입력, 요청 동작의 실행 조건 충족 |
 | DT · Auto | 가상 장치 준비, 유효한 레시피 로드, 시퀀스 시작 조건 충족 |
-| Sync · Manual | 페어링된 실제·가상 장치 모두 준비, 선택된 Manual Control Source의 유효한 입력, 수동 속도 제한 적용 |
+| Sync · Manual | 페어링된 실제·가상 장치 모두 준비, 선택된 Control Source의 유효한 입력, 수동 속도 제한 적용 |
 | Sync · Auto | 페어링된 실제·가상 장치 모두 준비, 유효한 레시피와 필요한 파라미터·상태 정렬 완료 |
 
 ### 11.4 상태 관리 원칙 — 확정
@@ -532,7 +532,7 @@ stateDiagram-v2
 |---|---|---|
 | Target Mode | DT / Sync | 지령 대상 결정 |
 | Operation Mode | Manual / Auto | 수동 조작 / 자동 시퀀스 실행 |
-| Manual Control Source | HMI / Pendant | Manual에서 지령을 생성하는 조작 주체 선택 |
+| Control Source | HMI / Pendant | Manual 일반 동작과 Auto 실행 목록·Repeat·Start를 요청할 조작자 선택 |
 | Manual Control Mode | 선택한 조작 주체별 모드 | 아래 표의 조작 방식 선택 |
 
 | 조작 주체 | Manual Control Mode | 동작 | 특이 사항 |
@@ -568,13 +568,13 @@ Servo On 상태 자체를 Running으로 취급하지 않는다. 시스템 상태
 | 항목 | 선택 UI | 관리·검증·적용 주체 |
 |---|---|---|
 | Target Mode — DT / Sync | HMI | Orchestrator |
-| Operation Mode — Manual / Auto | HMI | Orchestrator |
-| Manual Control Source — HMI / Pendant | HMI | Orchestrator |
+| Operation Mode — Manual / Auto | 조작권을 가진 HMI 또는 Pendant | Orchestrator |
+| Control Source — HMI / Pendant | HMI | Orchestrator |
 
-- HMI는 선택 요청을 전달하고 Orchestrator가 Ready 상태 및 전환 조건을 검증하여 적용한다.
+- HMI 또는 Pendant가 선택 요청을 전달하고 Orchestrator가 Ready 상태 및 전환 조건을 검증하여 적용한다.
 - Orchestrator가 실제 적용 결과를 HMI에 반환한다. HMI는 버튼 클릭만으로 선택을 확정하지 않고 반환된 실제 적용 상태를 표시한다.
 - 전환 요청이 거부되면 현재 선택을 유지하고 거부 이유를 표시한다.
-- Manual Control Source는 Manual에서만 적용한다. Auto의 지령 생성은 Orchestrator의 Sequencer가 담당한다.
+- Manual과 Auto에서 같은 조작권을 유지한다. Auto Controller가 전체 자동 운전을 관리하고 하위 Sequencer가 각 사이클을 실행한다.
 - Manual에서는 한 번에 하나의 Control Source만 일반 동작 지령을 보낼 수 있다.
 - Control Source 및 Manual Control Mode 변경도 Ready에서만 허용한다.
 - Stop 및 사용자 재초기화 요청은 선택된 조작 주체와 별도로 처리한다. Pendant가 선택되어 있어도 HMI의 Stop·재초기화 요청은 사용 가능하다.
@@ -588,14 +588,15 @@ Orchestrator의 상위 자동 운전 관리가 한 사이클 Sequence의 실행 
 
 | 상황 | 상위 자동 운전 관리의 동작 |
 |---|---|
-| 사용자 Start | Running 진입 및 첫 사이클 실행 |
-| 정상 완료 + Repeat OFF | 전체 실행 종료 후 Ready 복귀 |
-| 정상 완료 + Repeat ON | Running 유지, 내부적으로 다음 사이클 시작. Stop 접수 후 도착한 기존 완료 보고는 집계와 다음 사이클 시작에 사용하지 않음 |
-| Stop | 반복 예약 취소 및 기존 정지 절차 수행. 정지 완료 후 Ready |
+| 사용자 Start | Running 진입 후 L2와 무관하게 Servo On 요청. 대상 축 전체의 On 확인 후 첫 사이클 준비 이동 |
+| 다음 Recipe 있음 | Repeat와 관계없이 선택 순서대로 다음 Recipe 실행 |
+| 목록 완료 + Repeat OFF | 전체 초기 복귀 확인 후 Servo Off 요청. Off 확인 후 Ready 복귀 |
+| 목록 완료 + Repeat ON | Running 유지, 첫 번째 Recipe부터 반복. Stop 접수 후 도착한 기존 완료 보고는 집계와 다음 사이클 시작에 사용하지 않음 |
+| Stop | 반복 예약 취소 및 기존 정지 절차 수행. 전체 정지 후 Servo Off 요청 및 Off 확인 후 Ready |
 | Fault | 반복 예약 취소 및 Fault 처리. 복구 후 자동 재개하지 않음 |
 | 사용자 재초기화 | 반복 예약·현재 실행·대기 명령 취소 후 공통 재초기화 절차 수행 |
 
-- Repeat OFF/ON은 HMI에서 Ready 상태에 선택하고 Orchestrator가 적용한다.
+- Auto·Ready에서 조작권을 가진 HMI 또는 Pendant가 저장 Recipe 1~4개의 실행 순서를 선택하고 Repeat를 설정한다.
 - Repeat ON 선택 자체는 자동 시작을 의미하지 않으며 사용자 Start가 필요하다.
 - 사용자 Start는 전체 자동 실행을 시작하는 명령이다. 내부 Start Cycle은 Running 상태 안에서 다음 한 사이클을 실행하는 호출로 구분한다.
 - 다음 사이클은 명시적인 정상 완료 결과를 받은 경우에만 시작한다. 시스템이 Ready가 되었다는 이유만으로 재시작하지 않는다.
@@ -609,19 +610,19 @@ Orchestrator의 상위 자동 운전 관리가 한 사이클 Sequence의 실행 
 
 | 항목 | 동작 |
 |---|---|
-| 조작 UI | HMI에서 Start / Stop / Repeat 선택. Pendant에서도 Auto Start / Stop 요청 허용(19.2); Repeat 설정은 HMI |
+| 조작 UI | 조작권을 가진 HMI 또는 Pendant가 실행 목록·Repeat를 설정하고 Start를 요청한다. 공통 Stop은 모든 연결 장치에서 허용한다. |
 | 실행 주체 | Orchestrator가 Cycle Preparation 및 Sequence·반복 관리 |
 | Start 허용 상태 | Auto · Ready |
-| Start 조건 | 유효한 Recipe, 대상 장치 기본 준비, 필요한 축의 Servo On·Homing 조건 충족 |
+| Start 조건 | 유효한 Recipe, 대상 장치 기본 준비, 필요한 축의 Homing 조건 충족 |
 | 지령 대상 | DT는 가상 장치, Sync는 페어링된 실제·가상 장치 |
 | 실행 중 Start | 중복 요청 거부, 현재 실행 유지 |
-| Stop | 현재 실행 및 다음 사이클 예약 취소, 정지 처리 후 정지 완료 시 Ready |
+| Stop | 현재 실행 및 다음 사이클 예약 취소, 정지 후 Servo Off 확인 시 Ready |
 | 재실행 | 새 Start 시 시작 조건을 재확인하고 Cycle Preparation부터 새 사이클 시작 |
 | Fault·재초기화 후 | 이전 실행 자동 재개 없음, 새 Start 필요 |
 | Repeat 변경 | Ready에서 설정하고 Start 시 적용 |
 | 실행 중 상태 | 초기 위치 복귀·이동·센서 대기·Dwell·사이클 전환 모두 Running |
 
-중간 위치에서 중단한 단계부터 이어서 실행하는 기능은 이번 범위에 포함하지 않는다. 시작 위치가 다르다는 이유만으로 실행을 거부하는 대신 13.3의 초기 위치 복귀를 수행한다. 통신·Recipe·Servo·필요한 Homing 등 기본 실행 조건 불충족은 시작을 차단하고 이유를 HMI에 표시한다.
+중간 위치에서 중단한 단계부터 이어서 실행하는 기능은 이번 범위에 포함하지 않는다. 시작 위치가 다르다는 이유만으로 실행을 거부하는 대신 13.3의 초기 위치 복귀를 수행한다. 통신·Recipe·필요한 Homing 등 기본 실행 조건 불충족은 시작을 차단하고 이유를 HMI에 표시한다.
 
 ### 13.3 Cycle Preparation — 초기 위치 복귀 — 확정 (2026-11-23)
 
@@ -648,7 +649,7 @@ Orchestrator의 상위 자동 운전 관리가 한 사이클 Sequence의 실행 
 - 여기서 제외하는 동기화는 다축 경로의 보간·동기화 제어이다. 기존 Target Mode DT/Sync 및 Sync에서 실제·가상 장치에 같은 논리 지령을 보내는 구조는 유지한다.
 - Pendant Multi Axis의 PV 운전 및 Orchestrator의 한계 거리 기반 속도 제한은 기존 합의를 유지한다.
 
-Teaching 기준 위치·저장 조건, 경유점 구성 및 Recipe 데이터는 14.2의 확정 내용을 따른다. PP 구간 완료 판정과 다음 구간 진행 조건은 14.3을 따른다. 속도·가감속은 축별 PP 파라미터 기준으로 정의한다.
+Teaching 기준 위치·저장 조건, 경유점 구성 및 Recipe 데이터는 14.2의 확정 내용을 따른다. PP 구간 완료 판정과 다음 구간 진행 조건은 14.3을 따른다. Recipe에는 축별 PP 속도를 지정하고 가감속은 드라이브의 기존 설정을 유지한다.
 
 ### 14.2 Teaching & Recipe — 확정 (2026-11-27 갱신)
 
@@ -671,10 +672,9 @@ Teaching 기준 위치·저장 조건, 경유점 구성 및 Recipe 데이터는 
 | Point ID | P1~P10 |
 | Target Position | X·Y·Z 목표 위치 |
 | Profile Velocity | 축별 PP 속도 |
-| Profile Acceleration / Deceleration | 축별 PP 가속도·감속도 |
 | Dwell Time | 해당 점 도달 후 대기 시간 |
 
-축별 속도·가감속에는 기본값을 두고 필요한 경유점에서 수정할 수 있다. 실행 순서·완료 판정은 14.3, 경유점 역할의 자유 정의는 14.4, 중단 후 재실행은 13.2, 편집·저장과 실행 데이터 구분은 18.5를 따른다.
+축별 PP 속도에는 기본값을 두고 필요한 경유점에서 수정할 수 있다. 실행 순서·완료 판정은 14.3, 경유점 역할의 자유 정의는 14.4, 중단 후 재실행은 13.2, 편집·저장과 실행 데이터 구분은 18.5를 따른다.
 
 ### 14.3 경유점 실행 규칙 — 확정 (2026-11-27 갱신)
 
@@ -697,7 +697,7 @@ Teaching 기준 위치·저장 조건, 경유점 구성 및 Recipe 데이터는 
 ### 14.4 경유점 자유 정의 — 확정 (2026-11-27 갱신)
 
 - P1~P10에 로딩 대기·작업 시작·상승·복귀 등 고정된 공정 역할을 부여하지 않는다.
-- 사용자가 각 점의 좌표와 축별 PP 이동 조건·Dwell Time을 자유롭게 정의한다.
+- 사용자가 각 점의 좌표와 축별 PP 속도·Dwell Time을 자유롭게 정의한다.
 - P1부터 PN까지 순차 실행하고 각 점에서 도달·정지 후 대기한다.
 - 첫 점과 마지막 사용 점의 좌표는 각각 지정하며, 구간별 축 이동은 사용자가 정의한 좌표를 따른다.
 - Loader의 로딩·언로딩 전 간섭 여부 확인 조건은 유지하되 특정 Point ID의 고정 역할로 대체하지 않는다. 판정 방법과 조건은 후속 상세화한다.
@@ -780,7 +780,7 @@ State Alignment는 가상 모델의 현재 상태를 덮어쓰거나 별도 초�
 |---|---|
 | Parameter Pairing | Ready, 대상 장치 정지, Orchestrator 제어권 보유 |
 | State Alignment | Ready에서 요청, 실제 기준 장치 정지, Orchestrator 제어권 보유. 가상 축 Servo On은 절차에서 수행 |
-| 요청 주체 | HMI / Pendant 모두 허용. Manual Control Source 선택과 무관 |
+| 요청 주체 | HMI / Pendant 모두 허용. Control Source 선택과 무관 |
 | Target Mode | DT / Sync 모두 요청 허용 |
 | 실행 연계 | 사용자가 명시적으로 요청하며 모드 전환만으로 자동 실행하지 않음 |
 
@@ -828,7 +828,7 @@ State Alignment는 가상 모델의 현재 상태를 덮어쓰거나 별도 초�
 - 사용자가 HMI에서 명시적으로 제어권 획득을 요청하면 Orchestrator가 자신의 Motion Server 연결에서 기존 system/authority/request를 호출한다.
 - HMI는 Motion Server 피드백을 반영한 현재 제어권 상태를 표시한다. 명령의 접수 응답은 별도로 표시한다.
 - 재연결 후에도 제어권은 새 HMI 요청으로만 획득한다. 이전 제어권·이동 명령·Sequence를 자동 복원하지 않는다.
-- Motion Server의 command authority와 Manual Control Source(HMI/Pendant)는 구분한다. Manual Control Source가 Pendant여도 Motion Server 연결의 제어 주체는 Orchestrator이다.
+- Motion Server의 command authority와 Control Source(HMI/Pendant)는 구분한다. Control Source가 Pendant여도 Motion Server 연결의 제어 주체는 Orchestrator이다.
 
 ### 17.5 Feedback 및 연결 생존 감시 — 확정 (2026-11-23)
 
@@ -1110,7 +1110,7 @@ ros2 topic pub --once /dt/virtual/joint_states sensor_msgs/msg/JointState "{name
 |---|---|
 | Auto Control | Recipe 선택, Auto Start / Repeat, 진행 상태·완료 Cycle 수. Stop은 공통 영역 사용 |
 | Manual Control | HMI Jog·PP 이동, Servo On/Off, Homing, 축·Loader 수동 조작 |
-| Recipe | P1~P10 티칭·편집, 사용 포인트 수 설정, PP 속도·가감속 및 Dwell 설정, 저장·불러오기 |
+| Recipe | P1~P10 티칭·편집, 사용 포인트 수 설정, PP 속도 및 Dwell 설정, 저장·불러오기 |
 | Device Setup | 장치 Pairing, Parameter Sync, PDO 확인, State Alignment |
 | Diagnostics | 실제·가상 장치 상태 비교, I/O, 통신·Fault 상세. Fault 해제 버튼은 공통 영역에 배치 |
 
@@ -1118,14 +1118,14 @@ ros2 topic pub --once /dt/virtual/joint_states sensor_msgs/msg/JointState "{name
 |---|---|
 | Init / Ready / Running / Fault | Stop |
 | DT / Sync, Manual / Auto | 재초기화 요청 |
-| Manual Control Source: HMI / Pendant | Fault 해제 |
+| Control Source: HMI / Pendant | Fault 해제 |
 | Motion Server 연결·제어권 상태 | — |
 | 현재 Fault 요약 | — |
 
 - 화면 전환 후에도 공통 영역을 유지한다.
-- DT / Sync, Manual / Auto, Manual Control Source 선택 및 제어권 획득·반납은 공통 영역에 둔다. Auto에서는 조작 주체를 Sequencer로 표시한다.
-- 모드·Manual Control Source 변경은 Ready에서 허용한다.
-- HMI의 일반 수동 동작은 Manual Control Source가 HMI일 때만 허용한다.
+- DT / Sync, Manual / Auto, Control Source 선택 및 제어권 획득·반납은 공통 영역에 둔다. Auto에서도 조작권을 가진 HMI 또는 Pendant 번호를 표시한다.
+- 모드·Control Source 변경은 Ready에서 허용한다.
+- HMI의 일반 수동 동작은 Control Source가 HMI일 때만 허용한다.
 - Stop 및 재초기화 요청은 Pendant 선택 중에도 사용할 수 있다.
 - 각 요청의 허용 여부와 실제 적용 결과는 Orchestrator가 판단하며, HMI는 요청만으로 적용 완료로 표시하지 않는다.
 - 화면별 구성과 버튼 동작은 18.2~18.7을 따른다. 미정인 작업 허용 조건은 20장에서 구분한다.
@@ -1146,13 +1146,13 @@ ros2 topic pub --once /dt/virtual/joint_states sensor_msgs/msg/JointState "{name
 | 실행 Recipe | 선택된 Recipe 이름, Recipe 선택 |
 | 자동 운전 | Start, Repeat 설정·활성 상태. Stop은 공통 영역 사용 |
 | 진행 상태 | 현재 단계, 경유점 번호, 완료 Cycle 수 |
-| 실행 불가 사유 | 제어권 없음, Servo 미준비, Recipe 미선택 등 |
+| 실행 불가 사유 | 제어권 없음, Homing 미확인, Recipe 미선택 등 |
 
 | 조작 | 동작 |
 |---|---|
 | Start | Auto·Ready 및 기존 실행 조건 충족 시 허용 |
 | 초기 위치 불일치 | Start 후 Cycle Preparation으로 초기 위치 이동 |
-| Stop | 실행·반복 예약 취소. 실제 정지 확인 후 Ready |
+| Stop | 실행·반복 예약 취소. 정지 후 Servo Off 확인 시 Ready |
 | Fault 상태 | 원인 요약과 Diagnostics 화면 이동 제공 |
 
 - Start 불가 시 실행 불가 사유를 화면에 표시한다.
@@ -1179,7 +1179,7 @@ HMI 수동 조작은 Single / Multi Axis 모드를 구분하지 않고 Jog / PP 
 - PP는 목표 위치를 입력한 뒤 실행한다. 여러 축을 함께 실행하더라도 기존 합의대로 보간·동시 도착을 보장하지 않는다.
 - DT에서는 가상 장치에 지령을 보내고 Sync에서는 페어링된 실제·가상 장치 모두에 같은 논리 지령을 보낸다.
 - Sync에서는 실제 위치를 주 표시하고 가상 위치를 함께 표시하여 비교할 수 있도록 한다.
-- Manual Control Source가 Pendant이면 HMI의 일반 수동 조작 버튼은 비활성화하되 상태 표시는 유지한다.
+- Control Source가 Pendant이면 HMI의 일반 수동 조작 버튼은 비활성화하되 상태 표시는 유지한다.
 - HMI 일반 수동 조작은 Manual 모드 및 기존 상태·제어권·장치 준비 조건에 따라 Orchestrator가 허용 여부를 판단한다.
 - 공통 Stop·초기화·Fault 해제는 Pendant 선택 중에도 사용할 수 있다. 버튼 요청은 기존 상태 전이 및 복구 원칙을 따른다.
 - X2는 모터·컨트롤러가 없는 Guide Axis이므로 독립 축 조작 대상으로 추가하지 않는다.
@@ -1192,7 +1192,7 @@ HMI 수동 조작은 Single / Multi Axis 모드를 구분하지 않고 Jog / PP 
 | Recipe 관리 | 이름, 새로 만들기, 불러오기, 저장, 다른 이름으로 저장 |
 | 경유점 표 | P1~P10의 X·Y·Z 위치와 Dwell |
 | 사용 포인트 수 | 1~10 지정 및 Recipe 저장 |
-| 이동 조건 | 선택 경유점의 축별 PP 속도·가속도·감속도, 기본값 사용 여부 |
+| 이동 조건 | 선택 경유점의 축별 PP 속도, 기본값 사용 여부 |
 | 티칭 | 경유점 선택 후 현재 위치 등록 |
 | 편집 상태 | 변경 여부, 입력 오류·S/W Limit 초과 표시 |
 
@@ -1202,7 +1202,7 @@ HMI 수동 조작은 Single / Multi Axis 모드를 구분하지 않고 Jog / PP 
 - 티칭 위치는 DT에서는 가상 위치, Sync에서는 실제 위치를 사용한다.
 - Recipe 화면은 데이터 관리에 집중하며 수동 이동은 Manual Control에서 수행한다.
 - Auto 실행에는 마지막으로 저장한 Recipe를 사용한다. 미저장 변경이 있으면 저장 필요를 표시하며 편집 중인 값을 실행 데이터에 암묵적으로 적용하지 않는다.
-- 기존 P1~P10의 자유로운 역할 정의, 축별 PP 이동 및 Dwell, 기본 이동 조건과 경유점별 override 원칙을 유지한다.
+- 기존 P1~P10의 자유로운 역할 정의, 축별 PP 이동 및 Dwell, 축별 PP 속도 기본값과 경유점별 속도 변경 원칙을 유지한다.
 
 
 ### 18.6 Device Setup 화면 — 확정 (2026-11-23)
@@ -1262,7 +1262,7 @@ HMI 수동 조작은 Single / Multi Axis 모드를 구분하지 않고 Jog / PP 
 - config.json의 actions는 논리 기능과 논리 입력을 연결하고, axes / invert / deadzone / speed_scales 등은 축 입력·방향·민감도·속도 설정을 관리한다.
 - 기존 설정의 중복 입력·알 수 없는 입력 검증 원칙을 참고한다. Trigger Enable의 임계값 설정을 유지할 수 있도록 한다.
 - 데모의 Pendant 요청은 Orchestrator를 거쳐 기존 모드·장치 대상·상태 조건에 따라 처리한다. Pendant가 별도 제어권을 가져 Motion Server를 직접 구동하는 독립 경로를 추가하지 않는다.
-- 제어권 획득·반납과 DT / Sync, Manual / Auto, HMI / Pendant 선택은 기존 합의대로 HMI에서 요청한다. 기존 gamepad actions.authority_toggle은 이번 데모의 Pendant 기능에 그대로 가져오지 않는다.
+- 제어권 획득·반납과 DT / Sync, HMI / Pendant 선택은 HMI에서 요청한다. 조작권을 가진 Pendant는 Ready·L2 해제·스틱 중립에서 터치패드로 시스템 전체의 Manual/Auto 전환을 요청할 수 있다. System Controller가 승인한 모드를 모든 HMI에 반영하고, 거절 시 기존 모드를 유지한다. Running 중에는 전환할 수 없다. Auto 진입만으로 Servo On이나 운전을 시작하지 않는다. 터치패드로 Auto를 벗어나면 Manual의 단축 Jog로, HMI로 Manual에 복귀하면 이전 수동 모드로 돌아간다. 기존 gamepad actions.authority_toggle은 이번 데모의 Pendant 기능에 그대로 가져오지 않는다.
 - Single / Multi Axis 전환은 Pendant 내부 수동 조작 방식의 전환이며 Manual / Auto 또는 DT / Sync 전환과 구분한다.
 - Motion Server 코드 및 기존 Gamepad Control Panel 코드를 이번 문서 작업에서 변경하지 않는다.
 
@@ -1280,11 +1280,12 @@ HMI 수동 조작은 Single / Multi Axis 모드를 구분하지 않고 Jog / PP 
 | 수동 | Loader 조작 | 초기 끝단 / 반대 끝단 이동 요청 |
 | 공통 | Stop | 현재 모드의 운전 대상 전체에 정지 요청(DT는 가상, Sync는 실제·가상) 및 실행·반복 예약 취소 |
 | 공통 | Fault 해제 | 기존 원인 해소·사용자 확인·정지·준비 조건에 따라 복구 요청 |
-| 티칭 | 경유점 선택 | 현재 Recipe의 P1~P10 중 티칭 대상 선택 |
+| 티칭 | 다축 PV에서만 시작·저장 | ×로 저장 Recipe를 선택하고 △ 1초 이상으로 시작한다. 다시 △ 1초 이상으로 저장하고 성공 시 종료한다. 단축 Jog의 △는 Homing을 유지한다. |
+| 티칭 | 경유점 선택 | 티칭 중 ×로 P1~P10을 순환 선택하고 △를 짧게 눌러 현재 위치를 등록한다. |
 | 티칭 | 현재 위치 등록 | 선택 경유점에 현재 위치 등록. DT는 가상, Sync는 실제 위치 사용 |
 | 설정 | Parameter Pairing 방향 선택 | 실제 → 가상 / 가상 → 실제 |
 | 설정 | Parameter Pairing 실행 | 선택 방향 및 설정된 대상 파라미터로 기존 Pairing 요청 |
-| 자동 운전 | Auto Start | HMI에서 선택한 Auto 모드 및 저장된 Recipe에 대해 기존 실행 조건 확인 후 시작 요청 |
+| 자동 운전 | 실행 목록·Repeat·Start | [Pendant Auto 기본 키](../design/orchestrator/modules/pendant-interface.md#m2-auto-조작)로 실행 순서와 저장 Recipe를 선택하고 Repeat 변경 및 시작을 요청한다. |
 | 공통 | 초기화 | 현재 상태와 관계없이 기존 사용자 재초기화 절차 요청 |
 | 설정 | State Alignment | 기존 실제·가상 장치 정렬 절차 실행 요청 |
 
@@ -1292,7 +1293,8 @@ HMI 수동 조작은 Single / Multi Axis 모드를 구분하지 않고 Jog / PP 
 - 수동 동작은 Manual 및 Control Source=Pendant에서 허용하고, 기능별 기존 정지·준비·제어권 조건을 적용한다.
 - 티칭·Pairing의 기존 HMI / Pendant 요청 허용 원칙과 상태 조건을 유지한다.
 - Auto Start, 초기화 및 State Alignment는 Pendant에서도 요청할 수 있도록 확정한다(2026-11-23). 물리 버튼은 고정하지 않고 설정파일로 매핑한다.
-- Auto Start는 HMI에서 선택한 Auto 모드와 기존 Ready·제어권·Recipe·장치 준비 조건을 따른다. Manual Control Source는 수동 조작 주체 선택이며 Auto Start를 위해 Pendant로 전환하는 조건을 추가하지 않는다.
+- Auto 운전 중 조작권 보유 HMI 또는 Pendant의 연결이 끊기면 System Controller가 조작권을 해제하고 공통 Stop을 접수한다. 후속 지령과 Repeat를 취소하고 복귀 이동 없이 전체 정지를 확인한 뒤 Servo Off를 요청한다. 정지·Servo Off 확인에 실패하면 Fault로 처리한다. 조작권이 없는 장치의 단절은 운전에 영향을 주지 않는다. 재연결만으로 조작권이나 운전을 복원하지 않으며, HMI에서 조작권을 다시 지정하고 새 Start를 요청해야 한다.
+- Auto Start는 조작권을 가진 장치만 요청할 수 있다. Auto·Ready 및 기존 Motion Server 제어권·Recipe·장치 준비 조건을 적용한다. Running 중에는 조작권과 실행 목록·Repeat를 변경하지 않는다.
 - 초기화는 HMI와 동일한 사용자 재초기화 요청으로 처리하며 현재 상태와 관계없이 기존 중단·정지 대기·Init 절차를 따른다. Init 중 중복 요청은 동일 절차로 처리한다.
 - State Alignment는 HMI와 동일한 기존 대상·방향·절차 및 허용 조건을 적용한다. Pendant 요청이라는 이유로 별도 모델 상태 덮어쓰기나 신규 정렬 경로를 추가하지 않는다.
 - Recipe 이름·좌표 직접 편집, PDO 확인 및 장치 ID 매핑 설정은 HMI에서 수행한다.
@@ -1311,23 +1313,26 @@ HMI 수동 조작은 Single / Multi Axis 모드를 구분하지 않고 Jog / PP 
 기존 action 예: enable, authority_toggle, fault_reset, stop, all_axes_stop, mode_toggle, homing, speed_up, speed_down, previous_axis, next_axis. 기능명·물리 입력 분리 방식은 참고하되 이번 데모의 제어권·상위 모드 정책을 우선 적용한다.
 
 
-### 19.4 Pendant LED 및 햅틱 피드백 — 확정 (2026-12-02 갱신)
+### 19.4 Pendant LED 및 햅틱 피드백 — 확정 (2026-12-16 갱신)
 
-기존 Gamepad Control Panel의 Lightbar·Haptics 기능을 참고한다. LED 표시와 햅틱의 입력 조건을 구분하며, 시스템 상태를 햅틱에 연결하지 않는다.
+기존 Gamepad Control Panel의 Lightbar·Haptics 기능을 참고한다. 두 라이트바는 같은 상태를 표시하며, 조작권을 가진 Pendant에만 햅틱을 출력한다. [상세 조건과 기본값](../design/orchestrator/modules/pendant-interface.md#led와-햅틱)을 따른다.
 
 | 표시 상태 | LED | 햅틱 |
 |---|---|---|
 | Fault | 빨간색 점멸 | 축 Fault 발생 시에만 강한 진동 1회. 시스템 Fault는 진동 없음 |
 | Warning | 주황색 점멸 | 없음 |
 | Homing 중 | 보라색 점멸 | 별도 Homing 진동 없음. 축 이동에 따른 기존 이동 진동은 적용 |
-| 이동 중 | Festo Blue | 축 이동 Feedback에 따른 약한 연속 진동 |
+| Teaching | 분홍 고정 | 진입 중간 300 ms 1회, 등록 약 150 ms 1회, 저장 성공 약 150 ms씩 2회. 이동 진동 유지 |
+| Auto Ready | 초록 고정 | 전체 정상 완료 시 중간 300 ms씩 2회 |
+| Auto Running | 초록 1초 점멸 | Start 접수 시 중간 300 ms 1회. 축·Loader 연속 이동 진동 없음 |
+| Manual 이동 중 | Festo Blue | 축 이동 Feedback에 따른 약한 연속 진동 |
 | 제어권 보유 · 대기 | 청록색 점등 | 없음 |
 | 연결됨·제어권 없음 | 파란색 | 없음 |
 
-- LED 우선순위는 Fault → Warning → Homing → 이동 → 제어권 보유 → 연결이다. Servo On/Off 상태는 HMI에서 확인한다.
-- 햅틱 입력은 새 축 Fault, Loader 이동, 축 이동 순으로 우선한다. Loader 이동은 유효한 피드백에서 신호 충돌 없이 하나의 방향 DO만 ON이고 해당 끝단 DI가 OFF일 때 판정한다. 시스템 Fault·Warning과 상위 작업 결과의 원인 표시는 HMI에서 확인한다.
+- LED 우선순위는 Fault → Warning → Homing → Teaching 또는 Auto → Manual 축 이동 → 제어권 보유 → 연결이다. Servo On/Off 상태는 HMI에서 확인한다.
+- 새 축 Fault의 강진동이 최우선이다. Manual과 Teaching에서는 Loader 이동 진동이 축 이동 진동보다 우선한다. Loader 이동은 유효한 피드백에서 신호 충돌 없이 하나의 방향 DO만 ON이고 해당 끝단 DI가 OFF일 때 판정한다. 시스템 Fault·Warning과 상위 작업 결과의 원인 표시는 HMI에서 확인한다.
 - 이동 상태는 스틱 입력이나 명령 전송만으로 판단하지 않고 장치 Feedback을 기준으로 한다.
-- DT는 가상 장치, Sync는 실제·가상 대상 중 하나라도 이동하면 이동 상태로 표시한다.
+- Manual 이동 진동은 DT에서 가상 장치, Sync에서 실제·가상 대상 중 하나라도 이동하면 출력한다. Auto 중간 사이클, Stop, 취소, 실패에는 정상 완료 진동을 출력하지 않는다.
 - 색상·밝기·점멸 주기·진동 강도·사용 여부는 설정파일로 관리한다. 밝기 기본값은 35%, 저주파·고주파 모터 기본값은 약진동 5%/10%, Loader 중간 진동 30%/40%, 강진동 80%/100% 2초다.
 - LED·진동 출력 실패는 데모 운전에 영향을 주지 않는다.
 - 앞선 시스템 Fault·Warning의 햅틱 연계 제안은 채택하지 않는다. LED 표시 규칙은 유지한다.
@@ -1346,7 +1351,7 @@ Overview, Architecture, Detail Specification, HMI 및 Pendant 전체를 검토�
 | BOM | 10.1의 모터+컨트롤러 합산 표와 10.2의 분리 표 공존 | 10.1은 구성 원칙, 10.2를 통합 BOM 기준으로 정리 |
 | Architecture 역할 | 후반에서 확정된 책임 경계·충돌 처리에도 앞부분은 논의 중으로 표기 | 5E~5H 및 17장 확정 절 참조 |
 | 후속 작업 목록 | HMI·Recipe까지 정리된 뒤에도 Architecture·Teaching이 다음 작업으로 남음 | 6·8장 및 본문을 현재 상태로 갱신 |
-| Auto 요청 경로 | 13.2는 HMI만 기재, 19.2는 Pendant Auto Start 허용 | HMI / Pendant Start·Stop과 HMI Repeat 설정으로 정합화 |
+| Auto 요청 경로 | 13.2는 HMI만 기재, 19.2는 Pendant Auto Start 허용 | 조작권을 가진 HMI 또는 Pendant의 실행 목록·Repeat 설정 및 Start, 모든 장치의 공통 Stop으로 정합화 |
 | 경유점 완료 상태 | 14.3 표는 P6 후 Ready, 본문은 상위 Sequence Running 유지 | 완료 결과 반환 후 Auto Control이 전체 종료 여부로 상태 결정 |
 | Parameter Pairing | 16.2에는 적용 전 비교·적용 후 읽기 확인도 제안으로 남음 | 18.6의 확정 내용을 참조하고 진짜 미정 조건만 분리 |
 | ROS 2 | 17.11은 충돌 형식·토픽·QoS 미정, 17.12는 확정 | DiagnosticArray 및 확정 토픽·초기 QoS로 정리 |
