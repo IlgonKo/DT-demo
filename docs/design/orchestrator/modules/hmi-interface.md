@@ -105,6 +105,8 @@ Manual Control과 Omniverse 탭은 같은 Pendant 설정바를 사용한다. **P
 
 ### M2 Recipe 티칭
 
+Auto Setup 초기 위치, Recipe P1~P10 목표 위치, Teaching의 현재·등록 좌표와 Auto Control의 위치 피드백은 mm 단위로 소수 셋째 자리까지 표시한다. 직접 입력한 좌표는 입력을 마칠 때 표시 형식을 적용한다. 화면에서 반올림해도 저장 좌표와 이동 지령의 정밀도는 유지한다. 속도와 Dwell은 이 규칙의 대상에서 제외한다.
+
 Recipe 화면에서 편집할 Recipe와 포인트를 선택하고 **티칭 시작**을 누르면 Manual Control로 전환한다. 편집 내용과 선택 대상을 유지하고 티칭 중에만 기존 수동 조작 영역과 함께 **Teaching** 그룹을 표시한다.
 
 | 항목 | 표시와 조작 |

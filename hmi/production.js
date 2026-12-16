@@ -5,17 +5,35 @@ const productionUI = (() => {
   const pointRows = [];
   const slots = [];
   const el = id => document.getElementById(id);
-  const label = (axis, value) => axis + ' ' + (Number.isFinite(value) ? value.toFixed(3) : '—');
-  const coords = values => axes.map(axis => label(axis, values?.[axis])).join('  ·  ');
+  const mm = new Intl.NumberFormat('en-US', {useGrouping:false, minimumFractionDigits:3, maximumFractionDigits:3});
+  const positionText = value => mm.format(value).replace(/^-0\.000$/, '0.000');
+  const coords = values => axes.map(axis => axis + ' ' +
+    (Number.isFinite(values?.[axis]) ? positionText(values[axis]) : '—')).join('  ·  ') + ' mm';
+  // Keep full precision for the command and JSON even when the display rounds a captured position.
+  const positions = new WeakMap();
+  function showPosition(input, value) {
+    if (Number.isFinite(value)) {
+      positions.set(input, value);
+      input.value = positionText(value);
+    } else {
+      positions.delete(input);
+      input.value = '';
+    }
+  }
   const triple = (prefix, title, hint = '') => axes.map(a =>
     `<label>${a}<input type="number" class="target" step="any" inputmode="decimal" id="${prefix}-${a}"
       aria-label="${title} ${a}" placeholder="${hint}"></label>`).join('');
   function fill(prefix, values) {
-    for (const a of axes) el(prefix + '-' + a).value = values?.[a] ?? '';
+    for (const a of axes) {
+      const input = el(prefix + '-' + a);
+      if (prefix === 'initial' || prefix.startsWith('position')) showPosition(input, values?.[a]);
+      else input.value = values?.[a] ?? '';
+    }
   }
   function read(prefix) {
     return Object.fromEntries(axes.map(a => {
-      const value = el(prefix + '-' + a).valueAsNumber;
+      const input = el(prefix + '-' + a);
+      const value = positions.get(input) ?? input.valueAsNumber;
       return [a, Number.isFinite(value) ? value : null];
     }));
   }
@@ -92,6 +110,12 @@ const productionUI = (() => {
         <label>Dwell (s)<input class="target" id="dwell${i}" type="number" step="any" min="0" inputmode="decimal"></label>`;
       el('recipe-points').append(row);
       pointRows.push(row);
+    }
+    for (const input of document.querySelectorAll('#home-position input, #recipe-points input[id^="position"]')) {
+      input.addEventListener('input', () => positions.delete(input));
+      input.addEventListener('blur', () => {
+        if (!positions.has(input) && Number.isFinite(input.valueAsNumber)) showPosition(input, input.valueAsNumber);
+      });
     }
     writeRecipe();
     el('recipe').oninput = e => {
@@ -176,7 +200,7 @@ const productionUI = (() => {
     el('auto-active').textContent = a.active === null ? '' : [a.rows[a.active], a.point && 'P'+a.point].filter(Boolean).join(' · ');
     el('auto-feedback').textContent = ['virtual', ...(s.target_mode === 'Sync' ? ['physical'] : [])].map(side =>
       (side === 'virtual' ? '가상  ' : '실제  ') + coords(Object.fromEntries(axes.map(axis => [axis,s[side]?.[axis]?.position]))) +
-      ' mm  /  ' + Object.entries(s.loaders).map(([name, l]) => name + ' ' + endpointText(l[side]?.feedback)).join(' · ')
+      '  /  ' + Object.entries(s.loaders).map(([name, l]) => name + ' ' + endpointText(l[side]?.feedback)).join(' · ')
     ).join('\n');
     el('repeat').textContent = 'Repeat ' + (a.repeat ? 'ON' : 'OFF');
     el('repeat').setAttribute('aria-pressed', String(a.repeat));
