@@ -78,6 +78,8 @@ class ProductionTest(unittest.IsolatedAsyncioTestCase):
             self.events.append(action)
             if action == 'move_abs':
                 self.moves.append(data)
+                for axis in data['axes']:
+                    self.words[axis] &= ~0x0400
             if action in ('enable', 'disable'):
                 for i in data['axes']:
                     self.words[i] = 0x8027 if action == 'enable' else 0x8023
@@ -88,6 +90,7 @@ class ProductionTest(unittest.IsolatedAsyncioTestCase):
         for axis, position in zip(move['axes'], move['positions']):
             if indices is None or axis in indices:
                 self.pos[axis] = position
+                self.words[axis] |= 0x0400
 
     def sensors(self, *ios):
         for io in ios or self.di:
@@ -268,6 +271,54 @@ class ProductionTest(unittest.IsolatedAsyncioTestCase):
         self.c.dispatch('initialize')
         await self.until(lambda: not self.c.execution)
         self.assertEqual(self.c.state, 'Ready')
+        self.assertEqual(self.events[-1], 'disable')
+        self.assertEqual(sum(self.c.auto.counts), 0)
+
+    async def test_sync_return_requires_continuous_pp_feedback_before_p1_and_load(self):
+        self.pos[3] = 20
+        self.feed()
+        self.c.change_target_mode('Sync')
+        self.start()
+        await self.until(lambda: self.moves)
+        self.assertEqual(self.moves[0]['axes'], [3, 0])
+        self.finish_move()
+        with patch('orchestrator.operations.auto_controller.monotonic_ns') as clock:
+            async def sample(ms):
+                clock.return_value = ms * 1_000_000
+                await self.tick()
+                self.assertEqual(len(self.moves), 1)
+                self.assertNotIn(('io1', 1), self.events)
+                self.assertNotIn(('io0', 1), self.events)
+
+            await sample(0)
+            self.words[0] &= ~0x0400
+            await sample(80)
+            self.words[0] |= 0x0400
+            await sample(90)
+            self.words[3] |= 0x0100
+            await sample(150)
+            self.words[3] &= ~0x0100
+            await sample(160)
+            self.pos[0] = 0.021
+            await sample(230)
+            self.pos[0] = 0.020
+            await sample(240)
+            await sample(339)
+            clock.return_value = 340_000_000
+            await self.until(lambda: len(self.moves) == 2 and ('io0', 1) in self.events)
+        self.assertEqual(self.moves[1]['axes'], [3, 4, 0, 1])
+
+    async def test_missing_target_reached_times_out_without_unload_or_p1(self):
+        self.c.motion_timeouts = MotionTimeouts(pp=.35)
+        self.pos[5] = 20
+        self.di['io1'][2:] = [False, True]
+        self.feed()
+        self.start()
+        await self.until(lambda: self.moves)
+        self.pos[5] = 0
+        await self.until(lambda: self.c.state == 'Fault' and not self.c.execution)
+        self.assertEqual(len(self.moves), 1)
+        self.assertNotIn(('io1', 2), self.events)
         self.assertEqual(self.events[-1], 'disable')
         self.assertEqual(sum(self.c.auto.counts), 0)
 

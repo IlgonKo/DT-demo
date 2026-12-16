@@ -1,5 +1,6 @@
 """One Auto Start owns all movement, including overlapped Recipe boundaries."""
 import asyncio
+from time import monotonic_ns
 
 from orchestrator.devices.device_manager import AXES
 from orchestrator.operations.recipe_manager import check_positions
@@ -8,6 +9,8 @@ XY = AXES[:2]
 Z = ('Z',)
 LOADERS = ('Loader1', 'Loader2')
 POSITION_TOLERANCE_MM = 0.02
+PP_TARGET_REACHED = 1 << 10
+PP_SETTLE_NS = 100_000_000
 
 
 async def parallel(*operations):
@@ -109,6 +112,29 @@ class AutoController:
         return all(a and not a.moving and abs(a.position - getattr(motion.position, name)) <= POSITION_TOLERANCE_MM
                    for (_, name), a in self.devices.axis_states(names, self.mode).items())
 
+    async def wait_pp(self, names, commanded, motion):
+        since = None
+        version = self.devices.version
+
+        def settled(states):
+            nonlocal since, version
+            # A missed update may have interrupted the hold. Never count it as stable.
+            if self.devices.version != version + 1:
+                since = None
+            version = self.devices.version
+            if not self.arrived(names, motion) or any(
+                not axis.statusword & PP_TARGET_REACHED
+                for (_, name), axis in states.items() if name in commanded
+            ):
+                since = None
+                return False
+            now = monotonic_ns()
+            if since is None:
+                since = now
+            return now - since >= PP_SETTLE_NS
+
+        await self.wait(names, settled)
+
     def endpoint(self, name, direction):
         return all((state := self.devices.loaders.get(t)) and state.endpoint == direction and state.stopped
                    for t in self.devices.loader_targets(self.mode, (name,)))
@@ -144,7 +170,7 @@ class AutoController:
                 'move_abs', targets,
                 positions=[getattr(motion.position, t.name) for t in targets],
                 profile_velocities=[getattr(motion.speeds, t.name) for t in targets])
-            await self.wait(names, lambda _: self.arrived(names, motion))
+            await self.wait_pp(names, pending, motion)
 
     async def loader(self, name, direction):
         async with asyncio.timeout(self.timeouts.loader):
@@ -169,11 +195,12 @@ class AutoController:
         self.phase = '전체 초기 복귀'
         self.point = None
         self.loaded = None
+        z_moving_home = not self.arrived(Z, self.setup)
 
         async def unload():
-            if not self.arrived(Z, self.setup):
+            if z_moving_home:
                 async with asyncio.timeout(self.timeouts.pp):
-                    await self.wait(Z, lambda _: self.arrived(Z, self.setup))
+                    await self.wait_pp(Z, Z, self.setup)
             self.clear_required = True
             await parallel(*(self.loader(name, 'initial') for name in LOADERS))
 
