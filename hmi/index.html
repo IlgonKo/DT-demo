@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-visual">
   <title>DT Demo HMI</title>
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/production.css">
+  <script defer src="/production.js"></script>
   <script defer src="/panel.js"></script>
 </head>
 <body data-page="manual-control">
@@ -60,8 +62,8 @@
       <nav class="views" id="frame-navigation" aria-label="화면">
         <div class="frame-inner">
           <a href="#manual-control" aria-current="page">Manual Control</a>
-          <span class="nav-pending" aria-disabled="true">Auto Control <small>M2</small></span>
-          <span class="nav-pending" aria-disabled="true">Recipe <small>M2</small></span>
+          <a href="#auto-control">Auto Control</a>
+          <a href="#recipe">Recipe</a>
           <a href="#device-setup">Device Setup</a>
           <a href="#diagnostics">Diagnostics</a>
           <a href="#omniverse">Omniverse</a>
@@ -75,6 +77,16 @@
         <button type="button" data-panel-tab="axes" aria-controls="axes-panel" aria-pressed="true">축</button>
         <button type="button" data-panel-tab="loaders" aria-controls="loader-panel" aria-pressed="false" disabled>Loader</button>
       </div>
+      <section class="panel teaching" id="teaching" hidden>
+        <div class="actions">
+          <h2>Teaching</h2><strong id="teach-name"></strong>
+          <select id="teach-point" aria-label="티칭 포인트"></select>
+          <button id="teach-next">다음 포인트</button>
+          <button id="register">현재 위치 등록</button>
+          <button id="teach-end">티칭 종료</button>
+        </div>
+        <div class="actions"><span id="teach-current"></span><span id="teach-saved"></span><output id="teach-status"></output></div>
+      </section>
       <section class="panel manual-input-panel" id="manual-pendant-settings" aria-labelledby="pendant-settings-title">
         <h2 id="pendant-settings-title">Pendant 설정</h2>
         <div class="mode-controls" id="pendant-controls">
@@ -84,8 +96,10 @@
               <option value="Multi">다축 PV</option>
               <option value="Alignment">State Alignment</option>
               <option value="ParameterSync">Parameter Sync</option>
+              <option value="Auto">Auto</option>
             </select>
           </label>
+          <output id="mode-detail" hidden></output>
           <label class="mode-field">단축 대상
             <select id="pendant-axis" disabled><option>X</option><option>Y</option><option>Z</option></select>
           </label>
@@ -118,6 +132,45 @@
         <div id="loader-cards"></div>
       </section>
     </div>
+    <section class="workspace-page" id="auto-control" hidden>
+      <div class="workspace-heading"><h2>Auto Control</h2><button id="operation-toggle" disabled>Auto 전환</button></div>
+      <div class="production-grid">
+        <section class="panel">
+          <div class="panel-heading"><h3>실행 순서</h3><button id="repeat" disabled aria-pressed="false">Repeat OFF</button></div>
+          <div id="sequence"></div>
+          <p id="auto-guide"></p>
+        </section>
+        <section class="panel">
+          <div class="panel-heading"><h3>진행 상황</h3><strong id="auto-count"></strong></div>
+          <div class="process-state"><strong id="auto-phase">대기</strong><span id="auto-active"></span></div>
+          <div id="auto-feedback"></div>
+          <p id="auto-blocker" class="attention"></p>
+          <button id="auto-start" disabled>Auto Start</button>
+        </section>
+      </div>
+    </section>
+    <section class="workspace-page" id="recipe" hidden>
+      <div class="workspace-heading"><h2>Recipe</h2><span id="recipe-dirty"></span><output id="recipe-status"></output></div>
+      <div class="panel">
+        <div class="actions">
+          <select id="recipe-list" aria-label="저장 Recipe"></select>
+          <button id="recipe-load">불러오기</button><button id="recipe-new">신규</button>
+          <button id="recipe-save">저장</button><button id="recipe-copy">다른 이름으로 저장</button>
+          <button id="teach-start">티칭 시작</button>
+        </div>
+        <div class="recipe-fields">
+          <label>이름<input id="recipe-name" maxlength="80"></label>
+          <label>설명<input id="recipe-description" maxlength="500"></label>
+          <label>대상 Loader<select id="recipe-loader"><option>Loader1</option><option>Loader2</option></select></label>
+          <label>사용 점 수<select id="recipe-count"></select></label>
+        </div>
+        <div class="actions"><strong>기본 PP 속도 (mm/s)</strong><div id="recipe-speeds" class="triple"></div></div>
+      </div>
+      <section class="panel recipe-path">
+        <div class="panel-heading"><h3>티칭 포인트</h3><span>속도를 비워 두면 축별 기본값을 사용합니다.</span></div>
+        <div id="recipe-points"></div>
+      </section>
+    </section>
     <section class="workspace-page" id="device-setup" aria-labelledby="device-setup-title" hidden>
       <div class="workspace-heading">
         <h2 id="device-setup-title">Device Setup</h2>
@@ -145,6 +198,13 @@
           </section>
         </div>
         <div class="setup-stack">
+          <section class="panel" id="auto-setup">
+            <div class="panel-heading"><h3>Auto Setup</h3><output id="setup-save-status"></output></div>
+            <p>초기 위치 (mm) · Z는 Loader 비간섭 높이</p>
+            <div id="home-position" class="triple"></div>
+            <p>복귀 PP 속도 (mm/s)</p><div id="home-speeds" class="triple"></div>
+            <div class="actions"><button id="capture-setup">현재 위치 등록</button><button id="save-setup">Auto Setup 저장</button></div>
+          </section>
           <section class="panel setup-operations" aria-labelledby="setup-alignment-title">
             <div class="panel-heading"><h3 id="setup-alignment-title">State Alignment</h3></div>
             <div class="actions">

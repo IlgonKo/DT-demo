@@ -8,7 +8,7 @@ const sides = ['physical', 'virtual'];
 const manual = find('manual-control');
 const pendantControls = find('pendant-controls');
 const compact = matchMedia('(max-width: 47.999rem)');
-const numericInput = '#move input.target, .parameter-value input';
+const numericInput = '#move input.target, .parameter-value input, #recipe input, #auto-setup input';
 const panelTabs = document.querySelectorAll('[data-panel-tab]');
 let activeAxis = 'X';
 const receivedTime = new Intl.DateTimeFormat('ko-KR', {timeStyle: 'medium', hour12: false});
@@ -16,7 +16,7 @@ const rows = new Map();
 const loaderCards = new Map();
 const endpoints = {initial: 'Unload', opposite: 'Load'};
 const stopLabels = {pending: '확인 중', confirmed: '확인됨', unconfirmed: '미확인'};
-const pendantModes = {Single: '단축 Jog', Multi: '다축 PV', Alignment: 'State Alignment', ParameterSync: 'Parameter Sync'};
+const pendantModes = {Single: '단축 Jog', Multi: '다축 PV', Alignment: 'State Alignment', ParameterSync: 'Parameter Sync', Auto: 'Auto'};
 const jogSpeeds = {slow: 'Low', fast: 'High'};
 const copyDirections = {physical: '실제 → 가상', virtual: '가상 → 실제'};
 const speedFormat = new Intl.NumberFormat('ko-KR', {maximumFractionDigits: 4});
@@ -38,7 +38,7 @@ let omniversePending = false;
 let pendantPair;
 let events = [];
 let renderedEvents;
-const pages = ['manual-control', 'device-setup', 'diagnostics', 'omniverse'];
+const pages = ['manual-control', 'auto-control', 'recipe', 'device-setup', 'diagnostics', 'omniverse'];
 
 for (const name of names) {
   const row = document.createElement('article');
@@ -158,6 +158,7 @@ async function post(path, body) {
   });
   const answer = await response.json();
   if (!response.ok) throw new Error(answer.reason || '잘못된 요청');
+  return answer.result;
 }
 
 function ownsControls() {
@@ -557,7 +558,7 @@ function renderSetupOperation(setup, ready) {
   renderParameterEditor(setup, axis, direction, available);
   find('parameter-save').disabled = !available || !save || Boolean(save.length);
   find('pdo-compare').disabled = !available || !pdo || Boolean(pdo.length);
-  find('state-alignment').disabled = !available || !alignment || Boolean(alignment.length);
+  find('state-alignment').disabled = snapshot.operation_mode === 'Auto' || !available || !alignment || Boolean(alignment.length);
   for (const id of setupFields) find(id).disabled = operation?.phase === 'running';
   const commonReasons = !fresh ? ['최신 상태 수신 필요']
     : !ownsControls() ? ['이 HMI에 조작권을 부여하세요.']
@@ -901,7 +902,7 @@ function render() {
   const sync = snapshot.target_mode === 'Sync';
   const ready = fresh && snapshot.connected && snapshot.state === 'Ready' && !snapshot.activity;
   const hasPpSpeeds = Number.isFinite(snapshot.pp_default_speed_mm_s);
-  const allowed = ready && hmi && snapshot.authority;
+  const allowed = ready && hmi && snapshot.authority && snapshot.operation_mode !== 'Auto';
   showTone(find('connection'), snapshot.connected ? '연결' : '단절', fresh && snapshot.connected ? 'good' : 'warning');
   showTone(find('hmi-stream'), fresh ? '정상' : '중단 · ' + receivedTime.format(lastReceivedAt), fresh ? 'good' : 'warning');
   find('state').textContent = snapshot.state;
@@ -956,7 +957,7 @@ function render() {
     const jogSpeed = snapshot.jog_speeds?.[name];
     const jogToggle = row.querySelector('.jog-speed-toggle');
     jogToggle.hidden = !Object.hasOwn(jogSpeeds, jogSpeed);
-    jogToggle.disabled = !hmi || !ready || Boolean(hold) || jogSpeedPending;
+    jogToggle.disabled = snapshot.operation_mode === 'Auto' || !hmi || !ready || Boolean(hold) || jogSpeedPending;
     jogToggle.textContent = jogSpeeds[jogSpeed] ?? jogSpeeds.slow;
     jogToggle.setAttribute('aria-pressed', String(jogSpeed === 'fast'));
     for (const button of row.querySelectorAll('[data-motion]')) {
@@ -970,6 +971,9 @@ function render() {
     Loader: {virtual: snapshot.loader, physical: snapshot.physical_loader},
   } : {});
   renderLoaders(loaders, sync, allowed, ready && hmi && ['Single', 'Multi'].includes(snapshot.pendant_mode));
+  find('pendant-axis').parentElement.hidden = snapshot.pendant_mode !== 'Single';
+  if (!['Single', 'Multi'].includes(snapshot.pendant_mode)) find('pendant-loader-field').hidden = true;
+  renderProduction(snapshot, ready && hmi);
   renderDiagnostics(loaders);
   if (!find('device-setup').hidden) {
     renderDeviceSetup(snapshot.device_setup, sync);
@@ -1335,5 +1339,6 @@ setInterval(() => {
     interruptStateUpdates();
   }
 }, 50);
+setupProduction();
 showPage();
 connect();

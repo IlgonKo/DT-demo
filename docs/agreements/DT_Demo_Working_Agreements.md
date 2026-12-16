@@ -631,7 +631,7 @@ Orchestrator의 상위 자동 운전 관리가 한 사이클 Sequence의 실행 
 | 준비 확인 | Recipe, 통신·장치, Servo On 및 필요한 Homing 상태 확인 |
 | 초기 위치 복귀 | Loader·갠트리가 시작 위치와 다르면 정해진 순서로 이동 |
 | 복귀 완료 확인 | 대상 축의 도달·정지 및 Loader 센서 상태 확인 |
-| Sequence 시작 | Loading → P1~PN → Unloading 공정 실행. Sequence 내부 Start Check에서 준비 완료 확인 |
+| Sequence 시작 | Loading과 P1 X·Y 병렬 이동 → P1 Z 및 나머지 점 → Unloading 공정 실행. Sequence 내부 Start Check에서 준비 완료 확인 |
 
 - 초기 위치는 자유 티칭 경유점 P1~P10와 별도로 정의한다. 갠트리 초기 좌표와 Loader 초기 상태를 설정한다.
 - 갠트리와 Loader 간섭을 피하는 복귀 순서를 별도 정의한다. 구체적인 순서·좌표·판정값은 후속 확정한다.
@@ -710,16 +710,20 @@ Teaching 기준 위치·저장 조건, 경유점 구성 및 Recipe 데이터는 
 | 단계 | 실행 내용 | 다음 단계 진행 조건 |
 |---|---|---|
 | Start Check | Auto Control의 Cycle Preparation 완료 및 장치 준비·Loader 간섭 여부 확인 | 시작 조건 충족 |
-| PCB Loading | Loader에 로딩 지령 전달 | 로딩 완료 위치 센서 확인 |
-| Gantry Path Execution | P1~PN 순차 실행 | 각 점의 이동·정지·대기 완료 |
+| PCB Loading | P1 X·Y 이동과 Loader 동작 병렬 실행 | X·Y 도달·정지와 Load 끝단 확인 |
+| Gantry Path Execution | P1 Z와 Dwell, P2~PN 순차 실행 | 각 점의 이동·정지·대기 완료 |
 | PCB Unloading | 갠트리의 Loader 비간섭 위치 확인 후 언로딩 지령 | 언로딩 완료 위치 센서 확인 |
 | Cycle Complete | 한 사이클의 정상 완료 결과를 반환 | 상위 자동 운전 관리에 결과 전달 |
+
+첫 Recipe는 전체 초기 복귀 후 P1 X·Y 이동과 지정 Loader의 Load를 함께 시작한다. 전환 시 마지막 Dwell 후 Z만 초기 위치로 복귀한다. Z축 클리어 확인 즉시 다음 P1 X·Y 이동과 이전 Loader의 Unload를 함께 시작한다. Unload 끝단을 확인하면 X·Y를 기다리지 않고 다음 Loader를 Load한다. 같은 Loader 재사용과 Repeat 순환에도 적용한다.
+
+P1 X·Y 도달·정지와 Load 끝단이 모두 확인될 때까지 Z를 클리어 위치에 유지한다. 그 뒤 P1 Z 이동과 Dwell을 수행하고 P2~PN은 각 점의 X·Y·Z를 함께 이동한다. 병렬 구간에서 Stop·실패가 발생하면 양쪽 작업과 후속 지령을 취소한다. Repeat OFF의 마지막 복귀에는 다음 P1 이동이 없다.
 
 Loader 완료는 DT에서 가상 센서, Sync에서 실제·가상 센서 상태를 모두 확인한다. 완료 대기 시간 초과 시 Fault로 전환하며 수치는 후속 정의한다. 센서 대기·Dwell·단계 전환 동안 Running을 유지한다. 각 경유점의 실제 좌표·역할 및 실린더 방향과 로딩/언로딩의 대응은 후속 확정한다.
 
 ### 15.2 시퀀스 책임 범위 — 확정 (2026-11-23)
 
-Sequence는 한 사이클의 Start Check → Loading → P1~PN → Unloading을 수행하고 완료·중단·Fault 결과를 반환한다. Repeat 옵션과 다음 사이클 재시작은 시퀀스 내부 공정이 아니라 13장 Auto Control에서 다룬다. Sequence는 시스템 상태를 매 사이클 Ready로 전환하는 주체가 아니다.
+Sequence는 한 사이클의 Start Check → Loading과 P1 X·Y 병렬 이동 → P1 Z 및 나머지 점 → Unloading을 수행하고 완료·중단·Fault 결과를 반환한다. Repeat 옵션과 다음 사이클 재시작은 시퀀스 내부 공정이 아니라 13장 Auto Control에서 다룬다. Sequence는 시스템 상태를 매 사이클 Ready로 전환하는 주체가 아니다.
 
 
 ## 16. Detail Specification — Parameter Pairing & State Alignment

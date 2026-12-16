@@ -9,7 +9,7 @@ Recipe는 한 건당 JSON 파일 하나로 저장하며 저장 개수에 별도 
 | 데이터 | 형식·의미 |
 |---|---|
 | 기본 정보 | Recipe 이름과 설명 |
-| 대상 Loader | Loader1·Loader2 중 하나를 논리 이름으로 지정 |
+| 대상 Loader | Recipe 전체에 Loader1·Loader2 중 하나를 지정한다. 포인트별 Loader 위치는 저장하지 않는다. P1의 축별 속도는 X·Y 병렬 이동과 후속 Z 이동에 각각 사용한다. |
 | 장치 참조 | X·Y·Z 등 논리 장치 이름 |
 | 경유점 | P1~P10에 최대 10개 저장 |
 | 사용 포인트 수 N | 사용자가 Recipe별로 1~10 지정. Auto는 P1부터 PN까지 실행 |
@@ -30,4 +30,4 @@ Recipe별로 최대 10개 포인트를 저장한다. 사용자가 HMI에서 설�
 5. 등록값은 선택한 P1~P10 중 한 점의 좌표에만 반영한다. 위치 등록이나 HMI의 티칭 종료만으로는 저장하지 않는다.
 6. 티칭 중 조작권을 가진 다축 PV Pendant에서 △를 다시 1초 이상 누르면 현재 위치를 재등록하지 않고 저장한다. 저장 성공 시에만 티칭을 종료한다. HMI에서는 티칭 종료 후 Recipe 화면에서 저장할 수 있다. 두 경로 모두 Ready에서 같은 검증을 거쳐 편집 중인 Recipe 전체를 저장한다. 저장에 실패하면 기존 저장본과 미저장 편집 내용을 유지한다.
 
-티칭 위치까지의 이동은 [Manual Controller](manual-controller.md)가 수행한다. 경유점 이동과 Dwell은 [Auto Controller](auto-controller.md)가 실행한다. JSON 필드명 등 세부 구조는 구현 단계에서 정한다. [시스템 사양 §7](../../../specifications/DT_Demo_System_Specification.md#7-teaching-및-recipe)
+티칭 위치까지의 이동은 [Manual Controller](manual-controller.md)가 수행한다. 경유점 이동과 Dwell은 [Auto Controller](auto-controller.md)가 실행한다. 실행 시 프로젝트의 `auto-data/`에서 공통 초기 위치와 속도(`setup.json`), 저장 Recipe(`recipe-<이름 해시>.json`)를 불러온다. Docker에서는 `auto-data` 볼륨을 `/app/auto-data`에 연결한다. 파일은 임시 파일에 쓴 뒤 교체한다. Recipe의 `count`는 사용 점 수, `speeds`는 기본 축별 속도다. `points`의 각 점은 `position`(mm), `speeds`(mm/s, 축별 생략 가능), `dwell`(초)을 저장한다. 저장 시 현재 모드의 대상 축별 S/W Limit을 확인하고 Auto 시작 시 다시 확인한다. [시스템 사양 §7](../../../specifications/DT_Demo_System_Specification.md#7-teaching-및-recipe)

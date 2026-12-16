@@ -149,6 +149,8 @@ M1 Device Setup에서 현재 매핑을 조회하고 Parameter Sync·Parameter Sa
 
 ## 5. M2 Acceptance Criteria
 
+**2026-12-16 · Windows 1차 구현** — Auto Setup, Recipe 저장·티칭, Auto Control과 P1 병렬 동작을 연결했다. 로컬 시험에서 X·Y 선완료, Loader 선완료, Sync 양쪽 확인, 동일 Loader 반복, Z축 클리어 이탈, Stop과 조작 장치 단절을 확인했다. 아래 장비 인수 항목은 Edge 배포와 수동 검증 후 완료 처리한다.
+
 - [ ] Recipe별 JSON 저장·불러오기, 이름·설명·대상 Loader, P1~P10 티칭·편집, 사용 개수 1~10, 축별 PP 속도 기본값·포인트별 속도 변경값 및 Dwell. Recipe 편집·저장·실행에서 가감속을 제외하고 드라이브 설정이 유지되는지 확인한다. 저장 개수에는 별도 상한을 두지 않는다.
 
 - [ ] Pendant 없이 HMI Jog 및 PP 절대위치 이동 후 각각 현재 위치를 등록한다. 화면 전환 시 Recipe와 대상 포인트가 유지되고, 이동만으로 등록되지 않으며, DT는 가상축·Sync는 실제축의 정지 후 X·Y·Z 피드백이 함께 기록되는지 확인한다.
@@ -164,8 +166,8 @@ M1 Device Setup에서 현재 매핑을 조회하고 Parameter Sync·Parameter Sa
 - [ ] [Pendant Auto 기본 키](../design/orchestrator/modules/pendant-interface.md#m2-auto-조작)로 네 행의 Recipe 선택·해제, Repeat 토글, △ 1초 이상 Start, ○ Stop, □ Fault Reset과 HMI 표시를 검증한다. 빈 목록·짧은 △ 입력·수동 조작 입력으로 운전이 시작되지 않는지 확인한다.
 - [ ] DT·Sync에서 HMI와 Pendant 각각 L2 없이 Auto Start를 요청한다. 대상 축 전체의 Servo On 확인 전에는 준비 이동을 시작하지 않고 Recipe 전환 및 Repeat ON 구간에는 Servo On을 유지한다. Stop 시 복귀 이동 없이 전체 정지 확인 후, Repeat OFF 정상 완료 시 전체 초기 복귀 확인 후 Servo Off를 요청하고 전체 Off 확인 후 Ready로 전환하는지 검증한다.
 - [ ] 새 Auto Start와 최종 정상 종료 시 X·Y·Z 동시 복귀를 검증한다. Z축 클리어(초기 위치 도달) 전에는 Unload를 시작하지 않고, 확인 즉시 X·Y 도착을 기다리지 않고 두 Loader가 함께 Unload하는지 확인한다. 이미 복귀한 장치의 지령은 생략한다.
-- [ ] Recipe 간 전환과 Repeat로 목록 처음에 돌아갈 때는 X·Y를 유지하고 Z축만 복귀시킨다. DT에서는 가상 Z축, Sync에서는 실제·가상 Z축 모두의 클리어를 확인한 후 Load·Unload하는지 검증한다.
-- [ ] PCB Loading, 저장된 사용 개수에 따른 경유점 이동, PCB Unloading을 순서대로 검증한다.
+- [ ] Recipe 간 전환과 Repeat로 목록 처음에 돌아갈 때는 Z축만 복귀시키고 클리어 직후 X·Y를 다음 P1으로 이동한다. DT에서는 가상 Z축, Sync에서는 실제·가상 Z축 모두의 클리어를 확인한 후 Load·Unload하는지 검증한다.
+- [ ] 최초 P1 X·Y와 Load, 전환 시 다음 P1 X·Y와 이전 Unload → 다음 Load의 병렬 실행을 검증한다. X·Y와 Load 중 어느 쪽이 먼저 끝나도 모두 완료되기 전 P1 Z 진입을 차단한다. 같은 Loader 재사용, Repeat 순환 및 병렬 구간 Stop도 확인한다.
 
 - [ ] DT/Sync Auto에서 Recipe 1~4개를 선택 순서대로 실행한다. 전체 축의 도달·정지와 Loader 센서를 확인한다. 자동 운전에서 두 Loader의 동시 Loading을 막고, 같은 Loader를 연속 사용하는 경우에도 앞선 Unload 완료 후 다음 Loading을 시작한다.
 

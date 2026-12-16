@@ -224,6 +224,52 @@ class PendantInteraction:
         self.selection = None
         self.parameter_started = None
         self.operator_revision = None
+        self.triangle = None
+
+    def production_buttons(self, controller, buttons, pressed, auto):
+        if controller.state != 'Ready' or controller.execution or 'stop' in buttons:
+            self.triangle = None
+            return
+        production = controller.production
+        plan = controller.auto
+
+        def request(action, **fields):
+            try:
+                production.command(self.source, action, **fields)
+            except (CommandRejected, ValueError) as error:
+                controller.notice = str(error)
+
+        if auto:
+            step = button_step(buttons, pressed, 'speed_down', 'speed_up')
+            horizontal = button_step(buttons, pressed, 'select_right', 'select_left')
+            if step:
+                request('select', row=(plan.row + step) % 4)
+            elif horizontal:
+                choices = ['', *sorted(production.recipes.saved)]
+                request('select', row=plan.row, name=cycle_selection(choices, plan.rows[plan.row], horizontal))
+            elif 'parameter_direction' in pressed:
+                request('repeat')
+        elif 'parameter_direction' in pressed:
+            if production.teaching:
+                request('point', point=(production.point + 1) % 10)
+            elif production.recipes.saved:
+                choices = sorted(production.recipes.saved)
+                production.selected = cycle_selection(choices, production.selected, 1)
+        if buttons - {'homing'}:
+            self.triangle = None
+        elif 'homing' in pressed:
+            self.triangle = monotonic(), production.teaching
+        elif self.triangle:
+            started, teaching = self.triangle
+            if teaching != production.teaching:
+                self.triangle = None
+            elif monotonic() - started >= 1.0:
+                self.triangle = None
+                request('start' if auto else 'save' if teaching else 'teach', point=0)
+            elif 'homing' not in buttons:
+                self.triangle = None
+                if teaching and not auto:
+                    request('register')
 
     def dispatch(self, controller, action, **data):
         try:
@@ -261,6 +307,8 @@ class PendantInteraction:
         inputs = {name: scale_stick(value) for name, value in zip(axes, raw)}
         if multi and selected and connected and not stop and controller.state not in {'Init', 'Fault'}:
             controller.observe_pendant_pv_input(inputs)
+        if not selected or not connected or not self.armed or stop or not self.active:
+            self.triangle = None
         if 'stop' in pressed:
             self.dispatch(controller, 'stop')
         elif ('fault_reset' in pressed and self.previous_buttons is not None and not stop
@@ -280,6 +328,9 @@ class PendantInteraction:
             self.parameter_started = None
             next_mode = PENDANT_MODES[(PENDANT_MODES.index(mode) + 1) % len(PENDANT_MODES)]
             set_pendant(controller, self.source, mode=next_mode)
+        elif mode == 'Auto':
+            if hasattr(controller, 'production'):
+                self.production_buttons(controller, buttons, pressed, True)
         elif setup_mode:
             if stop or not settled or controller.state != 'Ready':
                 self.parameter_started = None
@@ -289,6 +340,10 @@ class PendantInteraction:
             elif 'homing' in pressed:
                 request_setup(controller, self.source, 'alignment')
         else:
+            if multi and all_sticks_neutral and not stop and hasattr(controller, 'production'):
+                self.production_buttons(controller, buttons, pressed, False)
+            else:
+                self.triangle = None
             # A confirmed neutral stop completes the PV execution and releases its hold.
             if multi and self.hold and controller.state == 'Ready' and (neutral or self.previous_neutral):
                 self.hold = None

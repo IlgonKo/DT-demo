@@ -86,7 +86,7 @@ async def lifespan(app):
     speed_settings = {key: pendant_config[key] for key in ('speed_scales', 'speed_scale_default')
                       if pendant_config and key in pendant_config}
     controller = SystemController(
-        devices, stop_timeout=float(os.environ.get('DT_STOP_SECONDS', '2')), pv_speed=pv_speed,
+        devices, data_dir=PROJECT_ROOT / 'auto-data', stop_timeout=float(os.environ.get('DT_STOP_SECONDS', '2')), pv_speed=pv_speed,
         init_timeout=float(os.environ.get('DT_INIT_SECONDS', '5')),
         restart_timeout=float_setting('DT_RESTART_SECONDS', 15.0),
         pv_limit_settings=pv_limit_settings, motion_timeouts=motion_timeouts,

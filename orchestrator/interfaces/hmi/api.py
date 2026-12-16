@@ -32,7 +32,7 @@ class Command(BaseModel):
     positions: dict[Axis, FiniteFloat] | None = None
     profile_velocities: dict[Axis, PositiveSpeed] | None = None
     axes: list[Axis] | None = None
-    pendant_mode: Literal['Single', 'Multi', 'Alignment', 'ParameterSync'] | None = None
+    pendant_mode: Literal['Single', 'Multi', 'Alignment', 'ParameterSync', 'Auto'] | None = None
     pendant_axis: Axis | None = None
     pendant_loader: str | None = Field(default=None, min_length=1, max_length=80)
     source: str | None = Field(default=None, min_length=1, max_length=40)
@@ -132,6 +132,27 @@ async def hold(payload: HoldInput, request: Request):
     except CommandRejected as error:
         return rejected(error)
     return {'accepted': True}
+
+
+class ProductionCommand(BaseModel):
+    action: Literal['mode', 'select', 'repeat', 'start', 'capture_setup', 'save_setup', 'load',
+                    'teach', 'point', 'register', 'end', 'save']
+    enabled: bool | None = None
+    name: str | None = None
+    row: int | None = Field(default=None, ge=0, le=3)
+    point: int | None = Field(default=None, ge=0, le=9)
+    record: dict | None = None
+    new: bool = False
+
+
+@router.post('/api/production')
+async def production(payload: ProductionCommand, request: Request):
+    try:
+        result = request.app.state.controller.production.command(
+            hmi_source(request), **payload.model_dump(exclude_none=True))
+    except (CommandRejected, ValueError) as error:
+        return rejected(error)
+    return {'accepted': True, 'result': result}
 
 
 @router.post('/api/device-setup')

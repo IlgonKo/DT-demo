@@ -15,6 +15,9 @@ LIGHT_STATES = {
     'fault': ('#FF0000', 500),
     'warning': ('#FFB400', 1000),
     'homing': ('#A03CFF', 1000),
+    'teaching': ('#FF0080', 0),
+    'auto_ready': ('#00FF00', 0),
+    'auto_running': ('#00FF00', 1000),
     'moving': ('#0091DC', 0),
     'authority': ('#00B4B4', 0),
     'connected': ('#0050FF', 0),
@@ -28,6 +31,7 @@ class OutputIntent:
     axis_fault: bool | None = None
     axis_moving: bool = False
     loader_moving: bool = False
+    pulse: tuple | None = None
 
 
 def output_intent(controller):
@@ -48,12 +52,17 @@ def output_intent(controller):
     known_axes = [axis for axis in states.values() if axis is not None]
     axis_fault = any(axis.fault for axis in known_axes)
     moving = any(axis.moving for axis in known_axes)
+    auto = getattr(controller, 'pendant_mode', None) == 'Auto'
     if controller.state == 'Fault' or devices.server_fault or axis_fault:
         light = 'fault'
     elif connected and (devices.server_warning or any(axis.statusword & 0x0080 for axis in known_axes)):
         light = 'warning'
     elif connected and controller.execution and controller.execution.action == 'home':
         light = 'homing'
+    elif connected and getattr(getattr(controller, 'production', None), 'teaching', False):
+        light = 'teaching'
+    elif connected and auto:
+        light = 'auto_running' if controller.state == 'Running' else 'auto_ready'
     elif moving:
         light = 'moving'
     elif connected and devices.authority:
@@ -64,7 +73,8 @@ def output_intent(controller):
         light = 'off'
     # Unknown feedback does not count as an axis Fault clearing.
     fault_known = axis_fault or bool(states and len(known_axes) == len(states))
-    return OutputIntent(light, axis_fault if fault_known else None, moving, loader_moving)
+    return OutputIntent(light, axis_fault if fault_known else None, moving and not auto,
+                        loader_moving and not auto, getattr(controller, 'haptic_event', None))
 
 
 def fraction(value, field):
@@ -166,6 +176,8 @@ class PendantOutput:
     def update_rumble(self, joystick, intent, now):
         if now < self.alarm_until:
             mode = 'alarm'
+        elif intent.pulse and self.play_pulse(joystick, intent.pulse, now):
+            return
         elif intent.loader_moving:
             mode = 'loader'
         elif intent.axis_moving:
@@ -182,6 +194,20 @@ class PendantOutput:
         if continuous:
             self.rumble_refresh_at = now + MOTION_RUMBLE_REFRESH_SECONDS
         self.rumble_mode = mode
+
+    def play_pulse(self, joystick, pulse, now):
+        name, started = pulse
+        short = name in {'register', 'save'}
+        duration = 150 if short else 300
+        elapsed = (now - started) * 1000
+        index, offset = divmod(elapsed, duration + 120)
+        if index >= (2 if name in {'save', 'complete'} else 1):
+            return False
+        if offset < duration and self.rumble_mode != (pulse, index):
+            effect = self.rumble_effects['motion' if short else 'loader']
+            self.invoke(joystick, 'rumble', *effect[:2], duration)
+            self.rumble_mode = (pulse, index)
+        return True
 
     def clear(self, joystick, *, lightbar_enabled):
         if self.haptics_enabled:

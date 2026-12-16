@@ -18,6 +18,7 @@ class Execution:
     target_mode: str = 'DT'
     stop_after: int | None = None
     pv_neutral_pending: bool = False
+    auto_stop: bool = False
 
 
 @dataclass(frozen=True)

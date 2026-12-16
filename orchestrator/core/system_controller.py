@@ -1,24 +1,28 @@
 import asyncio
 import math
 from dataclasses import asdict, dataclass
+from time import monotonic
 from uuid import uuid4
 
+from orchestrator.core.production import Production
 from orchestrator.devices.device_manager import (
     AXES, AXIS_MODE_DISPLAYS, JOG_STOP_RESPONSE_TIMEOUT_SECONDS, SIDES, finite_number, target_label,
 )
 from orchestrator.devices.setup_operations import PARAMETER_KEYS, DeviceSetupOperations, StaleParameterComparison
 from orchestrator.interfaces.motion_server.client import MotionRejected
+from orchestrator.operations.auto_controller import AutoController, LOADERS
+from orchestrator.operations.recipe_manager import AutoSetup
 from orchestrator.operations.manual_controller import (
     DEFAULT_PP_SPEED_MM_S, DEFAULT_PV_LIMIT_SETTINGS, Execution, ManualController,
 )
 
 MOTION_ACTIONS = {'home', 'pp', 'jog', 'pv', 'loader'}
 AXIS_MOTION_ACTIONS = MOTION_ACTIONS - {'loader'}
-OPERATING_ACTIONS = MOTION_ACTIONS | {'enable', 'axis_mode', 'alignment'}
+OPERATING_ACTIONS = MOTION_ACTIONS | {'enable', 'axis_mode', 'alignment', 'auto'}
 PARAMETER_WRITES = {'parameter_apply', 'parameter_edit'}
 SETUP_ACTIONS = PARAMETER_WRITES | {'parameter_compare', 'parameter_save', 'pdo_compare', 'alignment', 'sync_stop'}
 SERVER_RESTART_ACTIONS = {'restart_server', 'restart_server_recovery'}
-PENDANT_MODES = ('Single', 'Multi', 'Alignment', 'ParameterSync')
+PENDANT_MODES = ('Single', 'Multi', 'Alignment', 'ParameterSync', 'Auto')
 PENDANT_SOURCES = ('Pendant 1', 'Pendant 2')
 
 
@@ -46,7 +50,7 @@ class SystemController:
     def __init__(self, devices, stop_timeout=2.0, hold_timeout=0.5, pv_speed=10.0,
                  init_timeout=5.0, restart_timeout=15.0, speed_scales=(0.05, 0.1, 0.25, 0.5, 1.0),
                  speed_scale_default=0.1, *, pv_limit_settings=DEFAULT_PV_LIMIT_SETTINGS,
-                 motion_timeouts=DEFAULT_MOTION_TIMEOUTS):
+                 motion_timeouts=DEFAULT_MOTION_TIMEOUTS, data_dir='auto-data'):
         if not math.isfinite(init_timeout) or init_timeout <= 0:
             raise ValueError('DT_INIT_SECONDS must be positive and finite')
         self.devices = devices
@@ -70,7 +74,10 @@ class SystemController:
         self.operator_revision = 0
         self.connected_sources = {}
         self.jog_speeds = dict.fromkeys(AXES, 'slow')
-        self.pendant_mode = 'Single'
+        self.pendant_mode = self.last_manual_mode = 'Single'
+        self.auto = AutoController(self)
+        self.production = Production(self, data_dir)
+        self.haptic_event = None
         self.pendant_axis = AXES[0]
         self.pendant_loader = devices.default_loader
         self.pendant_parameter_axis = AXES[0]
@@ -91,6 +98,25 @@ class SystemController:
         self.pendant_connected = False
         self.loader_stops = {}
         self.stop_unconfirmed = []
+
+    def pulse(self, event):
+        if is_pendant(self.source):
+            self.haptic_event = (event, monotonic())
+
+    def check_auto_devices(self):
+        if not self.devices.motion.connected or not self.devices.authority:
+            raise CommandRejected('Motion Server 연결과 제어권이 필요합니다.')
+        mode = self.target_mode
+        issues = self.mode_readiness_issues(mode, confirm_loader_stop=True)
+        if set(self.devices.loader_names) != set(LOADERS) or any(
+                not self.devices.loader_mappings[t].endpoint_hold_verified
+                for t in self.devices.loader_targets(mode) if t in self.devices.loader_mappings):
+            issues.append('Loader1·2 매핑 및 끝단 유지 검증 필요')
+        for (side, name), axis in self.devices.axis_states(AXES, mode).items():
+            if axis and not axis.statusword & 0x8000:
+                issues.append(f'{target_label(side, name)} Homing 필요')
+        if issues:
+            raise CommandRejected(', '.join(issues))
 
     @property
     def loader_stop_confirmation(self):
@@ -164,6 +190,8 @@ class SystemController:
         if not fault and aligning and any(axis and axis.moving for (side, _), axis in axes.items()
                                           if side == 'physical'):
             fault = 'State Alignment 중 실제 기준 축이 이동했습니다.'
+        if not fault and executing and self.execution.action == 'auto':
+            fault = self.auto.issue()
         if not fault and conflicts:
             fault = f'{", ".join(conflicts)} 양단 센서 또는 밸브 출력 동시 ON'
         if fault:
@@ -223,6 +251,8 @@ class SystemController:
         if self.task and self.task is not asyncio.current_task():
             self.task.cancel()
         previous, self.execution = self.execution, None
+        if previous and previous.action == 'auto':
+            self.auto.phase = '실패' if self.fault else '중단'
         if previous and previous.action in SETUP_ACTIONS:
             if self.setup_operation['phase'] == 'running':
                 detail = self.fault or '설정 작업이 중단됐습니다.'
@@ -250,6 +280,7 @@ class SystemController:
 
     def set_operator(self, source):
         self.source = source
+        self.haptic_event = None
         self.operator_revision += 1
         self.pendant_input_neutral = False
         self.pv_limits = None
@@ -328,6 +359,10 @@ class SystemController:
                 self.pendant_parameter_side = parameter_side
                 self.parameter_preview = None
         if mode is not None and mode != self.pendant_mode:
+            if self.production.teaching and mode == 'Auto':
+                raise CommandRejected('티칭을 먼저 종료하세요.')
+            if mode == 'Auto':
+                self.last_manual_mode = self.pendant_mode
             self.pendant_mode = mode
             self.pv_limits = None
         if axis is not None:
@@ -343,6 +378,8 @@ class SystemController:
         self.require_operator(source)
         if not self.devices.motion.connected or not self.devices.authority:
             raise CommandRejected('Device Setup 작업에 Motion Server 연결과 제어권이 필요합니다.')
+        if action == 'alignment' and self.pendant_mode == 'Auto':
+            raise CommandRejected('Manual에서 State Alignment를 실행하세요.')
         if is_pendant(source):
             allowed = ((self.pendant_mode == 'Alignment' and action == 'alignment')
                        or (self.pendant_mode == 'ParameterSync'
@@ -402,6 +439,8 @@ class SystemController:
         return (*loaders, reference) if reference and reference not in loaders else loaders
 
     def dispatch(self, action, source='HMI', axes=None, **data):
+        if self.pendant_mode == 'Auto' and action in MOTION_ACTIONS | {'enable', 'axis_mode', 'jog_speed'}:
+            raise CommandRejected('Auto에서는 수동 조작을 사용할 수 없습니다.')
         if action == 'jog_speed':
             self.change_jog_speed(axes, data.get('jog_speed'), source=source)
             return
@@ -556,12 +595,13 @@ class SystemController:
         if self.execution and self.execution.action == 'initialize':
             return
         previous = self.cancel()
+        auto_stop = bool(previous and (previous.action == 'auto' or previous.auto_stop))
         mode = self.target_mode
         axes = self.mapped_axes(AXES, mode)
         loaders = self.include_reference_loader(tuple(
             target for target in self.devices.loader_targets(mode) if target in self.devices.loader_mappings))
         jog_axis = previous.jog_axis if previous and previous.jog_axis in axes else None
-        self.start(Execution('initialize', source, axes=axes, jog_axis=jog_axis,
+        self.start(Execution('initialize', source, axes=axes, jog_axis=jog_axis, auto_stop=auto_stop,
                              target_mode=mode, loader_targets=loaders), {})
 
     def stop(self, source, action='stop', axes=AXES, common=True, *, restore_jog_mode=True):
@@ -570,6 +610,9 @@ class SystemController:
         if not self.devices.motion.connected or (source != 'System' and not self.devices.authority):
             raise CommandRejected('정지 요청에 Motion Server 연결과 제어권이 필요합니다.')
         current = self.execution
+        auto_stop = current and (current.action == 'auto' or current.auto_stop)
+        if auto_stop:
+            action, axes, common = 'stop', AXES, True
         mode = self.target_mode
         axes = self.mapped_axes(axes, mode)
         loaders = ()
@@ -596,7 +639,7 @@ class SystemController:
             self.loader_stops[target] = 'pending'
         self.stop_unconfirmed = []
         jog_axis = old.jog_axis if restore_jog_mode and old and old.jog_axis in axes else None
-        self.start(Execution(action, source, axes=axes, jog_axis=jog_axis,
+        self.start(Execution(action, source, axes=axes, jog_axis=jog_axis, auto_stop=bool(auto_stop),
                              target_mode=mode, loader_targets=loaders), {})
 
     def stop_after_fault(self, *, restore_jog_mode=True):
@@ -617,7 +660,7 @@ class SystemController:
         duration = {
             'stop': self.stop_timeout, 'disable': self.stop_timeout,
             'pp': timeouts.pp, 'home': timeouts.homing, 'loader': timeouts.loader, 'enable': timeouts.servo_on,
-            'jog': None, 'pv': None, 'initialize': None,
+            'jog': None, 'pv': None, 'initialize': None, 'auto': None,
         }.get(execution.action, 5.0)
         self.task = asyncio.create_task(
             self.execute(execution, data, None if duration is None else now + duration)
@@ -625,6 +668,19 @@ class SystemController:
 
     async def execute(self, execution, data, deadline):
         action = execution.action
+        if action == 'recipe_save':
+            try:
+                await self.production.save(execution, data['record'])
+            except (ValueError, RuntimeError, MotionRejected, OSError) as error:
+                self.notice = str(error) or '저장 실패 · 위치 한계 확인 시간 초과'
+                if isinstance(data['record'], AutoSetup):
+                    self.production.setup_message = self.notice
+                else:
+                    self.production.message = self.notice
+            finally:
+                if self.execution is execution:
+                    self.execution = None
+            return
         if action in SETUP_ACTIONS:
             await self.execute_setup(execution, data)
             return
@@ -637,7 +693,9 @@ class SystemController:
             return
         try:
             async with asyncio.timeout_at(None if action in {'recover', 'warning_reset'} else deadline):
-                if action == 'initialize':
+                if action == 'auto':
+                    await self.auto.run(execution, **data)
+                elif action == 'initialize':
                     await self.run_initialization(execution)
                 elif action in {'stop', 'disable'}:
                     await self.execute_stop(execution)
@@ -647,20 +705,23 @@ class SystemController:
                     await self.run_warning_reset(deadline)
                 else:
                     await self.execute_axes_or_manual(execution, data)
+            if execution.auto_stop and action == 'stop':
+                await self.auto.servo_off(execution.target_mode)
+                self.auto.phase = '실패' if self.fault else '중단 완료'
         except asyncio.CancelledError:
             raise
         except MotionRejected as error:
             self.notice = f'{self.notice} · {error}' if action == 'recover' and self.notice else str(error)
             if action in {'stop', 'disable'}:
                 self.record_stop_fault(execution, str(error))
-            elif action in {'pp', 'pv', 'loader'} or (
+            elif action in {'pp', 'pv', 'loader', 'auto'} or (
                     execution.target_mode == 'Sync' and action in OPERATING_ACTIONS):
                 self.fault = str(error)
                 self.state = 'Fault'
                 self.stop_after_fault(restore_jog_mode=action != 'jog')
             elif self.state != 'Fault':
                 self.state = 'Ready'
-        except (ConnectionError, ValueError, RuntimeError, TimeoutError) as error:
+        except (ConnectionError, ValueError, RuntimeError, TimeoutError, CommandRejected) as error:
             self.state = 'Fault'
             detail = str(error) or '피드백 또는 응답 시간 초과'
             if action in {'stop', 'disable'}:
@@ -902,6 +963,11 @@ class SystemController:
             stop_issue = 'Motion Server 연결 또는 제어권 없음'
         if stop_issue:
             self.record_stop_fault(execution, stop_issue)
+            if execution.auto_stop:
+                raise RuntimeError(f'Auto 정지 미확인 · {stop_issue}')
+        if execution.auto_stop:
+            await self.auto.servo_off(execution.target_mode)
+            self.auto.phase = '중단 완료'
         self.state = 'Init'
         self.notice = f'초기화 중 · 정지 요청 확인 필요 ({stop_issue})' if stop_issue else '초기화 중'
         try:
@@ -1108,6 +1174,9 @@ class SystemController:
             self.input_lost(source)
 
     def input_lost(self, source):
+        if self.execution and self.execution.action == 'auto' and self.execution.source == source:
+            self.stop_after_fault()
+            return
         if self.execution and self.execution.hold and self.execution.source == source:
             try:
                 self.stop(source, axes=self.execution.axes, common=False)
@@ -1147,7 +1216,7 @@ class SystemController:
         }
         default = loaders.get(self.devices.default_loader, {})
         return {
-            'state': self.state, 'target_mode': self.target_mode, 'operation_mode': 'Manual',
+            'state': self.state, 'target_mode': self.target_mode, 'operation_mode': 'Auto' if self.pendant_mode == 'Auto' else 'Manual',
             'source': self.source, 'connected': self.devices.motion.connected,
             'hmi_sources': [source for source in self.connected_sources if source.startswith('HMI ')],
             'pendant_sources': {source: source in self.connected_sources for source in PENDANT_SOURCES},
@@ -1195,7 +1264,7 @@ class SystemController:
             'pendant_pv_scale': self.speed_scales[self.speed_index],
             'pendant_pv_max_speed': self.manual.pv_speed * self.speed_scales[self.speed_index],
             'pv': self.manual.pv_status,
-            'auto': None,
+            'auto': self.production.snapshot(),
         }
 
 

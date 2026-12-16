@@ -257,7 +257,7 @@ class PendantReconnectTest(unittest.IsolatedAsyncioTestCase):
             neutral,
             ((0.6, 0.0, 0.0), 0.0, False, {'mode_toggle'}),
             neutral, toggle, toggle, neutral, neutral, toggle,
-            neutral, neutral, toggle, neutral, neutral, toggle,
+            neutral, neutral, toggle, neutral, neutral, toggle, neutral, neutral, toggle,
         ], repeat(toggle))
         received = asyncio.Event()
         reader = sample_reader(samples)
@@ -280,7 +280,8 @@ class PendantReconnectTest(unittest.IsolatedAsyncioTestCase):
                 await asyncio.wait_for(received.wait(), 2)
                 self.assertEqual(controller.change_pendant.call_args_list, [
                     call(mode='Multi', source='Pendant 1'), call(mode='Alignment', source='Pendant 1'),
-                    call(mode='ParameterSync', source='Pendant 1'), call(mode='Single', source='Pendant 1'),
+                    call(mode='ParameterSync', source='Pendant 1'), call(mode='Auto', source='Pendant 1'),
+                    call(mode='Single', source='Pendant 1'),
                 ])
                 self.assertEqual(controller.dispatch.call_args_list, [
                     call('enable', 'Pendant 1', axes=('X',)), call('disable', 'Pendant 1', axes=('X',)),

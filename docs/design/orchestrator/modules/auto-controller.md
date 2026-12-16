@@ -33,14 +33,20 @@ X·Y·Z축의 장비 공통 초기 위치는 Recipe 티칭 포인트와 별도�
 | 복귀 시점 | 갠트리 | Loader |
 |---|---|---|
 | 새 Auto Start | X·Y·Z축이 각 초기 위치로 동시에 복귀 | Z축 클리어 즉시 Loader1·Loader2 동시 Unload |
-| 다음 Recipe로 전환 또는 Repeat로 목록 처음에 복귀 | X·Y는 현재 위치 유지, Z만 초기 위치로 복귀 | Z축 클리어 즉시 현재 Recipe의 Loader를 Unload하고 완료 확인 후 다음 Load 허용 |
+| 다음 Recipe로 전환 또는 Repeat로 목록 처음에 복귀 | Z만 초기 위치로 복귀한 후 다음 P1 X·Y 이동 | Z축 클리어 즉시 현재 Recipe의 Loader를 Unload하고 완료 확인 후 다음 Load 허용 |
 | Repeat OFF로 마지막 Recipe 정상 종료 | 마지막 포인트의 Dwell이 끝나면 X·Y·Z축이 각 초기 위치로 동시에 복귀 | Z축 클리어 즉시 Loader1·Loader2 동시 Unload |
 
 자동 운전에서 Load·Unload 전에는 Z축 클리어를 확인한다. 복귀 중 X·Y가 이동 중이어도 Z축이 클리어되면 즉시 Unload를 시작한다. 두 Loader는 서로의 복귀 완료를 기다리지 않는다. 이미 초기 위치에 있는 축과 Unload 끝단이 확인된 Loader에는 불필요한 복귀 지령을 보내지 않는다.
 
+첫 Recipe는 전체 초기 복귀 후 P1 X·Y 이동과 지정 Loader의 Load를 함께 시작한다. 전환 시 마지막 Dwell 후 Z만 초기 위치로 복귀한다. Z축 클리어 확인 즉시 다음 P1 X·Y 이동과 이전 Loader의 Unload를 함께 시작한다. Unload 끝단을 확인하면 X·Y를 기다리지 않고 다음 Loader를 Load한다. 같은 Loader 재사용과 Repeat 순환에도 적용한다.
+
+P1 X·Y 도달·정지와 Load 끝단이 모두 확인될 때까지 Z를 클리어 위치에 유지한다. 그 뒤 P1 Z 이동과 Dwell을 수행하고 P2~PN은 각 점의 X·Y·Z를 함께 이동한다. 병렬 구간에서 Stop·실패가 발생하면 양쪽 작업과 후속 지령을 취소한다. Repeat OFF의 마지막 복귀에는 다음 P1 이동이 없다.
+
 전체 초기 복귀는 세 축의 초기 위치 도달·정지와 두 Loader의 Unload 끝단이 모두 확인되면 완료된다. 최초 PCB Loading과 최종 정상 종료는 각각 이 확인을 거친다.
 
-Cycle Preparation 단계에서 초기 위치를 확인하고, 필요하면 갠트리·Loader를 복귀시킨다. 초기 위치 불일치는 준비 이동으로 처리한다. 준비 중 Running을 유지한다. 준비 실패·타임아웃은 System Controller에 보고하고 실행을 중단한다. 축별 초기 좌표값은 Auto Setup에서 지정하며 도달 허용오차는 별도로 정한다.
+Cycle Preparation 단계에서 초기 위치를 확인하고, 필요하면 갠트리·Loader를 복귀시킨다. 초기 위치 불일치는 준비 이동으로 처리한다. 준비 중 Running을 유지한다. 준비 실패·타임아웃은 System Controller에 보고하고 실행을 중단한다. 축별 초기 좌표값은 Auto Setup에서 지정한다. 저장 전에는 Auto Start를 거절한다. 1차 구현에서는 수동 PP와 같은 축별 위치 오차 ±0.02 mm 이내와 이동 비트 B8=0을 함께 확인한다. PP 전환 확인 후 100 ms를 기다리고 새 피드백으로 PP·Servo On·정지를 확인한다. 실제 장비에서 Z축 클리어 허용오차를 별도 검증한다.
+
+이동과 Loader에는 각각 기존 `DT_PP_SECONDS`와 `DT_LOADER_SECONDS`를 적용한다. 각 동작의 제한 시간은 독립적이다. Load 또는 Unload 도중 Z축 클리어가 풀리거나 작업 중 Load 끝단이 사라지면 후속 지령을 취소하고 공통 Stop과 Fault 처리를 요청한다.
 
 ## 한 사이클 실행
 
@@ -49,8 +55,8 @@ Sequencer는 Auto Controller의 하위 모듈로, Recipe 한 건의 Loading부�
 | 단계 | 실행 | 다음 단계 조건 |
 |---|---|---|
 | Start Check | Cycle Preparation 완료, 장치 준비·Loader 간섭 조건 확인 | 시작 조건 충족 |
-| PCB Loading | Z축 클리어 확인 후 현재 Recipe에 지정된 Loader에 Load 지령 | 로딩 완료 끝단 센서 확인 |
-| Gantry Path Execution | P1~PN 순차 PP 및 Dwell | 각 구간의 모든 대상 완료 |
+| PCB Loading | P1 X·Y 이동과 Loader 동작 병렬 실행 | X·Y 도달·정지 및 Load 끝단 확인 |
+| Gantry Path Execution | P1 Z 이동과 Dwell, P2~PN 순차 PP 및 Dwell | 각 구간의 모든 대상 완료 |
 | PCB Unloading | 마지막 Dwell 후 위 복귀 시점에 맞춰 축 복귀 및 Unload 수행 | Unload 끝단 확인 및 해당 복귀 완료 |
 | Cycle Complete | Done 결과 반환 | 상위 Auto Control로 반환 |
 

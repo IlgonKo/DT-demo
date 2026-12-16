@@ -514,6 +514,19 @@ class DeviceManager:
         for target in targets:
             await self.axis_command('mode', target, mode=mode)
 
+    async def read_position_limits(self, mode):
+        async with asyncio.timeout(self.command_timeout):
+            status = await self.motion.request('system/axes/status')
+        values = sequence_field(status, 'software_position_limits')
+        limits = {name: [] for name in AXES}
+        for target in self.axis_targets(AXES, mode):
+            start = target.index * 2
+            bounds = values[start:start + 2]
+            if len(bounds) != 2 or not all(map(finite_number, bounds)) or bounds[0] >= bounds[1]:
+                raise RuntimeError(f'{target_label(target.side, target.name)} S/W Limit 미확인')
+            limits[target.name].append((SIDE_LABELS[target.side], *bounds))
+        return limits
+
     async def read_pv_limits(self, names, target_mode):
         async with asyncio.timeout(self.command_timeout):
             status = await self.motion.request('system/axes/status')

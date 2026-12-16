@@ -1,0 +1,364 @@
+import asyncio
+import unittest
+from tempfile import TemporaryDirectory
+from unittest.mock import Mock, patch
+
+from orchestrator.core.system_controller import CommandRejected, MotionTimeouts, SystemController
+from orchestrator.devices.device_manager import DeviceManager
+from orchestrator.interfaces.pendant.input import PendantInteraction
+from orchestrator.interfaces.pendant.output import output_intent
+from orchestrator.operations.recipe_manager import AutoSetup, Recipe, RecipeManager, validate
+
+
+def xyz(x, y, z):
+    return dict(X=x, Y=y, Z=z)
+
+
+HOME = dict(position=xyz(0, 0, 0), speeds=xyz(5, 6, 7))
+
+
+def recipe(name, loader, x=10):
+    return dict(name=name, loader=loader, count=1, speeds=xyz(10, 20, 30),
+                points=[dict(position=xyz(x, x+1, x+2), speeds={'Y': 9}),
+                        dict(position=xyz(4, 5, 6))])
+
+
+class ProductionTest(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        root = TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        self.root = root.name
+        self.devices = DeviceManager.from_config('config/mixed-device-manager.json')
+        self.devices.motion = Mock(connected=True, request=self.request)
+        self.c = SystemController(self.devices, data_dir=self.root,
+                                  motion_timeouts=MotionTimeouts(pp=1, loader=1, servo_on=1))
+        self.c.connect_source('HMI')
+        self.c.set_operator('HMI')
+        self.pos = [0] * 6
+        self.words = [0x8023] * 6
+        self.di = {io: [True, False, True, False] for io in ('io0', 'io1')}
+        self.do = {io: [False] * 4 for io in self.di}
+        self.moves = []
+        self.events = []
+        self.feed()
+        self.store = self.c.production.recipes
+        self.store.save(validate(AutoSetup, HOME))
+        self.store.save(validate(Recipe, recipe('A', 'Loader1')))
+        self.store.save(validate(Recipe, recipe('B', 'Loader2', 20)))
+
+    async def asyncTearDown(self):
+        task = self.c.task
+        self.c.cancel()
+        if task:
+            await asyncio.gather(task, return_exceptions=True)
+
+    def feed(self, valid=True):
+        self.c.receive_feedback({
+            'server_health': {'initialized': True, 'runtime_state': 'normal'},
+            'command_authority': {'owned_by_this_client': True}, 'process_data_valid': valid,
+            'actual_positions': self.pos, 'actual_velocities': [0]*6, 'statuswords': self.words,
+            'mode_displays': [1]*6,
+            'io': {'devices': [{'id': io, 'modules': [
+                {'slot': 1, 'inputs': {'digital': self.di[io]}},
+                {'slot': 2, 'outputs': {'digital': self.do[io]}},
+            ]} for io in self.di]},
+        })
+
+    async def request(self, cmd, **data):
+        action = cmd.split('/')[-1]
+        if action == 'status':
+            return {'software_position_limits': [-100, 100]*6}
+        if action == 'output_write':
+            io = data['io']
+            for write in data['writes']:
+                channel = write['channel']
+                self.do[io][channel] = write['value']
+            self.events.append((io, channel if write['value'] else 'off'))
+        else:
+            self.events.append(action)
+            if action == 'move_abs':
+                self.moves.append(data)
+            if action in ('enable', 'disable'):
+                for i in data['axes']:
+                    self.words[i] = 0x8027 if action == 'enable' else 0x8023
+        return {}
+
+    def finish_move(self, indices=None):
+        move = self.moves[-1]
+        for axis, position in zip(move['axes'], move['positions']):
+            if indices is None or axis in indices:
+                self.pos[axis] = position
+
+    def sensors(self, *ios):
+        for io in ios or self.di:
+            for i in [0, 2]:
+                if any(self.do[io][i:i+2]):
+                    self.di[io][i:i+2] = self.do[io][i:i+2]
+
+    async def until(self, condition):
+        async with asyncio.timeout(2):
+            while not condition():
+                self.feed()
+                if self.c.task and self.c.task.done() and not self.c.task.cancelled():
+                    self.c.task.result()
+                await asyncio.sleep(.002)
+
+    async def tick(self):
+        for _ in range(8):
+            self.feed()
+            await asyncio.sleep(0)
+
+    def command(self, action, **data):
+        return self.c.production.command('HMI', action, **data)
+
+    def start(self, second='', repeat=False):
+        self.command('mode', enabled=True)
+        self.command('select', row=0, name='A')
+        self.command('select', row=2, name=second)
+        if repeat:
+            self.command('repeat')
+        self.command('start')
+
+    async def first(self):
+        await self.until(lambda: self.moves and ('io1', 1) in self.events)
+        self.assertEqual(self.moves[0]['profile_velocities'][:2], [10, 9])
+        self.assertEqual(self.moves[0]['axes'][:2], [3, 4])
+
+    async def finish_point(self, n):
+        self.finish_move()
+        self.sensors()
+        await self.until(lambda: len(self.moves) == n)
+        self.assertEqual(self.moves[-1]['axes'][:1], [5])
+        self.finish_move()
+        await self.until(lambda: len(self.moves) == n+1)
+
+    async def test_xy_first_then_loader_first_across_boundary_and_final_return(self):
+        self.start('B')
+        await self.first()
+        self.finish_move()
+        await self.tick()
+        self.assertEqual(len(self.moves), 1)
+        await self.finish_point(2)
+        self.assertEqual(self.moves[-1]['axes'], [5])
+        self.assertNotIn(('io1', 0), self.events)
+        self.finish_move()
+        await self.until(lambda: len(self.moves) == 4 and ('io1', 0) in self.events)
+        self.assertEqual(self.moves[-1]['positions'], [20, 21])
+        self.assertNotIn(('io1', 3), self.events)
+        self.sensors()
+        await self.until(lambda: ('io1', 3) in self.events)
+        self.sensors()
+        await self.tick()
+        self.assertEqual(self.c.auto.counts, [1, 0, 0, 0])
+        self.assertEqual(len(self.moves), 4)
+        await self.finish_point(5)
+        self.assertEqual(self.moves[-1]['axes'], [3, 4, 5])
+        self.finish_move([5])
+        await self.until(lambda: ('io1', 2) in self.events)
+        self.sensors()
+        await self.tick()
+        self.assertNotIn('disable', self.events)
+        self.finish_move()
+        await self.until(lambda: self.c.execution is None)
+        self.assertEqual(self.c.state, 'Ready')
+        self.assertEqual(self.events[-1], 'disable')
+        self.assertEqual(self.c.auto.counts, [1, 0, 1, 0])
+        self.assertEqual(self.c.auto.phase, '정상 완료')
+
+    async def test_sync_both_sides_required_and_stop_cancels_pending_load(self):
+        self.c.change_target_mode('Sync')
+        self.start('B')
+        await self.first()
+        self.assertEqual(self.moves[-1]['axes'], [3, 4, 0, 1])
+        self.assertIn(('io0', 1), self.events)
+        self.sensors('io1')
+        self.finish_move()
+        await self.tick()
+        self.assertEqual(len(self.moves), 1)
+        await self.finish_point(2)
+        self.finish_move([5])
+        await self.tick()
+        self.assertEqual(len(self.moves), 3)
+        self.finish_move()
+        await self.until(lambda: len(self.moves) == 4 and ('io0', 0) in self.events)
+        self.c.dispatch('stop', source='HMI 2')
+        self.sensors()
+        await self.until(lambda: self.c.execution is None)
+        self.assertEqual(self.c.auto.counts, [0]*4)
+        self.assertNotIn(('io1', 3), self.events)
+        self.assertEqual(len(self.moves), 4)
+        self.assertLess(self.events.index('stop'), self.events.index('disable'))
+
+    async def test_repeat_same_loader_reloads_and_owner_loss_cancels(self):
+        self.start(repeat=True)
+        await self.first()
+        await self.finish_point(2)
+        self.finish_move()
+        await self.until(lambda: ('io1', 0) in self.events)
+        self.assertEqual(self.events.count(('io1', 1)), 1)
+        self.sensors()
+        await self.until(lambda: self.events.count(('io1', 1)) == 2)
+        self.assertEqual(self.events.count('enable'), 1)
+        self.c.disconnect_source('HMI')
+        await self.until(lambda: not self.c.execution)
+        self.assertEqual(self.c.auto.counts[0], 1)
+        self.assertEqual(self.events[-1], 'disable')
+        self.assertEqual(len(self.moves), 3)
+
+    async def test_clearance_loss_aborts_parallel_moves(self):
+        self.start()
+        await self.first()
+        self.pos[5] = 0.5
+        self.feed()
+        await self.until(lambda: self.c.execution is None)
+        self.assertEqual(self.c.state, 'Fault')
+        self.assertIn('클리어', self.c.fault)
+        self.assertEqual(len(self.moves), 1)
+        self.assertEqual(self.events[-1], 'disable')
+
+    async def test_timeout_aborts_pending_axes_without_advancing(self):
+        self.c.motion_timeouts = MotionTimeouts(loader=.025)
+        self.start()
+        await self.first()
+        await self.until(lambda: self.c.state == 'Fault' and not self.c.execution)
+        self.assertEqual(self.c.auto.counts[0], 0)
+        self.assertEqual(len(self.moves), 1)
+        self.assertEqual(self.events[-1], 'disable')
+
+    async def test_save_reload_capture_invalid_positions_and_homing_gate(self):
+        saved = RecipeManager(self.root)
+        self.assertEqual(saved.saved['A'].points[1].position.Z, 6)
+        self.assertEqual(saved.setup.position.X, 0)
+        self.command('teach', record=recipe('C', 'Loader2'), point=1)
+        self.pos[3] = -6
+        self.feed()
+        self.command('register')
+        self.command('save')
+        await self.c.task
+        self.assertEqual(RecipeManager(self.root).saved['C'].points[1].position.X, -6)
+        self.command('save', record=recipe('C', 'Loader2', 200))
+        await self.c.task
+        self.assertIn('Limit', self.c.notice)
+        self.assertEqual(self.store.saved['C'].points[0].position.X, 10)
+        self.words[5] = 0x23
+        self.feed()
+        with self.assertRaisesRegex(CommandRejected, 'Homing'):
+            self.start()
+        self.assertFalse(self.events)
+
+    async def test_initial_return_and_two_points(self):
+        self.store.save(validate(Recipe, dict(recipe('A', 'Loader1'), count=2)))
+        self.pos[3:] = [20, 20, 20]
+        self.di['io1'][2:] = [False, True]
+        self.feed()
+        self.start()
+        await self.until(lambda: self.moves)
+        self.assertEqual(self.moves[-1]['axes'], [3, 4, 5])
+        self.assertNotIn(('io1', 2), self.events)
+        self.finish_move([5])
+        await self.until(lambda: ('io1', 2) in self.events)
+        self.sensors()
+        await self.tick()
+        self.assertEqual(len(self.moves), 1)
+        self.finish_move()
+        await self.until(lambda: len(self.moves) == 2 and ('io1', 1) in self.events)
+        await self.finish_point(3)
+        self.assertEqual(self.moves[-1]['positions'], [4, 5, 6])
+        self.assertEqual(self.moves[-1]['profile_velocities'], [10, 20, 30])
+        self.c.dispatch('initialize')
+        await self.until(lambda: not self.c.execution)
+        self.assertEqual(self.c.state, 'Ready')
+        self.assertEqual(self.events[-1], 'disable')
+        self.assertEqual(sum(self.c.auto.counts), 0)
+
+    async def test_no_auto_without_setup_or_operator_and_no_manual_during_auto(self):
+        self.command('mode', enabled=True)
+        with self.assertRaises(CommandRejected):
+            self.c.production.command('HMI 2', 'repeat')
+        with self.assertRaisesRegex(ValueError, 'Recipe'):
+            self.command('start')
+        self.command('select', row=0, name='A')
+        self.store.setup = None
+        with self.assertRaisesRegex(ValueError, 'Setup'):
+            self.command('start')
+        with self.assertRaises(CommandRejected):
+            self.c.dispatch('enable')
+        self.assertFalse(self.events)
+
+    async def test_stop_during_dwell_prevents_next_point(self):
+        record = recipe('A', 'Loader1')
+        record['count'] = 2
+        record['points'][0]['dwell'] = 5
+        self.store.save(validate(Recipe, record))
+        self.start()
+        await self.first()
+        self.finish_move()
+        self.sensors()
+        await self.until(lambda: len(self.moves) == 2)
+        self.finish_move()
+        await self.until(lambda: self.c.auto.phase == 'P1 Dwell')
+        self.c.dispatch('stop')
+        await self.until(lambda: not self.c.execution)
+        self.assertEqual(len(self.moves), 2)
+        self.assertEqual(self.events[-1], 'disable')
+        self.assertEqual(sum(self.c.auto.counts), 0)
+
+    async def test_pendant_teach_short_and_long_presses(self):
+        c = self.c
+        c.set_operator('Pendant 1')
+        c.pendant_mode = 'Multi'
+        c.production.selected = 'A'
+        pad = PendantInteraction(c.source)
+
+        def sample(*buttons):
+            pad.receive(c, ((0, 0, 0), 0, False, set(buttons)), c.operator_revision)
+
+        sample()
+        with patch('orchestrator.interfaces.pendant.input.monotonic', side_effect=[0, 1, 2, 2.1, 3, 4.1]):
+            sample('homing')
+            sample('homing')
+            sample('homing')
+            self.assertTrue(c.production.teaching)
+            self.assertEqual(output_intent(c).light, 'teaching')
+            sample()
+            sample('parameter_direction')
+            sample()
+            self.pos[3] = -7
+            self.feed()
+            sample('homing')
+            sample()
+            self.pos[3] = 2
+            self.feed()
+            sample('homing')
+            sample('homing')
+        await c.task
+        self.assertFalse(c.production.teaching)
+        self.assertEqual(output_intent(c).pulse[0], 'save')
+        self.assertEqual(self.store.saved['A'].points[1].position.X, -7)
+
+    async def test_pendant_auto_controls_and_long_press_once(self):
+        c = self.c
+        c.set_operator('Pendant 1')
+        c.pendant_mode = 'Auto'
+        pad = PendantInteraction(c.source)
+
+        def sample(*buttons):
+            pad.receive(c, ((0,0,0), 0, False, set(buttons)), c.operator_revision)
+
+        sample()
+        sample('select_right')
+        sample()
+        sample('parameter_direction')
+        self.assertTrue(c.auto.repeat)
+        self.assertEqual(output_intent(c).light, 'auto_ready')
+        sample()
+        with patch('orchestrator.interfaces.pendant.input.monotonic', side_effect=[0, 1.1]):
+            sample('homing')
+            sample('homing')
+            sample('homing')
+        self.assertEqual(output_intent(c).light, 'auto_running')
+        await self.first()
+        self.assertFalse(output_intent(c).loader_moving)
+        sample('stop')
+        await self.until(lambda: c.execution is None)
+        self.assertEqual(self.events[-1], 'disable')
