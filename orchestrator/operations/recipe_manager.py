@@ -106,6 +106,9 @@ class RecipeManager:
                 temp = Path(f.name)
                 f.write(record.model_dump_json(indent=2).encode())
                 f.flush()
+                # Setgid data volumes keep files readable across both container identities.
+                if os.name == 'posix' and self.root.stat().st_mode & 0o2000:
+                    os.fchmod(f.fileno(), 0o640)
                 os.fsync(f.fileno())
             temp.replace(path)
         except OSError:

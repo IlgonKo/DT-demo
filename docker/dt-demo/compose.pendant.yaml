@@ -1,6 +1,7 @@
 services:
   dt-demo:
     user: "0:0"
+    group_add: ["10001"]  # Shared Auto data group, including when Pendant support is toggled.
     environment:
       SDL_JOYSTICK_HIDAPI: "1"
       SDL_JOYSTICK_HIDAPI_PS5: "1"
