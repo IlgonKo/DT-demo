@@ -44,7 +44,11 @@ class Production:
         auto = c.auto
         store = self.recipes
         if action == 'mode':
-            c.change_pendant('Auto' if data.get('enabled') else c.last_manual_mode, source=source)
+            enabled = data.get('enabled')
+            if type(enabled) is not bool:
+                raise ValueError('운전 방식을 지정하세요.')
+            if enabled != (c.pendant_mode == 'Auto'):
+                c.change_pendant('Auto' if enabled else c.last_manual_mode, source=source)
             return
         if action in {'select', 'repeat', 'start'}:
             if c.pendant_mode != 'Auto':

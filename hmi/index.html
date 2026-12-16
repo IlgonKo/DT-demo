@@ -34,8 +34,11 @@
               </div>
             </div>
             <div class="frame-cell">
-              <span class="frame-label">운전 방식</span>
-              <strong class="frame-value" id="operation-mode">Manual</strong>
+              <span class="frame-label" id="operation-label">운전 방식</span>
+              <div class="segments" role="group" aria-labelledby="operation-label">
+                <button type="button" data-operation-mode="Manual" aria-pressed="false" disabled>Manual</button>
+                <button type="button" data-operation-mode="Auto" aria-pressed="false" disabled>Auto</button>
+              </div>
             </div>
             <div class="frame-cell">
               <span class="frame-label" id="source-label">조작권<span id="source-unassigned"> · 없음</span></span>
@@ -133,7 +136,7 @@
       </section>
     </div>
     <section class="workspace-page" id="auto-control" hidden>
-      <div class="workspace-heading"><h2>Auto Control</h2><button id="operation-toggle" disabled>Auto 전환</button></div>
+      <div class="workspace-heading"><h2>Auto Control</h2></div>
       <div class="production-grid">
         <section class="panel">
           <div class="panel-heading"><h3>실행 순서</h3><button id="repeat" disabled aria-pressed="false">Repeat OFF</button></div>

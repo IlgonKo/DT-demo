@@ -336,6 +336,43 @@ class ProductionTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(output_intent(c).pulse[0], 'save')
         self.assertEqual(self.store.saved['A'].points[1].position.X, -7)
 
+    async def test_mode_switch_uses_current_operator_and_preserves_manual_selection(self):
+        c = self.c
+        c.change_pendant('Multi')
+        with self.assertRaises(CommandRejected):
+            c.production.command('HMI 2', 'mode', enabled=True)
+        self.command('mode', enabled=True)
+        self.assertEqual((c.source, c.pendant_mode), ('HMI', 'Auto'))
+        with self.assertRaises(CommandRejected):
+            c.dispatch('enable')
+        self.command('mode', enabled=False)
+        self.assertEqual(c.pendant_mode, 'Multi')
+        c.change_pendant('Single')
+        self.command('mode', enabled=False)
+        self.assertEqual(c.pendant_mode, 'Single')
+        c.set_operator('Pendant 1')
+        c.pendant_connected = True
+        c.pendant_input_neutral = True
+        c.change_pendant('ParameterSync', source=c.source)
+        pad = PendantInteraction(c.source)
+
+        def sample(*buttons):
+            pad.receive(c, ((0, 0, 0), 0, False, set(buttons)), c.operator_revision)
+
+        sample()
+        sample('mode_toggle')
+        self.assertEqual((c.source, c.pendant_mode), ('Pendant 1', 'Auto'))
+        with self.assertRaises(CommandRejected):
+            self.command('mode', enabled=False)
+        sample()
+        sample()
+        sample('mode_toggle')
+        self.assertEqual((c.source, c.pendant_mode), ('Pendant 1', 'Single'))
+        self.assertFalse(self.events)
+        c.state = 'Running'
+        with self.assertRaises(CommandRejected):
+            c.change_pendant('Auto', source=c.source)
+
     async def test_pendant_auto_controls_and_long_press_once(self):
         c = self.c
         c.set_operator('Pendant 1')

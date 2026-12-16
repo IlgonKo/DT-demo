@@ -100,7 +100,9 @@ const productionUI = (() => {
     };
     el('capture-setup').onclick = () => request('capture_setup', {}, p => fill('initial', p));
     el('save-setup').onclick = () => request('save_setup', {record:{position:read('initial'), speeds:read('return')}});
-    el('operation-toggle').onclick = () => request('mode', {enabled:snapshot.operation_mode !== 'Auto'});
+    for (const button of document.querySelectorAll('[data-operation-mode]')) {
+      button.onclick = () => request('mode', {enabled:button.dataset.operationMode === 'Auto'});
+    }
     el('repeat').onclick = () => request('repeat');
     el('auto-start').onclick = () => request('start');
     const discard = () => !dirty || confirm('미저장 변경을 지울까요?');
@@ -164,8 +166,11 @@ const productionUI = (() => {
         node.disabled = !ready || (node.closest('#auto-control') ? !auto : auto || (teaching && !!node.closest('#recipe')));
       }
     }
-    el('operation-toggle').disabled = !ready || teaching;
-    el('operation-toggle').textContent = auto ? 'Manual 전환' : 'Auto 전환';
+    for (const button of document.querySelectorAll('[data-operation-mode]')) {
+      const selected = button.dataset.operationMode === s.operation_mode;
+      button.setAttribute('aria-pressed', String(selected));
+      button.disabled = selected || !ready || teaching;
+    }
     el('auto-phase').textContent = a.phase;
     el('auto-count').textContent = '총 ' + a.completed + '회 완료';
     el('auto-active').textContent = a.active === null ? '' : [a.rows[a.active], a.point && 'P'+a.point].filter(Boolean).join(' · ');
@@ -182,7 +187,7 @@ const productionUI = (() => {
       row.querySelector('span').textContent = a.recipes[a.rows[i]] ?? '—';
       row.querySelector('b').textContent = a.counts[i] + '회';
     });
-    const blocker = !auto ? '먼저 Auto로 전환하세요.' : !a.setup ? 'Device Setup에서 Auto Setup을 저장하세요.' :
+    const blocker = !auto ? '상단 운전 방식에서 Auto를 선택하세요.' : !a.setup ? 'Device Setup에서 Auto Setup을 저장하세요.' :
       !a.rows.some(Boolean) ? '실행할 Recipe를 선택하세요.' : !s.authority ? 'Motion Server 제어권이 필요합니다.' : '';
     el('auto-blocker').textContent = blocker;
     el('auto-blocker').classList.toggle('attention', auto && !!blocker);

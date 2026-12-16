@@ -815,6 +815,11 @@ function recordEvent(title, detail) {
 }
 
 function observeSnapshot(previous, next) {
+  // Follow a confirmed change from either operator. Ordinary snapshots leave the chosen tab alone.
+  if (fresh && previous && previous.operation_mode !== next.operation_mode) {
+    setViewMenu(false);
+    location.hash = next.operation_mode === 'Auto' ? 'auto-control' : 'manual-control';
+  }
   const faultCleared = (previous?.fault || previous?.state === 'Fault') && !next.fault && next.state !== 'Fault';
   if (faultCleared) faultRecoveryRevision++;
   const noticeChanged = next.notice !== previous?.notice;
@@ -907,12 +912,11 @@ function render() {
   showTone(find('hmi-stream'), fresh ? '정상' : '중단 · ' + receivedTime.format(lastReceivedAt), fresh ? 'good' : 'warning');
   find('state').textContent = snapshot.state;
   find('state').dataset.state = snapshot.state;
-  find('operation-mode').textContent = snapshot.operation_mode;
   for (const button of document.querySelectorAll('[data-target-mode]')) {
     button.disabled = !ready || !hmi;
     button.setAttribute('aria-pressed', String(button.dataset.targetMode === snapshot.target_mode));
   }
-  find('compact-mode').textContent = snapshot.target_mode;
+  find('compact-mode').textContent = [snapshot.target_mode, snapshot.operation_mode].join(' · ');
   find('compact-source').textContent = snapshot.source ?? '조작권 없음';
   find('compact-authority').textContent = snapshot.authority ? '제어권 보유' : '제어권 없음';
   find('authority').textContent = snapshot.authority ? '보유' : '없음';

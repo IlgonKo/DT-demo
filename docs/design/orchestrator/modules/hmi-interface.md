@@ -97,6 +97,10 @@ Manual Control과 Omniverse 탭은 같은 Pendant 설정바를 사용한다. **P
 
 단축 대상과 Parameter Sync 대상 축은 별도 설정이다. 항목을 숨겨도 선택값은 유지한다. 각 항목의 조작 권한과 실행 조건은 기존 사양을 따른다.
 
+상단 공통 프레임의 **운전 방식**에 운전 대상(DT/Sync)과 같은 형식의 **Manual / Auto** 버튼을 둔다. Ready에서 조작권을 가진 장치가 전환을 요청한다. HMI는 이 버튼을 사용하고 Pendant는 터치패드를 사용한다. 다른 HMI는 현재 운전 방식을 표시한다. 티칭 중에는 티칭을 끝내야 Auto로 전환할 수 있다. Auto Control 화면에는 별도 전환 버튼을 두지 않는다.
+
+운전 방식이 바뀐 것을 상태 피드백으로 확인하면 모든 연결 HMI에서 해당 Manual Control 또는 Auto Control 탭으로 한 번 이동한다. 탭 선택은 운전 방식을 바꾸지 않는다. Auto에서도 Manual Control을 열어 피드백을 확인할 수 있으며 수동 이동은 차단한다. 전환이 거절되거나 화면에 재접속한 경우 선택한 탭을 유지한다.
+
 조작권을 가진 Pendant는 Ready·L2 해제·스틱 중립에서 터치패드로 시스템 전체의 Manual/Auto 전환을 요청할 수 있다. System Controller가 승인한 모드를 모든 HMI에 반영하고, 거절 시 기존 모드를 유지한다. Running 중에는 전환할 수 없다. Auto 진입만으로 Servo On이나 운전을 시작하지 않는다. 터치패드로 Auto를 벗어나면 Manual의 단축 Jog로, HMI로 Manual에 복귀하면 이전 수동 모드로 돌아간다.
 
 ### M2 Recipe 티칭
