@@ -1,6 +1,6 @@
 # DT-TD-009 — Auto PP 완료 판정과 다음 단계 진입
 
-**상태** 구현 · 자동 검증 · Edge 재시험 대기
+**상태** 진행 중 · 자동 시험 통과 · Edge P1 → P2 전환 시 재발
 
 ## 확인 사례
 
@@ -19,5 +19,11 @@
 - [x] Sync에서 한쪽 B10 해제, B8 활성 또는 위치 오차 초과 시 유지시간을 다시 계산하고 100 ms 전에는 P1 이동과 Load를 시작하지 않는다.
 - [x] Z축 B10이 들어오지 않으면 Unload와 P1을 시작하지 않고 제한 시간 초과로 정지한다.
 - [ ] Edge에서 초기 복귀 이동을 포함한 Test_01 단일 사이클을 실행한다. P1~P3, 최종 복귀, 양쪽 Loader Unload, Servo Off, 완료 1회와 Ready를 확인한다.
+
+## Edge 재시험 · 2026-12-16 22:41 KST
+
+DT Demo `662a5fd`(100 ms), Motion Server(50 ms), Sync, Test_01 단독, Repeat OFF로 시험했다. 축이 이미 초기 위치에 있어 복귀 PP는 생략했다. 가상 Loader1 Unload 후 P1 X·Y와 양쪽 Loader1 Load가 진행됐다. 22:41:29.875에 P2 X·Y 지령(`dt-demo-8`)이 `OperationConflictException`으로 거절됐다. 공통 Stop과 6축 Servo Off 후 모든 밸브 출력은 OFF, 실제·가상 Loader1은 Load, Loader2는 Unload, 완료 횟수는 0이었다.
+
+실제 X 목표는 150.011 mm였다. 연속된 HMI 표본에서 속도가 0이고 B8=0, B10=1인 동안에도 위치는 150.024 → 150.014 mm로 변했다. 두 값 모두 허용 범위 안이다. Motion Server는 PP 점유 해제에 50 ms 동안 실제 속도 0과 위치 변동 폭 1 count 이하도 요구한다. 이전 PP 점유가 남았을 가능성이 있으나 100 ms HMI 표본과 서버 예외명만으로는 거절 축과 50 ms 구간의 변동 폭을 확정할 수 없다.
 
 [TD 항목 목록](../README.md)
