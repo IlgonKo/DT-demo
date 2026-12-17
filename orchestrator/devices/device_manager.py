@@ -44,6 +44,11 @@ class AxisState:
     velocity: float
     statusword: int
     mode_display: int | None = None
+    motion_idle: bool | None = None
+
+    @property
+    def idle(self):
+        return self.motion_idle is True and not self.moving
 
     @property
     def moving(self):
@@ -251,6 +256,9 @@ class DeviceManager:
                   ('actual_positions', 'actual_velocities', 'statuswords')]
         self.bus_statuswords = tuple(arrays[2])
         mode_displays = sequence_field(feedback, 'mode_displays')
+        idle = sequence_field(feedback, 'motion_idle')
+        if len(idle) != len(self.bus_statuswords):
+            idle = ()
         by_side = {}
         for side, mapping in self.axis_mapping.items():
             axes = {}
@@ -260,8 +268,10 @@ class DeviceManager:
                     if (finite_number(position) and finite_number(velocity)
                             and type(statusword) is int and 0 <= statusword <= 0xFFFF):
                         displayed = mode_displays[index] if index < len(mode_displays) else None
+                        ready = idle[index] if idle else None
                         axes[name] = AxisState(position, velocity, statusword,
-                                               mode_display=displayed if type(displayed) is int else None)
+                                               mode_display=displayed if type(displayed) is int else None,
+                                               motion_idle=ready if type(ready) is bool else None)
             by_side[side] = MappingProxyType(axes)
         self.axis_feedback = MappingProxyType(by_side)
         self.loaders = MappingProxyType({
@@ -338,6 +348,7 @@ class DeviceManager:
                     'mapping': {'axis_index': index} if index is not None else None,
                     'feedback_valid': axis is not None,
                     'stopped': not axis.moving if axis is not None else None,
+                    'motion_idle': axis.motion_idle if axis is not None else None,
                     'fault': '축 Fault' if axis and axis.fault else None,
                 }
             devices.append(row)

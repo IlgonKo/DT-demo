@@ -335,6 +335,11 @@ function setupDeviceCell(device, side, position) {
     state.append(pill('피드백 유효', 'good'));
     if (device.kind !== 'loader' || !target.fault) {
       state.append(pill(motion, target.stopped ? 'muted' : 'warning'));
+      if (device.kind === 'axis') {
+        const idle = target.motion_idle;
+        state.append(pill(idle === true ? 'Motion Idle' : idle === false ? 'Motion Busy' : '지령 상태 미확인',
+          idle === true ? 'good' : 'warning'));
+      }
       if (device.kind === 'loader' && target.stopped && target.endpoint !== undefined) {
         state.append(pill(endpoints[target.endpoint] || '끝단 미감지', 'muted'));
       }
@@ -952,11 +957,13 @@ function render() {
     const hasFeedback = virtual && (!sync || physical);
     const enabled = virtual?.enabled && (!sync || physical?.enabled);
     const modes = axisFeedback(name);
+    const idle = modes.every(axisIdle);
     for (const button of row.querySelectorAll('[data-axis-mode]')) {
       const display = axisModeDisplays[button.dataset.axisMode];
       const active = modes.every(axis => axis?.mode_display === display);
       button.setAttribute('aria-pressed', String(active));
-      button.disabled = !allowed || !hasFeedback || active || modes.some(axis => axis?.moving);
+      button.disabled = !allowed || !hasFeedback || active ||
+        modes.some(axis => axis?.moving || (axis?.mode_display !== display && !axisIdle(axis)));
     }
     const jogSpeed = snapshot.jog_speeds?.[name];
     const jogToggle = row.querySelector('.jog-speed-toggle');
@@ -965,10 +972,10 @@ function render() {
     jogToggle.textContent = jogSpeeds[jogSpeed] ?? jogSpeeds.slow;
     jogToggle.setAttribute('aria-pressed', String(jogSpeed === 'fast'));
     for (const button of row.querySelectorAll('[data-motion]')) {
-      button.disabled = !allowed || !hasFeedback || (button.dataset.motion === 'home' && !enabled);
+      button.disabled = !allowed || !hasFeedback || (button.dataset.motion === 'home' && (!enabled || !idle));
     }
     for (const button of row.querySelectorAll('[data-jog]')) {
-      button.disabled = jogSpeedPending || (!hold && (!allowed || !enabled));
+      button.disabled = jogSpeedPending || (!hold && (!allowed || !enabled || !idle));
     }
   }
   const loaders = snapshot.loaders ?? (snapshot.loader ? {
@@ -1016,8 +1023,10 @@ function renderAxisFeedback(row, physical, virtual, sync) {
     showTone(block.querySelector('.axis-servo'), axis ? (axis.enabled ? 'Servo On' : 'Servo Off') : '—',
       axis?.enabled ? 'good' : 'muted');
     const faulted = axis && (axis.statusword & 0x08);
-    showTone(block.querySelector('.axis-motion'), axis ? (faulted ? '축 Fault' : axis.moving ? '이동 중' : '정지') : '—',
-      faulted ? 'error' : axis?.moving ? 'warning' : 'muted');
+    const motion = !axis ? '—' : faulted ? '축 Fault' : axis.moving ? '이동 중' :
+      axis.motion_idle === true ? '정지' : axis.motion_idle === false ? '정지 · 준비 중' : '지령 상태 미확인';
+    showTone(block.querySelector('.axis-motion'), motion,
+      faulted ? 'error' : axis && !axisIdle(axis) ? 'warning' : 'muted');
     showTone(block.querySelector('.axis-mode'), axisModeLabels[axis?.mode_display] ?? '—', 'muted');
   }
 }
@@ -1037,12 +1046,16 @@ function axisFeedback(name) {
   return snapshot.target_mode === 'Sync' ? [virtual, snapshot.physical[name]] : [virtual];
 }
 
+function axisIdle(axis) {
+  return axis?.motion_idle === true && !axis.moving;
+}
+
 function axisInPp(name) {
   return axisFeedback(name).every(axis => axis?.mode_display === axisModeDisplays.pp);
 }
 
 function validPpTarget({name, position, speed}) {
-  return axisInPp(name) && axisFeedback(name).every(axis => axis.enabled && !axis.moving)
+  return axisInPp(name) && axisFeedback(name).every(axis => axis.enabled && axisIdle(axis))
     && Number.isFinite(position) && Number.isFinite(speed) && speed > 0;
 }
 

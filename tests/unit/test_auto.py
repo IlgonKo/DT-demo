@@ -37,6 +37,7 @@ class ProductionTest(unittest.IsolatedAsyncioTestCase):
         self.c.set_operator('HMI')
         self.pos = [0] * 6
         self.words = [0x8023] * 6
+        self.idle = [True] * 6
         self.di = {io: [True, False, True, False] for io in ('io0', 'io1')}
         self.do = {io: [False] * 4 for io in self.di}
         self.moves = []
@@ -59,6 +60,7 @@ class ProductionTest(unittest.IsolatedAsyncioTestCase):
             'command_authority': {'owned_by_this_client': True}, 'process_data_valid': valid,
             'actual_positions': self.pos, 'actual_velocities': [0]*6, 'statuswords': self.words,
             'mode_displays': [1]*6,
+            'motion_idle': self.idle,
             'io': {'devices': [{'id': io, 'modules': [
                 {'slot': 1, 'inputs': {'digital': self.di[io]}},
                 {'slot': 2, 'outputs': {'digital': self.do[io]}},
@@ -330,7 +332,7 @@ class ProductionTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.events[-1], 'disable')
         self.assertEqual(sum(self.c.auto.counts), 0)
 
-    async def test_sync_return_requires_continuous_pp_feedback_before_p1_and_load(self):
+    async def test_sync_return_requires_idle_and_pp_target_before_p1_and_load(self):
         self.pos[3] = 20
         self.feed()
         self.c.change_target_mode('Sync')
@@ -338,31 +340,61 @@ class ProductionTest(unittest.IsolatedAsyncioTestCase):
         await self.until(lambda: self.moves)
         self.assertEqual(self.moves[0]['axes'], [3, 0])
         self.finish_move()
-        with patch('orchestrator.operations.auto_controller.monotonic_ns') as clock:
-            async def sample(ms):
-                clock.return_value = ms * 1_000_000
-                await self.tick()
-                self.assertEqual(len(self.moves), 1)
-                self.assertNotIn(('io1', 1), self.events)
-                self.assertNotIn(('io0', 1), self.events)
 
-            await sample(0)
-            self.words[0] &= ~0x0400
-            await sample(80)
-            self.words[0] |= 0x0400
-            await sample(90)
-            self.words[3] |= 0x0100
-            await sample(150)
-            self.words[3] &= ~0x0100
-            await sample(160)
-            self.pos[0] = 0.021
-            await sample(230)
-            self.pos[0] = 0.020
-            await sample(240)
-            await sample(339)
-            clock.return_value = 340_000_000
-            await self.until(lambda: len(self.moves) == 2 and ('io0', 1) in self.events)
+        async def blocked():
+            await self.tick()
+            self.assertEqual(len(self.moves), 1)
+            self.assertNotIn(('io1', 1), self.events)
+            self.assertNotIn(('io0', 1), self.events)
+
+        self.idle[0] = False
+        await blocked()
+        await asyncio.sleep(.12)
+        await blocked()
+        self.idle[0], self.idle[3] = True, False
+        await blocked()
+        self.idle[3] = True
+        self.words[0] &= ~0x0400
+        await blocked()
+        self.words[0] |= 0x0400
+        self.words[3] |= 0x0100
+        await blocked()
+        self.words[3] &= ~0x0100
+        self.pos[0] = 0.021
+        await blocked()
+        self.pos[0] = 0.020
+        await self.tick()
         self.assertEqual(self.moves[1]['axes'], [3, 4, 0, 1])
+        self.assertIn(('io0', 1), self.events)
+
+    async def test_sync_p1_to_p2_waits_for_physical_x_after_b10(self):
+        data = dict(recipe('A', 'Loader1'), count=2)
+        data['points'][0]['position']['Z'] = 0
+        self.store.save(validate(Recipe, data))
+        self.c.change_target_mode('Sync')
+        self.start()
+        await self.first()
+        self.sensors()
+        self.finish_move()
+        self.idle[0] = False
+        await self.tick()
+        await asyncio.sleep(.12)
+        await self.tick()
+        self.assertEqual(len(self.moves), 1)
+        self.idle[0] = True
+        await self.until(lambda: len(self.moves) == 2)
+        self.assertEqual(self.moves[1]['positions'], [4, 5, 6, 4, 5, 6])
+
+    async def test_pp_idle_timeout_after_servo_on_does_not_start_load_or_move(self):
+        self.c.motion_timeouts = MotionTimeouts(pp=.15)
+        self.start()
+        await self.until(lambda: 'enable' in self.events)
+        self.idle[3] = False
+        await self.until(lambda: self.c.state == 'Fault' and not self.c.execution)
+        self.assertFalse(self.moves)
+        self.assertNotIn(('io1', 1), self.events)
+        self.assertIn('stop', self.events)
+        self.assertEqual(self.events[-1], 'disable')
 
     async def test_missing_target_reached_times_out_without_unload_or_p1(self):
         self.c.motion_timeouts = MotionTimeouts(pp=.35)

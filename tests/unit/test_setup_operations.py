@@ -29,7 +29,7 @@ class DeviceSetupTest(unittest.IsolatedAsyncioTestCase):
         if task:
             await asyncio.gather(task, return_exceptions=True)
 
-    def feed(self, *, virtual_x=0, physical_x=10, enabled=False, physical_word=0x23, virtual_x_mode=1,
+    def feed(self, *, virtual_x=0, physical_x=10, enabled=False, physical_word=0x23, virtual_x_mode=1, idle=True,
              reference_sensors=(True, False), reference_coils=(False, False), virtual_coils=(False, False)):
         stations = []
         for io, sensors, coils in [('virtual', (True, False), virtual_coils),
@@ -46,6 +46,7 @@ class DeviceSetupTest(unittest.IsolatedAsyncioTestCase):
             'actual_velocities': [0] * 6,
             'statuswords': [0x27 if enabled else 0x23, 0x23, 0x23, physical_word, 0x23, 0x23],
             'mode_displays': [virtual_x_mode, 1, 1, 1, 1, 1],
+            'motion_idle': [idle] + [True] * 5,
             'io': {'devices': stations},
         })
 
@@ -454,9 +455,9 @@ class DeviceSetupTest(unittest.IsolatedAsyncioTestCase):
         self.feed(enabled=True, virtual_x_mode=3, reference_coils=(True, False))
         await asyncio.sleep(0.11)
         self.assertFalse(moving.is_set())
-        self.feed(enabled=True, reference_coils=(True, False))
+        self.feed(enabled=True, idle=False, reference_coils=(True, False))
         await asyncio.sleep(0.01)
-        self.feed(enabled=True, reference_coils=(True, False))
+        self.feed(enabled=True, idle=False, reference_coils=(True, False))
         await asyncio.sleep(0.1)
         self.assertFalse(moving.is_set())
         self.feed(enabled=True, reference_coils=(True, False))

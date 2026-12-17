@@ -117,6 +117,17 @@ class SystemController:
                 issues.append(f'{target_label(side, name)} Homing 필요')
         if issues:
             raise CommandRejected(', '.join(issues))
+        self.require_idle(self.devices.axis_states(AXES, mode))
+
+    @staticmethod
+    def require_idle(states):
+        blocked = []
+        for (side, name), axis in states.items():
+            if not axis.idle:
+                cause = 'motion_idle 미확인' if axis.motion_idle is None else '새 지령 대기 중'
+                blocked.append(f'{target_label(side, name)} {cause}')
+        if blocked:
+            raise CommandRejected(', '.join(blocked))
 
     @property
     def loader_stop_confirmation(self):
@@ -528,6 +539,12 @@ class SystemController:
             raise CommandRejected('대상 축의 Servo를 모두 켜세요.')
         if action in {'axis_mode', 'pp'} and any(axis.moving for axis in states.values()):
             raise CommandRejected('대상 축의 정지를 확인하세요.')
+        if action in {'pp', 'jog', 'home'}:
+            self.require_idle(states)
+        elif action in {'axis_mode', 'pv'}:
+            # Already in PV, move_vel is a setpoint update, not a new mode request.
+            display = AXIS_MODE_DISPLAYS['pv' if action == 'pv' else data['axis_mode']]
+            self.require_idle({key: axis for key, axis in states.items() if axis.mode_display != display})
         if action == 'pp':
             wrong_mode = [target_label(side, name) for (side, name), axis in states.items()
                           if axis.mode_display != AXIS_MODE_DISPLAYS['pp']]

@@ -1,6 +1,6 @@
 # Device Manager 사양
 
-[Overall 사양](../architecture.md) · 기준일 2026-11-27
+[Overall 사양](../architecture.md) · 기준일 2026-12-17
 
 ## 장치 Registry와 매핑
 
@@ -29,6 +29,8 @@ Sync 전환 심사에는 Sync 운전 대상 전체의 실제·가상 매핑과 �
 Sync에서 전송한 지령이 전체 거절되거나 일부만 접수되거나 접수 여부가 불명이면 확인 가능한 결과와 사유를 대상별로 전달한다. 공통 Stop과 Fault 처리는 [System Controller](system-controller.md)가 담당한다.
 
 ## 피드백
+
+축별 `motion_idle`은 Motion Server의 Axis Index로 실제·가상 논리 축에 매핑한다. 필드가 없거나 길이가 틀리면 모든 축을 미확인으로, 개별 값이 boolean이 아니면 해당 축을 미확인으로 처리한다. 무효 피드백이나 단절 후 이전 값을 재사용하지 않는다. 새 모션 준비에는 `motion_idle=true`와 B8=0이 필요하다. 공통 Stop의 물리적 정지 확인은 기존 조건을 유지한다.
 
 Motion Server Interface에서 전달받은 실제·가상 축과 I/O 피드백을 각각 보관해 읽기 전용 Snapshot으로 제공한다. 운전 모듈은 이를 사용해 동작 완료를 판단한다. System Controller는 공통 Stop의 정지를, Recipe Manager는 티칭 좌표를, HMI Interface와 Omniverse Interface는 각 소비자에 필요한 표시 상태를 확인한다.
 
@@ -81,7 +83,7 @@ System Controller의 승인에 따라 Device Manager가 절차를 실행하고, 
 
 1. 실제 기준 장치의 정지를 확인한 뒤 축 위치와 Loader 양단 센서를 읽는다. 실제 Loader는 HMI·Sync 전환과 같은 기준으로 정지를 판단한다. 두 DO가 모두 OFF이거나 DO 하나만 ON이고 같은 방향의 DI만 ON이면 정지로 판정한다.
 2. 실제 Loader의 양단 센서가 모두 OFF이면 초기 끝단 복귀를 요청하고 센서를 확인한다. 명시적 Alignment의 이 단계는 DT에서도 허용한다.
-3. 대상 가상축의 Servo On을 확인한 뒤 PP 모드를 요청한다. 새 피드백에서 PP Mode Display와 정지를 확인한 뒤 100 ms를 기다린다. 대기 후 새 피드백으로 PP·Servo On·정지를 확인하고, 실제축 위치를 목표로 `move_abs`를 요청한다. 실제 Loader 상태에 맞춰 가상 Loader에 I/O 지령을 보낸다.
+3. 실제·가상 축의 motion_idle을 확인하고 정렬을 시작한다. 이동할 가상축의 Servo On·정지·motion_idle 확인 후 PP 모드를 요청한다. 새 피드백에서 PP·Servo On·정지·motion_idle을 확인하면 실제축 위치를 목표로 `move_abs`를 요청한다. 이동 후 위치 오차와 정지·motion_idle을 함께 확인한다. 실제 Loader 상태에 맞춰 가상 Loader에 I/O 지령을 보낸다.
 4. 가상축의 위치 도달·정지와 Loader 센서 일치를 확인한다. HMI와 Pendant 모두 Servo On인 가상축에 Off를 요청하고 가상축 전체의 Servo Off·정지를 새 피드백으로 확인한 뒤 완료한다. 완료 또는 실패와 실패 사유를 System Controller에 보고한다.
 
 DT에서 실제 Loader 초기 복귀 중 공통 Stop을 받으면 복귀를 중단하고 실제 Loader의 Stop을 실행한다. 이 경우 정렬 작업을 실패로 종료해 사유를 보고하고, 실제 Loader의 정지 여부도 System Controller에 전달할 피드백에 포함한다.

@@ -1,6 +1,6 @@
 # Auto Controller 사양
 
-[Overall 사양](../architecture.md) · 기준일 2026-12-16
+[Overall 사양](../architecture.md) · 기준일 2026-12-17
 
 ## 실행 목록과 시작 조건
 
@@ -26,7 +26,7 @@ HMI와 Pendant 모두 Auto Start를 접수하면 L2와 무관하게 현재 운�
 
 ## PP 완료 판정
 
-자동 초기·최종 복귀, Recipe 전환과 각 포인트 이동에서 PP 지령 후 새 피드백을 사용한다. 지령을 받은 모든 축이 Statusword B8=0, B10=1, 목표 위치 오차 ±0.020 mm 이내를 **100 ms 이상 연속** 충족한 뒤 다음 단계로 넘어간다. DT는 가상축, Sync는 실제·가상축을 함께 확인한다. 한 축이라도 조건을 벗어나면 유지시간을 처음부터 다시 잰다. 이 시간은 기존 PP 제한 시간에 포함한다.
+자동 초기·최종 복귀, Recipe 전환과 각 포인트 이동에서 PP 지령 후 새 피드백을 사용한다. 지령을 받은 모든 축이 **motion_idle=true, Statusword B8=0, B10=1, 목표 위치 오차 ±0.020 mm 이내**를 동시에 충족한 뒤 다음 단계로 넘어간다. DT는 가상축, Sync는 실제·가상축을 함께 확인한다. 정지 관측과 직전 지령의 종료 확인은 Motion Server(TD-059)가 담당한다. DT Demo는 추가 유지시간을 두지 않는다. 준비 및 완료 확인에는 기존 PP 제한 시간을 적용한다.
 
 이미 목표에 정지해 PP를 생략한 축에는 새 B10을 요구하지 않는다. 초기 복귀 중 Z축을 이동했다면 Z축만 위 조건을 충족해도 두 Loader를 Unload할 수 있다. P1 X·Y 이동과 Load는 전체 초기 복귀 및 Unload 확인 후 병렬로 시작한다. 공통 Stop 판정은 그대로 유지한다.
 
@@ -52,7 +52,7 @@ P1 X·Y 도달·정지와 Load 끝단이 모두 확인될 때까지 Z를 클리�
 
 전체 초기 복귀는 세 축의 초기 위치 도달·정지와 두 Loader의 Unload 끝단이 모두 확인되면 완료된다. 최초 PCB Loading과 최종 정상 종료는 각각 이 확인을 거친다.
 
-Cycle Preparation 단계에서 초기 위치를 확인하고, 필요하면 갠트리·Loader를 복귀시킨다. 초기 위치 불일치는 준비 이동으로 처리한다. 준비 중 Running을 유지한다. 준비 실패·타임아웃은 System Controller에 보고하고 실행을 중단한다. 축별 초기 좌표값은 Auto Setup에서 지정한다. 저장 전에는 Auto Start를 거절한다. 1차 구현에서는 수동 PP와 같은 축별 위치 오차 ±0.02 mm 이내와 이동 비트 B8=0을 함께 확인한다. PP 전환 확인 후 100 ms를 기다리고 새 피드백으로 PP·Servo On·정지를 확인한다. 실제 장비에서 Z축 클리어 허용오차를 별도 검증한다.
+Auto Setup을 저장하고 전체 운전 대상의 정지와 motion_idle을 확인해야 Auto Start를 허용한다. 준비 중에는 Running을 유지한다. Servo On 후 모드 전환 전에 준비 상태를 확인하고, 전환 후 새 피드백에서 PP·Servo On·정지·motion_idle을 확인한다. P1 병렬 구간 진입 전에도 전체 축의 준비 상태를 확인한다. 준비 실패·시간 초과는 System Controller에 보고하고 실행을 중단한다. 실제 장비에서 Z축 클리어 허용오차를 별도 검증한다.
 
 이동과 Loader에는 각각 기존 `DT_PP_SECONDS`와 `DT_LOADER_SECONDS`를 적용한다. 각 동작의 제한 시간은 독립적이다. Load 또는 Unload 도중 Z축 클리어가 풀리거나 작업 중 Load 끝단이 사라지면 후속 지령을 취소하고 공통 Stop과 Fault 처리를 요청한다.
 

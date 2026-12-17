@@ -1,6 +1,5 @@
 """One Auto Start owns all movement, including overlapped Recipe boundaries."""
 import asyncio
-from time import monotonic_ns
 
 from orchestrator.devices.device_manager import AXES
 from orchestrator.operations.recipe_manager import check_positions
@@ -10,7 +9,6 @@ Z = ('Z',)
 LOADERS = ('Loader1', 'Loader2')
 POSITION_TOLERANCE_MM = 0.02
 PP_TARGET_REACHED = 1 << 10
-PP_SETTLE_NS = 100_000_000
 
 
 async def parallel(*operations):
@@ -90,11 +88,10 @@ class AutoController:
             await self.wait(AXES, lambda states: all(a.enabled and not a.moving for a in states.values()))
         self.phase = 'PP 전환 확인'
         async with asyncio.timeout(self.timeouts.pp):
+            await self.wait_idle(AXES)
             await self.system.manual.set_axis_mode(AXES, self.mode, 'pp')
-            # Allow the same post-PP settling interval as State Alignment.
-            await asyncio.sleep(0.1)
             await self.wait(AXES, lambda states: all(
-                a.enabled and not a.moving and a.mode_display == 1 for a in states.values()))
+                a.enabled and a.idle and a.mode_display == 1 for a in states.values()))
         self.running = True
         self.guard()
 
@@ -112,28 +109,20 @@ class AutoController:
         return all(a and not a.moving and abs(a.position - getattr(motion.position, name)) <= POSITION_TOLERANCE_MM
                    for (_, name), a in self.devices.axis_states(names, self.mode).items())
 
+    async def wait_idle(self, names):
+        def ready(states):
+            return all(axis and axis.idle for axis in states.values())
+
+        if not ready(self.devices.axis_states(names, self.mode)):
+            await self.wait(names, ready)
+
     async def wait_pp(self, names, commanded, motion):
-        since = None
-        version = self.devices.version
-
-        def settled(states):
-            nonlocal since, version
-            # A missed update may have interrupted the hold. Never count it as stable.
-            if self.devices.version != version + 1:
-                since = None
-            version = self.devices.version
-            if not self.arrived(names, motion) or any(
-                not axis.statusword & PP_TARGET_REACHED
-                for (_, name), axis in states.items() if name in commanded
-            ):
-                since = None
-                return False
-            now = monotonic_ns()
-            if since is None:
-                since = now
-            return now - since >= PP_SETTLE_NS
-
-        await self.wait(names, settled)
+        # The server owns the standstill window and prior PP reservation.
+        # Only axes actually commanded in this step need a target-reached bit.
+        await self.wait(names, lambda states: all(
+            axis.idle and abs(axis.position - getattr(motion.position, name)) <= POSITION_TOLERANCE_MM
+            and (name not in commanded or axis.statusword & PP_TARGET_REACHED)
+            for (_, name), axis in states.items()))
 
     def endpoint(self, name, direction):
         return all((state := self.devices.loaders.get(t)) and state.endpoint == direction and state.stopped
@@ -161,11 +150,13 @@ class AutoController:
 
     async def move(self, names, motion):
         self.guard()
-        pending = tuple(name for name in names if not self.arrived((name,), motion))
-        if not pending:
-            return
-        targets = self.devices.axis_targets(pending, self.mode)
         async with asyncio.timeout(self.timeouts.pp):
+            await self.wait_idle(names)
+            self.guard()
+            pending = tuple(name for name in names if not self.arrived((name,), motion))
+            if not pending:
+                return
+            targets = self.devices.axis_targets(pending, self.mode)
             await self.devices.command_axis_group(
                 'move_abs', targets,
                 positions=[getattr(motion.position, t.name) for t in targets],
@@ -227,6 +218,9 @@ class AutoController:
 
     async def enter(self, recipe):
         self.clear_required = True
+        # Gate both branches before issuing either P1 or Load.
+        async with asyncio.timeout(self.timeouts.pp):
+            await self.wait_idle(AXES)
         self.guard()
         if not all(self.endpoint(n, 'initial') for n in LOADERS):
             raise RuntimeError('두 Loader의 Unload를 확인하세요.')

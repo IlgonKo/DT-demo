@@ -368,7 +368,7 @@ Recipe는 한 건당 JSON 파일 하나로 저장하며 저장 개수에 별도 
 4. 완료 확인 후 해당 점의 Dwell을 시작하고 종료 후 다음 점으로 진행한다.
 5. 마지막 사용 포인트의 이동·대기가 끝나면 상위 Sequence에 완료 결과를 반환한다. Loader 단계나 다음 Recipe 또는 반복이 남아 있으면 Running을 유지한다.
 
-먼저 도착한 축은 나머지 대상 축의 완료를 기다린다. 1차 구현은 PP 이동별 제한 시간과 수동 PP의 위치 허용오차 ±0.02 mm 및 B8=0 정지 기준을 사용한다. 이동·대기 중 이상·timeout은 기존 Fault 처리로 연결한다.
+먼저 도착한 축은 나머지 대상 축의 완료를 기다린다. Auto PP 지령을 받은 축은 새 피드백에서 위치 오차 ±0.020 mm 이내, B8=0, B10=1과 Motion Server의 `motion_idle=true`를 모두 확인한다. Sync에서는 실제·가상 양쪽에 적용한다. 이동·대기 중 이상이나 제한 시간 초과는 기존 Fault 처리로 연결한다.
 
 ## 8. Auto Control 및 공정 Sequence
 
@@ -494,7 +494,7 @@ HMI Device Setup에서 X·Y·Z 중 하나를 선택한다. Device Manager는 정
 | 1 | 실제 기준 장치 정지 확인, 축 현재 위치·Loader 센서 조회 | 정렬 기준 상태 확인 |
 | 2 | 실제 Loader 양단 센서 OFF이면 실제 Loader 초기 복귀 | 초기 끝단 센서 확인 |
 | 3 | 이동할 가상 축 Servo On 수행 | Enable 결과 확인 |
-| 4 | 가상 축의 PP 전환·정지 피드백 확인 후 100 ms 대기. 새 피드백으로 PP·Servo On·정지를 재확인한 뒤 실제 위치를 목표로 `move_abs` 요청. 실제 Loader 상태에 맞춰 가상 I/O 지령 | 대상 도달·정지·센서 일치 확인 |
+| 4 | 가상 축의 PP 전환 후 새 피드백으로 PP·Servo On·정지·`motion_idle=true`를 확인한 뒤 실제 위치를 목표로 `move_abs` 요청. 실제 Loader 상태에 맞춰 가상 I/O 지령 | 대상 도달·정지·motion_idle·센서 일치 확인 |
 | 5 | HMI와 Pendant 모두 Servo On인 가상축에 Servo Off 요청 | 가상축 전체의 Servo Off·정지 확인 후 정렬 결과 표시 |
 
 정렬 시작 시 실제 Loader는 일반 정지 기준을 적용한다. 두 DO가 모두 OFF이거나 DO 하나만 ON이고 같은 방향의 DI만 ON이면 정렬을 시작할 수 있다.

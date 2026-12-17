@@ -1,6 +1,6 @@
 # HMI Interface 사양
 
-[Overall 사양](../architecture.md) · 기준일 2026-12-16
+[Overall 사양](../architecture.md) · 기준일 2026-12-17
 
 ## 웹 명령
 
@@ -38,6 +38,8 @@ Ready에서도 정지한 매핑 축에 Warning이 있고 Motion Server 제어권
 - 갱신 중단 시 마지막 값과 수신 시각을 표시하고 일반 운전 명령을 차단한다. HTTP 요청이 가능하면 공통 Stop과 전체 Servo Off(Disable)를 보낼 수 있고 System Controller가 접수 여부를 판단한다. 최신 Snapshot을 다시 받아 현재 상태를 기준으로 조작 가능 여부를 갱신한다.
 
 ## 화면과 조작
+
+Manual Control에서 정지한 축의 `motion_idle`이 false이면 **정지 · 준비 중**, 누락되거나 잘못된 값이면 **지령 상태 미확인**으로 표시한다. Device Setup은 정지 표시와 Motion Idle / Motion Busy를 구분한다. 해당 축의 Jog·Home·PP 및 필요한 모드 전환과 전체 축이 필요한 Auto Start를 준비 상태에 따라 제한한다. 누르고 있는 Jog 해제와 공통 Stop은 계속 사용할 수 있다.
 
 Galaxy Tab S8 Ultra(2960×1848) 가로 화면을 기준으로 하나의 반응형 HMI를 사용한다. 고정 프레임은 상단 상태·모드·화면 탐색과 하단 공통 조작으로 구성한다. 중앙 작업 화면에 따라 고정 프레임의 조작 위치는 달라지지 않는다.
 

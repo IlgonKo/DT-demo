@@ -52,7 +52,7 @@ class SyncRoutingTest(unittest.IsolatedAsyncioTestCase):
             await asyncio.gather(task, return_exceptions=True)
 
     def feed(self, *, positions=None, statuswords=None, mode_displays=None, valid=True, authority=True,
-             server_fault=None, runtime_state='normal'):
+             server_fault=None, runtime_state='normal', idle=(True,) * 6):
         health = {'initialized': runtime_state != 'initialization_error', 'runtime_state': runtime_state}
         if server_fault:
             health |= {'diagnostic_level': 'fault', 'representative_diagnostic': {'title': server_fault}}
@@ -63,6 +63,7 @@ class SyncRoutingTest(unittest.IsolatedAsyncioTestCase):
             'actual_positions': [0] * 6 if positions is None else positions,
             'actual_velocities': [0] * 6,
             'statuswords': [0x27] * 6 if statuswords is None else statuswords,
+            **({'motion_idle': idle} if idle is not None else {}),
             'mode_displays': [1] * 6 if mode_displays is None else mode_displays,
         })
 
@@ -480,6 +481,38 @@ class SyncRoutingTest(unittest.IsolatedAsyncioTestCase):
             call('system/axis/home', axis=2), call('system/axes/stop', axes=[2, 0, 1, 5, 3, 4]),
         ])
 
+    async def test_motion_idle_maps_by_index_and_rejects_sync_as_a_group(self):
+        self.controller.change_target_mode('Sync')
+        self.feed(idle=[True] * 5 + [False])
+        snapshot = self.controller.snapshot()
+        self.assertIs(snapshot['virtual']['X']['motion_idle'], True)
+        self.assertIs(snapshot['physical']['X']['motion_idle'], False)
+        self.assertIs(snapshot['physical']['Y']['motion_idle'], True)
+        for action, args in [('pp', {'positions': {'X': 1, 'Y': 2}}), ('jog', {'direction': 'positive'}),
+                             ('home', {}), ('axis_mode', {'axes': ('X',), 'axis_mode': 'pv'})]:
+            with self.assertRaisesRegex(CommandRejected, '실제 X'):
+                self.controller.dispatch(action, **args)
+        self.devices.motion.request.assert_not_awaited()
+        self.controller.dispatch('pp', positions={'Y': 1})
+        await self.wait_for_request('system/axes/move_abs')
+        self.assertEqual(self.devices.motion.request.await_args.kwargs['axes'], [0, 3])
+
+    async def test_missing_or_malformed_idle_never_reuses_true_or_blocks_stop(self):
+        for idle in (None, [], [True] * 5, [True] * 7, [True, True, 1, True, True, True]):
+            self.feed()
+            self.feed(idle=idle)
+            self.assertIsNone(self.controller.snapshot()['virtual']['X']['motion_idle'])
+            with self.assertRaisesRegex(CommandRejected, 'motion_idle'):
+                self.controller.dispatch('pp', positions={'X': 1})
+        self.devices.motion.request.assert_not_awaited()
+        self.controller.dispatch('stop')
+        await self.wait_for_request('system/axes/stop')
+        self.feed(idle=[False] * 6)
+        await self.controller.task
+        self.assertEqual(self.controller.state, 'Ready')
+        self.feed(valid=False)
+        self.assertIsNone(self.controller.snapshot()['virtual']['X'])
+
     async def test_pp_uses_same_targets_and_waits_for_both_sides(self):
         self.controller.change_target_mode('Sync')
         self.controller.dispatch('pp', positions={'X': 5, 'Z': 7})
@@ -488,6 +521,9 @@ class SyncRoutingTest(unittest.IsolatedAsyncioTestCase):
             'system/axes/move_abs', axes=[2, 1, 5, 4], positions=[5, 7, 5, 7], profile_velocity=5.0,
         )
         self.feed(positions=[0, 7, 5, 0, 0, 0])
+        self.assertEqual(self.controller.state, 'Running')
+        self.feed(positions=[0, 7, 5, 0, 7, 5], idle=[True] * 5 + [False])
+        await asyncio.sleep(0)
         self.assertEqual(self.controller.state, 'Running')
         self.feed(positions=[0, 7, 5, 0, 7, 5])
         await self.controller.task
@@ -668,7 +704,11 @@ class SyncRoutingTest(unittest.IsolatedAsyncioTestCase):
         controller.change_source('Pendant')
         controller.change_pendant(mode='Multi', source='Pendant')
         controller.pv_limits = dict.fromkeys(('X', 'Y', 'Z'), AxisLimits(-100, 100, 80, 1000))
-        self.feed(mode_displays=[3, 3, 1, 3, 1, 3])
+        self.feed(mode_displays=[3, 3, 1, 3, 1, 3], idle=[True] * 4 + [False, True])
+        with self.assertRaisesRegex(CommandRejected, '실제 Z'):
+            controller.dispatch('pv', 'Pendant', inputs={'X': 1, 'Y': 0, 'Z': 0})
+        server.assert_not_awaited()
+        self.feed(mode_displays=[3, 3, 1, 3, 1, 3], idle=[False, False, True, False, True, False])
 
         async def strict_server(command, **fields):
             if command == 'system/axes/move_vel' and any(
@@ -764,9 +804,9 @@ class SyncRoutingTest(unittest.IsolatedAsyncioTestCase):
 
         sample()
         sample((0.0, 1.0, 0.0))
-        self.feed(statuswords=moving, mode_displays=pv_displays)
+        self.feed(statuswords=moving, mode_displays=pv_displays, idle=[False] * 6)
         await wait_for_velocities(2)
-        self.feed(statuswords=moving, mode_displays=pv_displays)
+        self.feed(statuswords=moving, mode_displays=pv_displays, idle=[False] * 6)
         await wait_for_velocities(3)
         self.assertIs(controller.execution, execution)
 

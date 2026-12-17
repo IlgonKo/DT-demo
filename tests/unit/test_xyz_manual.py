@@ -72,8 +72,10 @@ class AxisGroupTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(names, ('X', 'Z'))
         self.assertFalse(complete({('virtual', 'X'): AxisState(5, 0, 0),
                                    ('virtual', 'Z'): AxisState(7, 1, 0x100)}))
-        self.assertTrue(complete({('virtual', 'X'): AxisState(5, 0, 0),
-                                  ('virtual', 'Z'): AxisState(7, 0, 0)}))
+        self.assertFalse(complete({('virtual', 'X'): AxisState(5, 0, 0, motion_idle=True),
+                                   ('virtual', 'Z'): AxisState(7, 0, 0, motion_idle=False)}))
+        self.assertTrue(complete({('virtual', 'X'): AxisState(5, 0, 0, motion_idle=True),
+                                  ('virtual', 'Z'): AxisState(7, 0, 0, motion_idle=True)}))
 
     async def test_pv_sends_zero_when_one_axis_returns_to_neutral(self):
         devices = DeviceManager({'X': 0, 'Y': 1})

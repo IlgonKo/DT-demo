@@ -218,8 +218,10 @@ const productionUI = (() => {
       row.querySelector('span').textContent = a.recipes[a.rows[i]] ?? '—';
       row.querySelector('b').textContent = a.counts[i] + '회';
     });
+    const waiting = ready && auto ? axes.filter(name => !axisFeedback(name).every(axisIdle)) : [];
     const blocker = !auto ? '상단 운전 방식에서 Auto를 선택하세요.' : !a.setup ? 'Device Setup에서 Auto Setup을 저장하세요.' :
-      !a.rows.some(Boolean) ? '실행할 Recipe를 선택하세요.' : !s.authority ? 'Motion Server 제어권이 필요합니다.' : '';
+      !a.rows.some(Boolean) ? '실행할 Recipe를 선택하세요.' : !s.authority ? 'Motion Server 제어권이 필요합니다.' :
+      waiting.length ? waiting.join('·') + '축의 새 지령 준비를 확인하세요.' : '';
     el('auto-blocker').textContent = blocker;
     el('auto-blocker').classList.toggle('attention', auto && !!blocker);
     el('auto-start').disabled = !ready || !!blocker;

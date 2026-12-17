@@ -149,7 +149,7 @@ class ManualController:
                 **speed_fields,
             )
             await wait(lambda states: all(
-                not axis.moving and abs(axis.position - positions[name]) <= 0.02
+                axis.idle and abs(axis.position - positions[name]) <= 0.02
                 for (_, name), axis in states.items()
             ))
         elif action == 'loader':
@@ -199,6 +199,10 @@ class ManualController:
                                      after=after, target_mode=target_mode)
 
     async def home_axis(self, target, mode):
+        # Sync Home is sequential. Recheck this axis after the other side finishes.
+        if not self.devices.axis_feedback[target.side][target.name].idle:
+            await self.wait_feedback((target.name,), lambda states: states[target.side, target.name].idle,
+                                     target_mode=mode)
         await self.devices.axis_command('home', target,
                                         timeout=max(self.devices.command_timeout, HOMING_START_RESPONSE_SECONDS))
         await asyncio.sleep(HOMING_FIRST_CHECK_SECONDS)

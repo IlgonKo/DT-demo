@@ -1,8 +1,10 @@
 # Manual Controller 사양
 
-[Overall 사양](../architecture.md) · 기준일 2026-12-16
+[Overall 사양](../architecture.md) · 기준일 2026-12-17
 
 ## 실행 책임
+
+PP·Jog 시작·Home은 요청 대상 전부, PP/PV 전환은 실제로 전환할 축의 B8=0과 `motion_idle=true`를 확인한다. 한 대상이라도 미확인 또는 준비 중이면 일부 축에 먼저 보내지 않고 전체를 거절한다. Sync Home은 각 대상의 차례에 다시 확인한다. 수동 PP는 새 피드백에서 목표 오차 ±0.020 mm 이내와 B8=0, motion_idle을 함께 확인한다. 이미 PV인 축의 속도 갱신과 중립 0속도, Stop, Servo Off, Fault Reset은 motion_idle로 차단하지 않는다.
 
 System Controller가 승인한 수동 동작을 실행하고, 논리 장치 대상으로 Device Manager에 지령을 전달한다. 일반 수동 지령은 Manual 운전 모드와 선택된 수동 조작 소스의 조건을 적용한다. HMI와 Pendant는 서로 다른 입력 방식을 공통 명령으로 전달한다.
 

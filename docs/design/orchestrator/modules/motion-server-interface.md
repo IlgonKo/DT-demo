@@ -1,6 +1,12 @@
 # Motion Server Interface 사양
 
-[Overall 사양](../architecture.md) · 기준일 2026-11-27
+[Overall 사양](../architecture.md) · 기준일 2026-12-17
+
+## 축별 motion_idle · Motion Server TD-059
+
+DT Demo는 `system/feedback.motion_idle`을 주기 피드백에서 읽는다. 축 순서와 배열 길이는 `statuswords`와 같고 각 값은 boolean이다. 단축 및 다축 상태 조회의 `data.motion_idle`은 각각 단일 값과 배열이다. DT Demo는 준비 확인을 위한 추가 조회를 보내지 않는다.
+
+`true`는 서버의 정지 관측이 끝났고 새 동작을 막는 이전 모션이 없다는 의미다. 제어권, Servo On, Fault, 모드와 목표 도달은 별도로 판단한다. 수신 이후 상태가 바뀔 수 있으므로 서버의 거절은 기존 실패 절차로 처리한다. 먼저 TD-059 지원 Motion Server를 배포하고 주기 피드백을 확인한 뒤 DT Demo를 갱신한다.
 
 ## 경계와 TCP 계약
 

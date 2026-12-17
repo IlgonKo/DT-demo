@@ -1,4 +1,3 @@
-import asyncio
 import math
 import struct
 from dataclasses import dataclass, field
@@ -24,7 +23,6 @@ UINT32_MAX = (1 << 32) - 1
 # Convert drive user units to the millimetres or degrees used by the Motion Server API.
 DRIVE_UNITS_PER_API_UNIT = {0x0100: 0.001, 0x1000: math.pi / 180, 0x4100: 1.0, 0xB400: 1 / 360}
 ALIGNMENT_TOLERANCE_MM = 0.02
-ALIGNMENT_PP_SETTLE_SECONDS = 0.1
 PARAMETER_KEYS = frozenset(entry[0] for entry in PAIRING_OBJECTS)
 
 
@@ -89,6 +87,8 @@ class DeviceSetupOperations:
             axis = self.devices.axis_feedback[target_side].get(target_name)
             if axis is None or axis.moving or axis.fault:
                 issues.append(f'{target_label(target_side, target_name)} 피드백·정지·Fault 상태를 확인하세요.')
+            elif alignment and not axis.idle:
+                issues.append(f'{target_label(target_side, target_name)} 정렬 전 motion_idle 확인 필요')
         for target in loaders:
             loader = self.devices.loaders.get(target)
             if not loader or loader.conflicting or not self.devices.loader_mappings[target].endpoint_hold_verified:
@@ -356,21 +356,19 @@ class DeviceSetupOperations:
         if moving_targets:
             def ready_in_pp(states):
                 return all(axis.mode_display == AXIS_MODE_DISPLAYS['pp'] and axis.enabled
-                           and not axis.moving and not axis.fault for axis in states.values())
+                           and axis.idle and not axis.fault for axis in states.values())
 
             progress('가상 축 Servo On 및 PP 정렬')
             await self.devices.command_axis_group('enable', moving_targets)
-            await self.wait_feedback(names, lambda states: all(axis.enabled for axis in states.values()))
+            await self.wait_feedback(names, lambda states: all(axis.enabled and axis.idle for axis in states.values()))
             await self.devices.set_modes(moving_targets, 'pp')
             progress('가상 축 PP 전환 및 정지 확인')
-            await self.wait_feedback(names, ready_in_pp)
-            await asyncio.sleep(ALIGNMENT_PP_SETTLE_SECONDS)
             await self.wait_feedback(names, ready_in_pp)
             progress('가상 축 위치 정렬')
             await self.devices.command_axis_group('move_abs', moving_targets,
                                                   positions=[positions[name] for name in names], profile_velocity=5.0)
             await self.wait_feedback(names, lambda states: all(
-                not axis.moving and abs(axis.position - positions[name]) <= ALIGNMENT_TOLERANCE_MM
+                axis.idle and abs(axis.position - positions[name]) <= ALIGNMENT_TOLERANCE_MM
                 for (_, name), axis in states.items()))
 
         for name, direction in directions.items():
