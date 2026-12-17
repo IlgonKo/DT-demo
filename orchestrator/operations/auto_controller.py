@@ -1,10 +1,9 @@
-"""One Auto Start owns all movement, including overlapped Recipe boundaries."""
+"""One Auto Start owns all movement across Recipe boundaries."""
 import asyncio
 
 from orchestrator.devices.device_manager import AXES
 from orchestrator.operations.recipe_manager import check_positions
 
-XY = AXES[:2]
 Z = ('Z',)
 LOADERS = ('Loader1', 'Loader2')
 POSITION_TOLERANCE_MM = 0.02
@@ -32,7 +31,7 @@ class AutoController:
         self.phase = '대기'
         self.active = None
         self.point = None
-        self.clear_required = False
+        self.loader_phase = False
         self.loaded = None
         self.running = False
 
@@ -75,7 +74,8 @@ class AutoController:
         except TimeoutError as exc:
             raise RuntimeError(f'Auto {self.phase} 시간 초과') from exc
         finally:
-            self.running = self.clear_required = False
+            self.running = False
+            self.loader_phase = False
             self.loaded = self.active = self.point = None
 
     async def prepare(self):
@@ -134,12 +134,10 @@ class AutoController:
         if any(not a or not a.enabled or a.mode_display != 1 or not a.statusword & 0x8000
                for a in self.devices.axis_states(AXES, self.mode).values()):
             return 'Auto 축 Servo On·PP·Homing 상태 이탈'
-        if self.clear_required and not self.arrived(Z, self.setup):
-            return 'Loader 동작 중 Z축 클리어 이탈'
+        if self.loader_phase and any(a.moving for a in self.devices.axis_states(Z, self.mode).values()):
+            return 'Loader 동작 중 Z축 이동 감지'
         if self.loaded and not self.endpoint(self.loaded, 'opposite'):
             return f'{self.loaded} Load 끝단 이탈'
-        if self.loaded and any(not self.endpoint(name, 'initial') for name in LOADERS if name != self.loaded):
-            return '비선택 Loader Unload 끝단 이탈'
         return None
 
     def guard(self):
@@ -168,11 +166,8 @@ class AutoController:
             commanded = []
             for target in self.devices.loader_targets(self.mode, (name,)):
                 self.guard()
-                if not self.clear_required:
-                    raise RuntimeError('Z축 클리어 미확인')
-                if direction == 'opposite' and any(not self.endpoint(other, 'initial')
-                                                   for other in LOADERS if other != name):
-                    raise RuntimeError('다른 Loader의 Unload 미확인')
+                if not self.loader_phase:
+                    raise RuntimeError('Loader 동작 단계가 아닙니다.')
                 state = self.devices.loaders[target]
                 if state.endpoint == direction and state.stopped:
                     continue
@@ -192,58 +187,50 @@ class AutoController:
             if z_moving_home:
                 async with asyncio.timeout(self.timeouts.pp):
                     await self.wait_pp(Z, Z, self.setup)
-            self.clear_required = True
+            self.loader_phase = True
             await parallel(*(self.loader(name, 'initial') for name in LOADERS))
 
         await parallel(self.move(AXES, self.setup), unload())
         self.guard()
         if not self.arrived(AXES, self.setup) or not all(self.endpoint(n, 'initial') for n in LOADERS):
             raise RuntimeError('전체 초기 복귀 미확인')
-        self.clear_required = False
+        self.loader_phase = False
 
     async def transition(self):
-        self.phase = 'Z축 클리어 복귀'
-        await self.move(Z, self.setup)
-        self.clear_required = True
+        # No axis move between the last Dwell and the next Recipe's Load.
+        self.loader_phase = True
+        self.guard()
         self.phase = '이전 Loader Unload'
         previous, self.loaded = self.loaded, None
         await self.loader(previous, 'initial')
         self.guard()
-        if not all(self.endpoint(n, 'initial') for n in LOADERS):
-            raise RuntimeError('두 Loader의 Unload 미확인')
+        if not self.endpoint(previous, 'initial'):
+            raise RuntimeError(f'{previous} Unload 미확인')
         self.counts[self.active] += 1
         if self.setup.recipe_delay_s:
             self.phase = 'Recipe 간 대기'
             await asyncio.sleep(self.setup.recipe_delay_s)
 
     async def enter(self, recipe):
-        self.clear_required = True
-        # Gate both branches before issuing either P1 or Load.
+        self.loader_phase = True
+        self.phase = 'Load 준비'
         async with asyncio.timeout(self.timeouts.pp):
             await self.wait_idle(AXES)
         self.guard()
-        if not all(self.endpoint(n, 'initial') for n in LOADERS):
-            raise RuntimeError('두 Loader의 Unload를 확인하세요.')
-        self.point = 1
-        self.phase = 'P1 X·Y 이동 / Load'
-        first = recipe.points[0].motion(recipe.speeds)
-
-        async def load():
-            await self.loader(recipe.loader, 'opposite')
-            self.loaded = recipe.loader
-
-        await parallel(self.move(XY, first), load())
+        if not (self.endpoint(recipe.loader, 'initial') or self.endpoint(recipe.loader, 'opposite')):
+            raise RuntimeError(f'{recipe.loader} 끝단 및 정지를 확인하세요.')
+        self.phase = f'{recipe.loader} Load'
+        await self.loader(recipe.loader, 'opposite')
+        self.loaded = recipe.loader
         self.guard()
-        if not self.arrived(XY, first):
-            raise RuntimeError('P1 X·Y 도달 미확인')
-        self.clear_required = False
+        self.loader_phase = False
 
     async def path(self, recipe):
         for i, point in enumerate(recipe.points[:recipe.count], 1):
             self.point = i
-            self.phase = 'P1 Z 이동' if i == 1 else f'P{i} 이동'
+            self.phase = f'P{i} 이동'
             motion = point.motion(recipe.speeds)
-            await self.move(Z if i == 1 else AXES, motion)
+            await self.move(AXES, motion)
             self.guard()
             if not self.arrived(AXES, motion):
                 raise RuntimeError(f'P{i} 도달 미확인')

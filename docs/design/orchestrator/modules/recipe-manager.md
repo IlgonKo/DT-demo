@@ -1,6 +1,6 @@
 # Recipe Manager 사양
 
-[Overall 사양](../architecture.md) · 기준일 2026-12-16
+[Overall 사양](../architecture.md) · 기준일 2026-12-17
 
 ## 저장 구조와 편집 정책
 
@@ -11,7 +11,7 @@ Recipe는 한 건당 JSON 파일 하나로 저장하며 저장 개수에 별도 
 | 데이터 | 형식·의미 |
 |---|---|
 | 기본 정보 | Recipe 이름과 설명 |
-| 대상 Loader | Recipe 전체에 Loader1·Loader2 중 하나를 지정한다. 포인트별 Loader 위치는 저장하지 않는다. P1의 축별 속도는 X·Y 병렬 이동과 후속 Z 이동에 각각 사용한다. |
+| 대상 Loader | Recipe 전체에 Loader1·Loader2 중 하나를 지정한다. 포인트별 Loader 위치는 저장하지 않는다. 지정 Loader의 Load 완료 후 P1도 나머지 점과 같이 축별 PP 속도로 X·Y·Z를 함께 이동한다. |
 | 장치 참조 | X·Y·Z 등 논리 장치 이름 |
 | 경유점 | P1~P10에 최대 10개 저장 |
 | 사용 포인트 수 N | 사용자가 Recipe별로 1~10 지정. Auto는 P1부터 PN까지 실행 |

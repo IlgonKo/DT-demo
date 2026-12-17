@@ -127,7 +127,7 @@ Recipe 화면에서 편집할 Recipe와 포인트를 선택하고 **티칭 시�
 
 Manual·Ready에서 조작권을 가진 HMI는 복귀 PP 속도 아래 **Recipe 간 대기시간 (s)**에 0.0~10.0초를 0.1초 단위로 입력하고 **Auto Setup 저장**을 누른다. 기본값은 1.0초다. Auto Control은 다음 Recipe가 있을 때 현재 Recipe의 Unload 완료 후 설정한 시간 동안 `Recipe 간 대기`를 표시한다. 0.0초, 최초 시작, 최종 종료에는 대기 단계를 생략한다.
 
-장비 초기 위치 등록은 HMI에서만 수행한다. Device Setup의 **Auto Setup** 그룹에 X·Y·Z축별로 초기 위치(mm)와 복귀 PP 속도(mm/s)를 표시한다. 초기 위치는 좌표를 직접 입력하거나 현재 위치를 등록해 설정한다. 저장한 값은 모든 Recipe의 초기 복귀에 공통으로 적용한다. Z축 초기 위치가 Loader의 비간섭 높이이므로 해당 용도를 화면에 표시한다. 복귀 PP 가감속은 각 드라이브의 기존 값을 사용한다. [초기 위치 복귀 절차](auto-controller.md#cycle-preparation과-loader-비간섭-조건)
+장비 초기 위치 등록은 HMI에서만 수행한다. Device Setup의 **Auto Setup** 그룹에 X·Y·Z축별로 초기 위치(mm)와 복귀 PP 속도(mm/s)를 표시한다. 초기 위치는 좌표를 직접 입력하거나 현재 위치를 등록해 설정한다. 저장한 값은 모든 Recipe의 초기 복귀에 공통으로 적용한다. 초기 위치는 Auto 시작과 최종 복귀에 사용한다고 표시한다. Recipe 사이에는 축을 복귀시키지 않는다. 복귀 PP 가감속은 각 드라이브의 기존 값을 사용한다. [초기 위치 복귀 절차](auto-controller.md#cycle-preparation과-loader-비간섭-조건)
 
 ### M2 Recipe와 Auto Control
 

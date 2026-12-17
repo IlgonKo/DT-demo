@@ -25,7 +25,7 @@ Motion Server 한 인스턴스가 실제·가상 Slave의 주기 통신을 유�
 | [System Controller](modules/system-controller.md) | 명령 접수, 시스템 상태·모드, 조작권, Stop·Fault·복구 |
 | [Device Manager](modules/device-manager.md) | 논리 장치 매핑, DT/Sync 라우팅, 실제·가상 피드백, Parameter Sync, PDO 조회·비교, State Alignment |
 | [Manual Controller](modules/manual-controller.md) | Servo, Jog, PV, PP, Homing, Loader 수동 동작 |
-| [Auto Controller](modules/auto-controller.md) | 선택한 Recipe 1~4개의 순차 실행·Loader 간섭 방지·목록 반복·완료 횟수 |
+| [Auto Controller](modules/auto-controller.md) | 선택한 Recipe 1~4개의 순차 실행·지정 Loader 제어·목록 반복·완료 횟수 |
 | [Recipe Manager](modules/recipe-manager.md) | 티칭, 대상 Loader를 포함한 Recipe 편집·JSON 저장·검증·실행 Snapshot |
 | [HMI Interface](modules/hmi-interface.md) | HTTP 명령 응답, 웹 HMI의 WebSocket 상태 |
 | [Pendant Interface](modules/pendant-interface.md) | DualSense 입력 변환, LED·햅틱 |
