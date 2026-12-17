@@ -1,6 +1,6 @@
 # Pendant Interface 사양
 
-[Overall 사양](../architecture.md) · 기준일 2026-12-16
+[Overall 사양](../architecture.md) · 기준일 2026-12-17
 
 ## 입력과 권한
 
@@ -38,7 +38,7 @@ DT Manual 기본 매핑에서 L1은 Loader Unload(초기 끝단), R1은 Load, �
 
 단축 Jog와 다축 PV에서 D-pad 왼쪽은 이전 Loader, 오른쪽은 다음 Loader를 구성 순서대로 순환 선택한다. Loader1·Loader2 두 대 구성에서는 어느 쪽을 새로 눌러도 다른 Loader로 전환된다. Ready에서 현재 모드의 조작 스틱이 중립이면 L2를 누른 상태에서도 선택할 수 있다. 선택한 Loader는 HMI의 **Pendant 설정 → Pendant Loader**와 공유한다. 이동을 요청하려면 선택 후 L1 또는 R1을 새로 누른다.
 
-[DualSense 키 매핑 V7](../assets/dualsense-button-map.png)에서 버튼 위치와 모드별 기능, LED와 햅틱을 확인할 수 있다.
+[DualSense 키 매핑 V8](../assets/dualsense-button-map.png)에서 5개 모드의 버튼 배치와 조작법, 다축 PV의 Recipe 티칭 순서, Auto 실행 목록과 Repeat 설정, LED와 햅틱을 확인할 수 있다.
 
 ## Pendant 5모드 순환
 
