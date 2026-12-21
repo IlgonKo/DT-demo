@@ -92,7 +92,7 @@ Diagnostics에서 Motion Server를 재시작하면 계획된 연결 종료 후 I
 
 Diagnostics의 명시적 Motion Server 재시작에도 계획된 단절 정책을 적용한다. 연결·제어권, 다른 작업 중 여부와 전체 버스 축 정지·Servo Off, 등록된 운전 Loader의 정지를 접수 조건으로 확인한다. 새 연결에서 서버 초기화, 버스, 유효한 피드백과 장치 정지·Servo 상태를 확인해 Ready 또는 Fault로 전환한다.
 
-M2에서는 Omniverse 충돌을 Omniverse Interface에서 받아 모드별 Stop·취소·Fault로 처리한다. 충돌 해소용 단축 Jog 예외는 기존 사양을 따른다. Fault 해제는 원인 해소, 필요한 장치 Reset, 사용자 확인, 정지·준비 확인 후 Ready로 전환한다. 충돌 해소 메시지로 자동 전환하거나 운전을 재개하지 않는다.
+M3에서는 Omniverse 충돌을 Omniverse Interface에서 받아 모드별 Stop·취소·Fault로 처리한다. 충돌 해소용 단축 Jog 예외는 기존 사양을 따른다. Fault 해제는 원인 해소, 필요한 장치 Reset, 사용자 확인, 정지·준비 확인 후 Ready로 전환한다. 충돌 해소 메시지로 자동 전환하거나 운전을 재개하지 않는다.
 
 HMI와 Pendant의 축 Fault Reset은 System Controller가 공통으로 처리한다. DT/Sync에 관계없이 유효한 피드백의 Statusword B3 또는 Motion Server의 축별 드라이브 Fault 진단에서 확인된 매핑 축을 Device Manager를 통해 Reset한다. 유효한 피드백에서 Statusword B7이 켜져 있고 정지한 매핑 축도 Reset 대상이다. Ready에서는 다른 동작이 없고 Motion Server 제어권을 보유할 때 Warning 해제를 요청할 수 있다. Fault 복구는 새 피드백과 진단으로 해제된 축과 미확인 축을 구분한다. Ready에서 요청한 Warning 해제는 새 피드백의 B7로 확인하며, Warning이 남으면 해제 미확인 메시지를 표시한다. 일반 운전 지령은 현재 DT/Sync 운전 대상에 전달한다.
 

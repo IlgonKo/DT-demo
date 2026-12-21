@@ -2,6 +2,18 @@
 
 [Overall 사양](../architecture.md) · 기준일 2026-12-17
 
+## 위치·속도·가감속도 공통 자릿수
+
+| 항목 | 피드백·조회 표시 | 직접 입력 | 입력 단위 |
+|---|---|---|---|
+| 위치·위치 편차·S/W 상하한 | 소수 3자리 | 소수 2자리 | 0.01 mm |
+| 속도·속도 제한 | 소수 2자리 | 소수 1자리 | 0.1 mm/s |
+| 가속도·감속도 | 소수 2자리 | 소수 1자리 | 0.1 mm/s² |
+
+Manual Control, Pendant 설정 표시, Device Setup, Diagnostics, Auto Setup, Recipe, Teaching과 Auto Control에 공통으로 적용한다. 직접 입력란은 허용 단위에 맞지 않으면 오류를 표시하고 해당 지령·저장을 차단한다. 유효한 입력은 편집 종료 시 끝자리의 0까지 표시한다. 시간과 속도 배율(%)은 기존 기준을 유지한다.
+
+표시는 반올림하고 음의 0은 0으로 표시한다. 직접 수정하지 않은 티칭·기존 저장값과 장치에서 읽은 값은 원래 정밀도로 유지한다. 입력란에 표시된 값과 원본이 다르면 입력란을 선택할 때 기존 값도 표시한다. Motion Server와 Omniverse 전송, 자동 운전의 도달 판정에는 표시용 반올림을 적용하지 않는다.
+
 ## 웹 명령
 
 웹 HMI 입력을 요청한 HMI의 출처와 필요한 인자를 담은 공통 명령으로 변환해 System Controller에 전달한다. 같은 HTTP 요청의 응답은 접수 또는 거절이며, 거절 시 이유를 돌려준다. HMI API에서 `request_id`를 사용하지 않는다. 명령별 실행 결과는 Orchestrator 내부에서 처리하고 화면은 WebSocket 상태를 표시한다.
@@ -57,12 +69,12 @@ Sync 전환 요청이 거절되면 조건을 충족하지 못한 대상과 사�
 
 | 화면 | 표시·조작 | 적용 조건·결과 |
 |---|---|---|
-| Auto Control | 실행 순서별 Recipe 선택(1~4개), 대상 Loader 자동 표시, Start·Repeat 토글, 현재 Recipe·단계·경유점, 전체 및 순서별 완료 횟수, 실행 불가 사유 | Auto·Ready에서 조작권을 가진 HMI 또는 Pendant만 선택·변경 가능. Start는 실행 조건도 확인 |
+| Auto Control | 실행 순서별 Recipe 선택(1~20개), 행별 사용 점 수 및 운전 중 두 Loader 목표 표시, Start·Repeat 토글, 현재 Recipe·단계·경유점, 전체 및 순서별 완료 횟수, 실행 불가 사유 | Auto·Ready에서 조작권을 가진 HMI 또는 Pendant만 선택·변경 가능. Start는 실행 조건도 확인 |
 | Manual Control | 축 위치·Servo·Homing·Fault, 축별 PP/PV 모드, Servo 축별·전체, Jog, 목표로 이동, 축별 Homing, Loader 조작·센서·출력, Pendant 설정 | 조작권을 가진 HMI에서 일반 수동 조작을 사용한다. 나머지 HMI에서는 상태를 표시하고 공통 조작의 개별 접수 조건을 적용한다. |
-| Manual Control · M2 티칭 | Recipe 이름·Loader, 대상 포인트(P1~P10), X·Y·Z 등록값과 현재값, 현재 위치 등록·다음 포인트·티칭 종료 | 티칭 중에만 표시한다. Pendant의 포인트 선택·등록과 저장 결과도 실시간으로 반영한다. |
-| Recipe | 새로 만들기·불러오기·저장·다른 이름 저장, 이름·설명·대상 Loader, P1~P10 표, 사용 개수(1~10), 티칭, 축별 PP 속도 기본값과 포인트별 속도 변경값, 미저장 변경·입력 오류 | 좌표·Dwell은 표, 축별 PP 속도는 선택 행 상세. 편집은 Ready, 위치 등록은 Manual·Ready·정지 |
+| Manual Control · M2 티칭 | Recipe 이름, 대상 포인트(P1~P10), X·Y·Z 및 두 Loader 등록값과 현재값, 현재 위치 등록·다음 포인트·티칭 종료 | 티칭 중에만 표시한다. Pendant의 포인트 선택·등록과 저장 결과도 실시간으로 반영한다. |
+| Recipe | 새로 만들기·불러오기·저장·다른 이름 저장, 이름·설명, P1~P10 표, 사용 개수(1~10), 티칭, 축별 PP 속도 기본값과 포인트별 속도 변경값, 미저장 변경·입력 오류 | 포인트별 좌표·Loader1·2 목표·속도·Dwell은 표에서 편집. 편집은 Ready, 위치 등록은 Manual·Ready·정지 |
 | Device Setup · M1 | X·Y·Z·Loader1·Loader2의 실제·가상 매핑, 피드백 유효 여부·정지·Fault, Sync 전환 차단 대상과 사유, 양방향 Parameter Sync와 **Parameter Save** | 현재 적용된 Axis Index와 실린더별 I/O ID·슬롯·채널을 조회한다. 매핑 변경은 시험 구성 파일에서 관리한다. 파라미터 비교, 적용 후 읽기 확인, 적용 차단 사유와 별도 저장 결과를 표시한다. |
-| Device Setup · M2 · Auto Setup | X·Y·Z축별 초기 위치, 복귀 PP 속도, Recipe 간 대기시간 조회·변경·저장. 초기 위치 직접 입력 및 현재 위치 등록(Teaching) | 장비 공통 설정. 복귀 가감속은 각 드라이브의 기존 설정 사용 |
+| Device Setup · M2 · Auto Setup | X·Y·Z축별 초기 위치, Loader1·2 목표, 복귀 PP 속도, Recipe 간 대기시간 조회·변경·저장. 초기 위치 직접 입력 및 현재 위치 등록(Teaching) | 장비 공통 설정. 복귀 가감속은 각 드라이브의 기존 설정 사용 |
 | Device Setup · M2 | PDO 확인, State Alignment, 작업 상태 | 실행은 [Device Manager](device-manager.md)가 맡는다. |
 | Diagnostics | 연결·EtherCAT·제어권, 실제·가상 축·I/O 비교, Fault 상세·복구 안내, 이벤트 이력, 서비스 관리의 Motion Server 재시작 | 모든 상태에서 조회 가능. 재시작은 허용 조건 충족 시 사용자 확인 후 실행한다. |
 | Omniverse · M1 | 기존 운영 뷰어의 실시간 영상, 카메라 조작, 저장 뷰 | 중앙 작업 프레임에서 표시한다. 카메라 조작은 운전 조작권과 관계없이 모든 HMI에서 가능하다. |
@@ -76,7 +88,7 @@ Manual Control의 축별 **PP / PV** 버튼은 **On / Off / Home** 앞에 배치
 Manual Control에서 각 축의 `Jog −`·`Jog +` 옆에 있는 속도 버튼으로 해당 축의 **Low**와 **High**를 전환한다. 버튼에는 현재 선택을 표시한다. HMI가 조작 소스이고 시스템이 Ready일 때 변경할 수 있다. 각 축의 시작값은 Low다. 선택한 속도는 해당 축의 다음 Jog 지령에 적용되며, 실행 중에는 해당 지령의 속도를 유지한다. 조작 소스가 Pendant이고 단축 Jog 모드이면 **Pendant 설정**에 선택한 축의 Jog 속도를 표시한다.
 
 Device Setup의 Parameter 비교 후에는 실제·가상 각각의 현재 값과 편집 입력을 표시한다.
-현재 값과 편집 입력은 소수 둘째 자리까지 표시한다. 적용 요청에는 수정한 항목의 두 자리 값과 수정하지 않은 항목의 원본 읽기 값을 넣는다.
+현재 값과 편집 입력은 위 공통 자릿수를 적용한다. S/W 하한·상한은 위치 기준을 적용한다. 적용 요청에는 수정한 항목의 입력값과 수정하지 않은 항목의 원본 읽기 값을 넣는다.
 **실제 수정값 적용** / **가상 수정값 적용**으로 한쪽만 적용하며, 적용 전 확인에 축과 대상을 표시한다.
 입력 중에는 장치 요청을 보내지 않는다. 상태 갱신으로 입력값이나 포커스를 덮어쓰지 않는다.
 새 비교는 미적용 편집을 초기화하므로 먼저 안내한다. 기존 비교값 복사는 편집 중에는 차단하여
@@ -107,37 +119,37 @@ Manual Control과 Omniverse 탭은 같은 Pendant 설정바를 사용한다. **P
 
 ### M2 Recipe 티칭
 
-Auto Setup 초기 위치, Recipe P1~P10 목표 위치, Teaching의 현재·등록 좌표와 Auto Control의 위치 피드백은 mm 단위로 소수 셋째 자리까지 표시한다. 직접 입력한 좌표는 입력을 마칠 때 표시 형식을 적용한다. 화면에서 반올림해도 저장 좌표와 이동 지령의 정밀도는 유지한다. 속도와 Dwell은 이 규칙의 대상에서 제외한다.
+Teaching의 현재·등록 좌표와 Auto Control의 위치 피드백은 소수 3자리로 표시한다. Auto Setup 초기 위치와 P1~P10의 직접 입력은 소수 2자리, PP 속도 입력은 소수 1자리까지 허용한다. 현재 위치 등록은 축 피드백의 원래 정밀도를 유지한다.
 
 Recipe 화면에서 편집할 Recipe와 포인트를 선택하고 **티칭 시작**을 누르면 Manual Control로 전환한다. 편집 내용과 선택 대상을 유지하고 티칭 중에만 기존 수동 조작 영역과 함께 **Teaching** 그룹을 표시한다.
 
 | 항목 | 표시와 조작 |
 |---|---|
-| 티칭 대상 | Recipe 이름, 대상 Loader, P1~P10 선택란과 **다음 포인트** 버튼 |
-| 좌표 비교 | 선택한 점의 X·Y·Z 등록값과 현재 피드백을 mm 단위로 나란히 표시 |
+| 티칭 대상 | Recipe 이름, P1~P10 선택란과 **다음 포인트** 버튼 |
+| 위치 비교 | X·Y·Z 좌표(mm)와 두 Loader 끝단의 등록값과 현재값을 비교 |
 | 등록·저장 상태 | **현재 위치 등록** 결과, 미저장 변경, 저장 성공 또는 실패 사유를 표시한다. Pendant에서 선택·등록·저장해도 같은 그룹을 실시간으로 갱신한다. |
 | 티칭 종료 | Teaching 그룹을 닫고 Recipe 화면으로 복귀한다. 미저장 편집 내용은 유지한다. |
 
-- **HMI 조작** — 조작권을 가진 HMI에서 Jog 또는 **목표로 이동**(PP 절대위치 이동)으로 위치를 잡는다. Manual·Ready 상태에서 X·Y·Z 정지를 확인한 후 **현재 위치 등록**을 누르면 선택한 점에 세 축의 현재 피드백 좌표를 함께 기록한다. Pendant 연결 없이 이 절차를 완료할 수 있다.
+- **HMI 조작** — 조작권을 가진 HMI에서 Jog 또는 **목표로 이동**(PP 절대위치 이동)으로 위치를 잡는다. Manual·Ready 상태에서 X·Y·Z 정지를 확인한 후 **현재 위치 등록**을 누르면 선택한 점에 세 축의 현재 피드백 좌표와 두 Loader 끝단를 함께 기록한다. Pendant 연결 없이 이 절차를 완료할 수 있다.
 - **Pendant 조작** — 조작권을 가진 Pendant의 다축 PV에서 ×로 저장된 Recipe를 고르고 △를 1초 이상 눌러 티칭을 시작할 수 있다. Manual Control에 Teaching 그룹을 표시한다. ×로 포인트를 순환 선택하고 △를 짧게 눌러 등록한다. △를 다시 1초 이상 누르면 현재 위치를 재등록하지 않고 저장을 요청한다. 성공하면 Teaching 그룹을 닫고 다축 PV를 유지한다. 실패하면 사유를 표시하고 편집과 티칭을 유지한다.
 
-이동 지령과 위치 등록은 별도 조작이다. DT에서는 가상축, Sync에서는 실제축의 현재 위치를 사용한다. 티칭 중에는 조작권을 가진 Pendant에서 편집 중인 Recipe를 저장할 수 있다. HMI에서는 티칭 종료 후 Recipe 화면에서 검토하고 저장할 수 있다. 포인트 등록이나 HMI의 **티칭 종료**만으로 자동 저장하지 않는다.
+이동 지령과 위치 등록은 별도 조작이다. DT에서는 가상 장치, Sync에서는 실제 장치의 X·Y·Z 좌표와 두 Loader의 끝단을 한 번에 등록한다. 정지와 단일 끝단이 확인되지 않는 Loader가 있으면 좌표까지 포함해 등록을 거절하고 이전 값을 유지한다. 티칭 중에는 조작권을 가진 Pendant에서 편집 중인 Recipe를 저장할 수 있다. HMI에서는 티칭 종료 후 Recipe 화면에서 검토하고 저장할 수 있다. 포인트 등록이나 HMI의 **티칭 종료**만으로 자동 저장하지 않는다.
 
 ### M2 Auto Setup
 
-Manual·Ready에서 조작권을 가진 HMI는 복귀 PP 속도 아래 **Recipe 간 대기시간 (s)**에 0.0~10.0초를 0.1초 단위로 입력하고 **Auto Setup 저장**을 누른다. 기본값은 1.0초다. Auto Control은 다음 Recipe가 있을 때 현재 Recipe의 Unload 완료 후 설정한 시간 동안 `Recipe 간 대기`를 표시한다. 0.0초, 최초 시작, 최종 종료에는 대기 단계를 생략한다.
+Manual·Ready에서 조작권을 가진 HMI는 복귀 PP 속도 아래 **Recipe 간 대기시간 (s)**에 0.0~10.0초를 0.1초 단위로 입력하고 **Auto Setup 저장**을 누른다. 기본값은 1.0초다. Auto Control은 다음 Recipe가 있을 때 현재 Recipe의 마지막 Dwell 종료 후 설정한 시간 동안 `Recipe 간 대기`를 표시한다. 0.0초, 최초 시작, 최종 종료에는 대기 단계를 생략한다.
 
-장비 초기 위치 등록은 HMI에서만 수행한다. Device Setup의 **Auto Setup** 그룹에 X·Y·Z축별로 초기 위치(mm)와 복귀 PP 속도(mm/s)를 표시한다. 초기 위치는 좌표를 직접 입력하거나 현재 위치를 등록해 설정한다. 저장한 값은 모든 Recipe의 초기 복귀에 공통으로 적용한다. 초기 위치는 Auto 시작과 최종 복귀에 사용한다고 표시한다. Recipe 사이에는 축을 복귀시키지 않는다. 복귀 PP 가감속은 각 드라이브의 기존 값을 사용한다. [초기 위치 복귀 절차](auto-controller.md#cycle-preparation과-loader-비간섭-조건)
+장비 초기 위치 등록은 HMI에서만 수행한다. Device Setup의 **Auto Setup** 그룹에 X·Y·Z축별로 초기 위치(mm)와 Loader1·2의 Load/Unload, 복귀 PP 속도(mm/s)를 표시한다. 초기 위치는 좌표를 직접 입력하거나 현재 위치를 등록해 설정한다. 저장한 값은 모든 Recipe의 초기 복귀에 공통으로 적용한다. 초기 위치는 Auto 시작과 최종 복귀에 사용한다고 표시한다. Recipe 사이에는 축을 복귀시키지 않는다. 복귀 PP 가감속은 각 드라이브의 기존 값을 사용한다. [초기 위치 복귀 절차](auto-controller.md#cycle-preparation과-loader-비간섭-조건)
 
 ### M2 Recipe와 Auto Control
 
-Recipe 화면에서 대상 Loader, 좌표, 축별 PP 속도와 Dwell을 설정한다. 가감속 입력란은 두지 않으며 기존 Device Setup의 Parameter Sync 대상은 유지한다. Auto Control에는 실행 순서 1~4에 해당하는 선택란을 두고, 선택한 저장본의 Loader를 각 행에 자동으로 표시한다. Loader별로 목록을 나누지 않는다.
+Recipe 화면에서 포인트별로 좌표, 두 Loader 목표, 축별 PP 속도와 Dwell을 설정한다. Auto Control은 최대 20행을 지원한다. 같은 Recipe도 여러 행에 지정할 수 있다. 빈 행은 건너뛰고 1~20행 순으로 실행하며 모두 비어 있으면 Start를 거절한다. 목록은 스크롤하며 선택한 행 수, 행별 사용 점 수와 완료 횟수를 표시한다.
 
 Auto·Ready에서 조작권을 가진 HMI 또는 Pendant만 저장 Recipe의 실행 순서, Repeat 및 Auto Start를 요청할 수 있다. 실행 목록과 Repeat는 장치 간에 공유하며 조작권을 넘겨도 유지한다. Running 중에는 조작권 전환, 목록·Repeat 변경과 중복 Start를 거절한다. 모든 연결 장치에서 공통 Stop을 요청할 수 있다.
 
 Auto Start는 Servo Off 상태에서도 다른 시작 조건을 충족하면 요청할 수 있다. 준비 중 Servo On 확인과 종료 시 Servo Off 확인 상태를 표시한다. Stop은 정지 확인 후, Repeat OFF 정상 종료는 전체 초기 복귀 확인 후 Servo Off를 요청한다.
 
-[Pendant Auto 조작](pendant-interface.md#m2-auto-조작) 중에는 선택한 행을 강조하고 해당 행의 Recipe와 Loader, Repeat 상태를 모든 HMI에 반영한다. 미선택 행은 건너뛴다. 선택한 Recipe가 없으면 시작할 수 없는 이유를 표시한다.
+[Pendant Auto 조작](pendant-interface.md#m2-auto-조작) 중에는 선택한 행을 강조하고 해당 행의 Recipe와 현재 포인트의 두 Loader 목표, Repeat 상태를 모든 HMI에 반영한다. 미선택 행은 건너뛴다. 선택한 Recipe가 없으면 시작할 수 없는 이유를 표시한다.
 
 | 선택 순서 | Repeat OFF · 한 번 | Repeat ON · 무한 반복 |
 |---|---|---|
@@ -178,4 +190,4 @@ HMI에 현재 Pendant 모드를 표시한다. Parameter Sync 모드에서는 선
 
 수동 화면과 축 명령에서 논리 이름 X·Y·Z를 사용한다.
 
-Sync 수동 화면에는 실제 위치를 주로 표시하고 가상 위치를 함께 표시한다. HMI의 수동 조작 방식은 Jog/Positioning이다. 상태 스트림의 연결 여부와 Motion Server의 연결·장치 피드백 상태를 구분해 표시한다. Diagnostics의 위치 차이는 실제−가상이다. M2에서는 Digital Twin 연결 단절과 충돌 Fault를 구분해 표시하며 Fault 상세에서 복구 조치를 안내한다. 이벤트 이력에는 Fault 발생·해제, 연결·제어권 변경과 초기화·Pairing·Alignment 작업을 표시한다. [시스템 사양 §12](../../../specifications/DT_Demo_System_Specification.md#12-hmi-기능-사양)
+Sync 수동 화면에는 실제 위치를 주로 표시하고 가상 위치를 함께 표시한다. HMI의 수동 조작 방식은 Jog/Positioning이다. 상태 스트림의 연결 여부와 Motion Server의 연결·장치 피드백 상태를 구분해 표시한다. Diagnostics의 위치 차이는 실제−가상이다. M3에서는 Digital Twin 연결 단절과 충돌 Fault를 구분해 표시하며 Fault 상세에서 복구 조치를 안내한다. 이벤트 이력에는 Fault 발생·해제, 연결·제어권 변경과 초기화·Pairing·Alignment 작업을 표시한다. [시스템 사양 §12](../../../specifications/DT_Demo_System_Specification.md#12-hmi-기능-사양)

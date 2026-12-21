@@ -23,7 +23,7 @@ Fieldbus 기반 Digital Twin 데모의 합의 내용, 시스템 사양 및 발�
 - Demo Control System: Orchestrator + 기존 Motion Server.
 - Soft ESC가 가상 장치 동작 모델과 I/O 응답을 계산한다.
 - DT는 가상 장치, Sync는 실제·가상 장치에 같은 논리 지령을 전달한다.
-- Omniverse는 모든 모드에서 가상 장치 상태를 추종한다. M1은 UDP/JSON 상태 송신과 수동 동작 추종을 검증하고, M2에서 충돌 검출·해소 및 충돌 JSON을 정의·통합한다.
+- Omniverse는 모든 모드에서 가상 장치 상태를 추종한다. M1은 UDP/JSON 상태 송신과 수동 동작 추종을 검증하고, M2는 자동 운전 중 Follow를 검증한다. M3에서 충돌 감지·실축 전달과 실축 이상 상태의 DT 반영을 통합한다.
 - Festo AX, Omniverse 내 장치 모델 통합, CSP·축간 보간·블렌딩은 1차 범위에서 제외한다.
 
 ## Windows PC의 Docker 시험

@@ -19,8 +19,8 @@
 | 구동 장치 | X·Y·Z 구동축, X2 수동 Guide Axis, Loader1·Loader2 및 실린더별 양단 센서·밸브 I/O |
 | 제어 | Manual / Auto, DT / Sync, HMI / Pendant 입력, Teaching·Recipe·Parameter Pairing·State Alignment |
 | 가상 장치 | Soft ESC의 EtherCAT Slave 인터페이스 및 장치 동작 모델 |
-| Digital Twin | M1 Omniverse 가상 장치 Follow, M2 충돌 검출·해소 피드백 |
-| 외부 연계 | 기존 Motion Server TCP API, M1 가상 상태 송신 및 M2 충돌 피드백 수신용 UDP/JSON |
+| Digital Twin | M1 Omniverse 가상 장치 Follow, M3 충돌 검출·해소 피드백 |
+| 외부 연계 | 기존 Motion Server TCP API, M1 가상 상태 송신 및 M3 충돌 피드백 수신용 UDP/JSON |
 
 ### 1.3 제외 범위
 
@@ -36,8 +36,8 @@
 | 단계 | 목표 | 통합 범위 |
 |---|---|---|
 | M1 | 2026-12-11 | HMI·Pendant DT/Sync 수동 운전, Device Setup 조회, Parameter Sync·Parameter Save, Stop·Fault·초기화·복구, Omniverse 가상 축·Loader 동작 추종 |
-| M2 | 2026-12-30 | 티칭·Recipe, Auto·Repeat, PDO 조회·비교, State Alignment, Omniverse 충돌 검출·해소 JSON 정의와 통합 시험 |
-| M3 | 2027년 1월 말 | 기존 CMMT-AS FMU의 ovFMI 실행, Soft ESC 양방향 중계, Time Gear 및 DT의 실제 장비 Fault 표시. §16 참조 |
+| M2 | 2026-12-30 | 티칭·Recipe, Auto·Repeat, PDO 조회·비교, State Alignment, Auto 중 Omniverse Follow 회귀 |
+| M3 | 2027년 1월 말 | 기존 CMMT-AS FMU의 ovFMI 실행, Soft ESC 양방향 중계, Time Gear 및 충돌 감지·실축 전달과 실축 이상 상태의 DT 반영. §16 참조 |
 
 단계별 일정은 목표다. 실장비와 Omniverse 담당자의 시험 가능 일정은 통합 시 확인한다. [개발 계획](../planning/orchestrator-implementation-plan.md)
 
@@ -57,7 +57,7 @@ flowchart TD
     B <--> P["Physical Devices"]
     B <--> S["Soft ESC · Virtual Slave and Device Models"]
     O -->|"Virtual states · UDP/JSON · M1"| D["Digital Twin — Omniverse"]
-    D -.->|"Collision feedback — M2"| O
+    D -.->|"Collision feedback — M3"| O
 ```
 
 ### 2.2 구성 요소별 책임
@@ -67,7 +67,7 @@ flowchart TD
 | Orchestrator | 운전 모드, 실제·가상 Pairing, 지령 대상 선택, Manual 지령 생성, Sequence·Repeat·Recipe, 상태 관리, HMI·Pendant 및 Omniverse 연계 | 장치별 PDO/SDO 처리는 Motion Server에 요청한다. |
 | Motion Server | EtherCAT Master, 개별 장치 ID 기반 제어, PDO/SDO, 상태·진단 및 기존 통신·제어권 관리 | DT/Sync·Recipe·Pairing 정책은 Orchestrator가 담당한다. |
 | Soft ESC | 가상 EtherCAT Slave 및 축·Loader 등 장치 동작 모델, 가상 상태·DI 생성 | Omniverse가 제어용 센서 상태를 생성하도록 하지 않는다. |
-| Digital Twin | 가상 축 위치·I/O의 3D 표시(M1), 충돌 검출·해소 결과 제공(M2) | 모든 모드에서 가상 장치 상태를 추종하며 별도 장치 동작을 중복 계산하지 않는다. |
+| Digital Twin | 가상 축 위치·I/O의 3D 표시(M1), 충돌 검출·해소 결과 제공(M3) | 모든 모드에서 가상 장치 상태를 추종하며 별도 장치 동작을 중복 계산하지 않는다. |
 | HMI | 운전 요청·설정·티칭·상태 표시 | 요청의 허용·적용 여부는 Orchestrator가 결정한다. |
 | Pendant | 설정파일로 매핑된 논리 기능 요청, LED·햅틱 | 별도 Motion Server 제어권 소유 연결을 추가하지 않는다. |
 
@@ -124,7 +124,7 @@ flowchart TD
 | [HMI Interface](../design/orchestrator/modules/hmi-interface.md) | 웹 HTTP 명령의 접수·거절 응답과 WebSocket 전체 상태 전송 |
 | [Pendant Interface](../design/orchestrator/modules/pendant-interface.md) | DualSense 입력의 공통 명령 변환 및 LED·햅틱 처리 |
 | [Motion Server Interface](../design/orchestrator/modules/motion-server-interface.md) | TCP API, Heartbeat, 요청·응답 매칭, 피드백·재연결 처리 |
-| [Omniverse Interface](../design/orchestrator/modules/omniverse-interface.md) | 가상 상태 UDP 송신(M1) 및 충돌 검출·해소 수신(M2) |
+| [Omniverse Interface](../design/orchestrator/modules/omniverse-interface.md) | 가상 상태 UDP 송신(M1) 및 충돌 검출·해소 수신(M3) |
 
 Sequencer는 Auto Controller의 하위 모듈이며 한 사이클을 실행한다. Device Setup은 Device Manager가 제공하는 정보를 다루는 HMI 화면이다. System Controller는 State Alignment를 승인하고 Device Manager는 장치 피드백으로 완료를 판단해 결과를 보고한다.
 
@@ -286,7 +286,7 @@ System Controller는 실행과 충돌하는 일반 명령을 즉시 거절하고
 
 ### 5.4 충돌 처리
 
-Omniverse 충돌 검출·해소와 아래 처리 경로는 M2에서 통합한다.
+Omniverse 충돌 검출·해소와 아래 처리 경로는 M3에서 통합한다.
 
 | 항목 | 사양 |
 |---|---|
@@ -329,18 +329,18 @@ HMI 또는 Pendant의 Jog/PV 조작 입력이 끊기면 Orchestrator가 해당 �
 
 ### 7.1 Recipe 데이터
 
-Recipe는 한 건당 JSON 파일 하나로 저장하며 저장 개수에 별도 상한을 두지 않는다. Auto Control에서 한 번에 선택할 수 있는 Recipe는 1~4개다. 각 포인트는 X·Y·Z축별 PP 속도 기본값을 사용하며, 해당 포인트에서 별도로 지정한 축의 속도만 변경한다. 가속도와 감속도는 각 드라이브의 기존 설정을 사용한다. Recipe에는 가감속 필드를 두지 않는다.
+Recipe는 한 건당 JSON 파일 하나로 저장하며 저장 개수에 별도 상한을 두지 않는다. Auto Control에서 한 번에 선택할 수 있는 Recipe는 1~20개다. 각 포인트는 X·Y·Z축별 PP 속도 기본값을 사용하며, 해당 포인트에서 별도로 지정한 축의 속도만 변경한다. 가속도와 감속도는 각 드라이브의 기존 설정을 사용한다. Recipe에는 가감속 필드를 두지 않는다.
 
 | 데이터 | 형식·의미 |
 |---|---|
 | 기본 정보 | Recipe 이름과 설명 |
-| 대상 Loader | Loader1·Loader2 중 하나를 논리 이름으로 지정 |
+| Loader 목표 | 각 점의 Loader1·Loader2에 각각 Load 또는 Unload를 지정 |
 | 장치 참조 | X·Y·Z 등 논리 장치 이름 |
 | 경유점 | P1~P10에 최대 10개 저장 |
 | 사용 포인트 수 N | 사용자가 Recipe별로 1~10 지정. Auto는 P1부터 PN까지 실행 |
 | 좌표 | 각 점의 X·Y·Z 목표 위치 |
 | PP 속도 | 축별 기본값 및 경유점별 변경값 |
-| Dwell | 해당 점의 모든 대상 축 도달·정지 후 대기 시간 |
+| Dwell | 해당 점의 모든 축과 두 Loader의 도달·정지 후 대기 시간 |
 
 ### 7.2 편집·티칭·저장 요구사항
 
@@ -349,24 +349,24 @@ Recipe는 한 건당 JSON 파일 하나로 저장하며 저장 개수에 별도 
 | ID | 요구사항 |
 |---|---|
 | RCP-01 | Recipe는 Orchestrator가 관리하며 편집·불러오기·저장은 Ready에서 허용한다. |
-| RCP-02 | 현재 위치 등록은 Manual·Ready·정지 확인 후 수행한다. 한 점에 X·Y·Z를 함께 기록한다. |
+| RCP-02 | 현재 위치 등록은 Manual·Ready·정지 확인 후 수행한다. DT에서는 가상 장치, Sync에서는 실제 장치의 X·Y·Z 좌표와 두 Loader의 끝단을 한 번에 등록한다. 정지와 단일 끝단이 확인되지 않는 Loader가 있으면 좌표까지 포함해 등록을 거절하고 이전 값을 유지한다. |
 | RCP-03 | 티칭 기준은 DT의 가상 현재 위치, Sync의 실제 현재 위치로 한다. 요청은 HMI·Pendant 모두 허용한다. |
 | RCP-04 | P1~P10에 대기·작업·상승·복귀 등 고정 공정 역할을 부여하지 않는다. 첫 점과 마지막 사용 점의 좌표에는 각각 독립적인 값을 지정할 수 있다. |
 | RCP-05 | Auto는 선택한 각 Recipe의 마지막 저장본을 사용한다. 미저장 편집값을 실행 데이터에 자동 반영하지 않고 변경·저장 필요 상태를 표시한다. |
 | RCP-06 | 입력 오류와 S/W Limit 초과를 표시한다. Recipe의 직접 좌표 편집과 수동 이동 조작을 구분한다. |
 | RCP-07 | 사용 포인트 수는 Ready에서 HMI로 편집하고 Recipe에 저장한다. 수를 줄여도 뒤쪽에 등록한 포인트는 보존한다. Auto Start 전에 사용 구간의 모든 포인트가 등록되어 있고 유효한지 확인한다. |
 | RCP-08 | HMI 또는 조작권을 가진 다축 PV Pendant에서 Recipe 티칭을 시작한다. HMI의 Jog 또는 **목표로 이동**(PP 절대위치 이동), Pendant의 다축 PV로 티칭 위치까지 이동한다. 이동 완료만으로 포인트를 변경하지 않는다. Recipe와 Manual Control 간 화면 전환 시 편집 내용과 대상 포인트를 유지한다. |
-| RCP-09 | 조작권을 가진 HMI의 **현재 위치 등록** 또는 다축 PV Pendant의 짧은 △ 입력으로 선택한 점에 X·Y·Z 피드백 좌표를 등록한다. PP 목표값을 복사하지 않는다. 위치 등록 또는 HMI의 티칭 종료만으로 자동 저장하지 않는다. |
+| RCP-09 | 조작권을 가진 HMI의 **현재 위치 등록** 또는 다축 PV Pendant의 짧은 △ 입력으로 선택한 점에 X·Y·Z 좌표와 Loader1·2 끝단를 등록한다. PP 목표값을 복사하지 않는다. 위치 등록 또는 HMI의 티칭 종료만으로 자동 저장하지 않는다. |
 | RCP-10 | HMI 또는 Pendant로 티칭을 시작하면 Manual Control의 Teaching 그룹을 표시한다. HMI의 티칭 종료는 편집 내용을 유지한 채 Recipe 화면으로 돌아간다. Pendant의 저장 성공 시 티칭을 종료하고 다축 PV를 유지한다. |
 | RCP-11 | 티칭 중 조작권을 가진 Pendant 또는 티칭 종료 후 HMI에서 편집 중인 Recipe 전체를 저장할 수 있다. 동일한 저장 검증을 적용하고 실패 시 기존 저장본과 편집 내용을 유지한다. |
 
 ### 7.3 경유점 실행
 
 1. 저장된 사용 포인트 수 N에 따라 P1부터 PN까지 순서대로 실행한다.
-2. 지정 Loader의 Load 완료 후 P1부터 PN까지 각 점의 X·Y·Z축별 목표 위치와 PP 속도를 적용해 독립 PP 위치결정 지령을 함께 전달한다. Recipe 실행 중 드라이브의 가감속 설정은 변경하지 않는다.
-3. DT는 대상 가상 축 전부, Sync는 대상 실제·가상 축 전부의 목표 도달·정지를 확인한다.
+2. 이동이 필요한 축의 PP와 두 Loader의 필요한 이동을 병렬로 지령한다. 가감속은 드라이브 설정을 따른다.
+3. DT는 가상, Sync는 실제·가상 장치의 모든 축과 두 Loader에서 목표 도달·정지를 확인한다.
 4. 완료 확인 후 해당 점의 Dwell을 시작하고 종료 후 다음 점으로 진행한다.
-5. 마지막 사용 포인트의 이동·대기가 끝나면 상위 Sequence에 완료 결과를 반환한다. Loader 단계나 다음 Recipe 또는 반복이 남아 있으면 Running을 유지한다.
+5. 마지막 사용 포인트의 이동·대기가 끝나면 상위 Sequence에 완료 결과를 반환한다. 다음 Recipe 또는 반복이 남아 있으면 Running을 유지한다.
 
 먼저 도착한 축은 나머지 대상 축의 완료를 기다린다. Auto PP 지령을 받은 축은 새 피드백에서 위치 오차 ±0.020 mm 이내, B8=0, B10=1과 Motion Server의 `motion_idle=true`를 모두 확인한다. Sync에서는 실제·가상 양쪽에 적용한다. 이동·대기 중 이상이나 제한 시간 초과는 기존 Fault 처리로 연결한다.
 
@@ -377,7 +377,7 @@ Recipe는 한 건당 JSON 파일 하나로 저장하며 저장 개수에 별도 
 | 항목 | 사양 |
 |---|---|
 | Start 요청 | 조작권을 가진 HMI 또는 Pendant. Auto 전환이나 설정 변경만으로 시작하지 않는다. |
-| 실행 목록 | 조작권을 가진 HMI 또는 Pendant에서 저장 Recipe 1~4개를 순서대로 선택한다. 미선택 행은 건너뛰며 전부 비어 있으면 시작하지 않는다. 각 Recipe에 지정한 Loader를 사용하며 같은 Loader도 연속 선택할 수 있다. |
+| 실행 목록 | Auto Control은 최대 20행을 지원한다. 같은 Recipe도 여러 행에 지정할 수 있다. 빈 행은 건너뛰고 1~20행 순으로 실행하며 모두 비어 있으면 Start를 거절한다. |
 | Start 조건 | Auto·Ready, 선택한 모든 Recipe의 유효한 저장본, Motion Server 제어권·통신·대상 장치 준비 및 필요한 Homing 조건. 사전 Servo On은 요구하지 않음 |
 | 초기 위치 불일치 | 거부 사유로 사용하지 않고 Cycle Preparation에서 복귀 이동 |
 | 실행 중 Start | 중복 요청 거부, 기존 실행 유지 |
@@ -392,7 +392,7 @@ HMI와 Pendant 모두 Auto Start를 접수하면 L2와 무관하게 현재 운�
 |---|---|
 | 다음 Recipe로 전환 또는 Repeat ON 반복 | Servo On 유지. 목록의 처음으로 돌아가도 Off/On을 반복하지 않는다. |
 | 공통 Stop | 진행 중인 실행과 반복을 취소하고 복귀 이동 없이 전체 운전 대상을 정지시킨다. 정지 확인 후 대상 축 전체에 Servo Off를 요청한다. |
-| Repeat OFF 목록 정상 완료 | 마지막 Dwell 후 전체 초기 복귀를 수행한다. 세 축의 초기 위치 도달·정지와 두 Loader의 Unload 완료를 확인한 뒤 대상 축 전체에 Servo Off를 요청한다. |
+| Repeat OFF 목록 정상 완료 | 마지막 Dwell 후 전체 초기 복귀를 수행한다. 세 축의 초기 위치 도달·정지와 두 Loader의 초기 목표 도달·정지를 확인한 뒤 대상 축 전체에 Servo Off를 요청한다. |
 
 두 종료 경로 모두 대상 축 전체의 Servo Off를 피드백으로 확인하고 운전 차단 Fault가 없을 때 Ready로 전환한다. 정지 또는 Servo Off 확인에 실패하면 Fault로 처리한다.
 
@@ -401,44 +401,43 @@ HMI와 Pendant 모두 Auto Start를 접수하면 L2와 무관하게 현재 운�
 | 순서 | 처리 | 진행 조건 |
 |---|---|---|
 | 1 | 시작 조건과 대상 축 전체의 Servo On 피드백 확인 | 기본 실행 조건 충족 및 Servo On 확인 |
-| 2 | 새 Auto Start 시 전체 초기 복귀, Recipe 전환 시 직전 사이클의 Z축 복귀와 Unload 결과 확인 | 아래 복귀 시점별 조건 적용 |
+| 2 | 새 Auto Start 시 전체 초기 복귀, Recipe 전환 시 직전 마지막 상태 유지 | 아래 복귀 시점별 조건 적용 |
 | 3 | 해당 축의 도달·정지와 Loader 끝단 확인 | 모든 대상 준비 완료 |
 | 4 | 한 사이클 Sequence 호출 | Start Check 통과 |
 
-HMI의 **Device Setup → Auto Setup**에서 X·Y·Z축별 초기 위치(mm)와 복귀 PP 속도(mm/s)를 조회·변경·저장한다. 초기 위치는 HMI에서만 좌표 직접 입력 또는 현재 위치 등록(Teaching)으로 설정한다. 이 값들은 모든 Recipe에 공통으로 적용한다. 복귀 가속도와 감속도는 각 드라이브의 기존 설정을 사용한다.
+HMI의 **Device Setup → Auto Setup**에서 공통 초기 X·Y·Z 위치(mm), Loader1·2 끝단, 축별 복귀 PP 속도(mm/s)와 Recipe 간 대기시간을 저장한다. 위치는 직접 입력하거나 현재 위치를 등록한다. 복귀 가감속은 드라이브 설정을 따른다.
 
 X·Y·Z축의 장비 공통 초기 위치는 Recipe 티칭 포인트와 별도로 지정한다. 최초 시작과 최종 종료의 전체 초기 복귀에서 **Z축 클리어**는 Z축의 초기 위치 도달·정지를 유효한 피드백으로 확인한 상태다. Recipe 전환과 Repeat 반복 중에는 Z축 초기 위치를 요구하지 않는다. DT에서는 가상 Z축, Sync에서는 실제·가상 Z축 모두를 확인한다.
 
 | 복귀 시점 | 갠트리 | Loader |
 |---|---|---|
-| 새 Auto Start | X·Y·Z축이 각 초기 위치로 동시에 복귀 | Z축 클리어 즉시 Loader1·Loader2 동시 Unload |
-| 다음 Recipe로 전환 또는 Repeat로 목록 처음에 복귀 | 마지막 포인트에 정지한 채 다음 Load 완료 후 P1 X·Y·Z 동시 이동 | 마지막 Dwell 종료 후 즉시 Unload하고 Recipe 간 대기가 끝나면 다음 Loader를 Load |
-| Repeat OFF로 마지막 Recipe 정상 종료 | 마지막 포인트의 Dwell이 끝나면 X·Y·Z축이 각 초기 위치로 동시에 복귀 | Z축 클리어 즉시 Loader1·Loader2 동시 Unload |
+| 새 Auto Start | X·Y·Z축이 각 초기 위치로 동시에 복귀 | Z축 클리어 즉시 Loader1·Loader2 각 초기 목표로 이동 |
+| 목록 내 전환·Repeat | 대기 후 다음 P1 | 대기 후 다음 P1에서 목표가 바뀌는 Loader만 이동 |
+| Repeat OFF로 마지막 Recipe 정상 종료 | 마지막 포인트의 Dwell이 끝나면 X·Y·Z축이 각 초기 위치로 동시에 복귀 | Z축 클리어 즉시 Loader1·Loader2 각 초기 목표로 이동 |
 
-전체 초기 복귀 중 X·Y가 이동 중이어도 Z축이 클리어되면 즉시 Unload를 시작한다. 두 Loader는 서로의 복귀 완료를 기다리지 않는다. 이미 초기 위치에 있는 축과 Unload 끝단이 확인된 Loader에는 불필요한 복귀 지령을 보내지 않는다.
+전체 초기 복귀에서 Z축 클리어가 확인되면 X·Y의 도착을 기다리지 않고 두 Loader를 각 초기 목표로 이동한다.
 
-첫 Recipe는 전체 초기 복귀 후 대기 없이 지정 Loader를 Load한다. 다음 Recipe가 있거나 Repeat로 목록을 반복하면 마지막 Dwell 직후 축 이동 지령 없이 그 위치에서 현재 Loader를 Unload한다. 현재 Recipe의 지정 Loader가 Unload 끝단에 정지하면 완료를 집계하고 Auto Setup의 **Recipe 간 대기시간**만큼 Running과 Servo On을 유지한다. 대기 후 축 정지와 다음 Recipe의 지정 Loader 끝단·정지를 확인하고 해당 Loader를 Load한다.
+첫 Recipe는 전체 초기 복귀 직후 P1을 시작한다. 다음 Recipe가 있으면 마지막 Dwell 종료 시 완료 횟수를 올리고 축과 두 Loader의 마지막 상태, Running과 Servo On을 유지한다. Recipe 간 대기 후 다음 P1 목표를 적용한다. 전환이나 Repeat 순환에 별도 Unload와 Z축 초기 복귀를 넣지 않는다.
 
-대기시간은 장비 공통 설정으로 기본 1.0초, 범위 0.0~10.0초, 단위 0.1초다. 0.0초는 Unload 확인 직후 다음 Recipe를 시작한다. 목록 내 전환은 Repeat 설정과 무관하며 같은 Recipe 반복과 목록 순환에도 적용한다. 마지막 정상 종료에는 적용하지 않는다. 대기 중 Stop 또는 Fault가 발생하면 다음 이동과 Load를 취소한다.
+Recipe 간 대기시간은 기본 1.0초, 0.0~10.0초 범위에서 0.1초 단위다. 0.0초이면 다음 P1을 바로 시작한다. 최초 시작 및 최종 종료에는 적용하지 않는다. 대기 중 Stop·Fault는 다음 이동을 취소한다.
 
-두 Loader의 동시 Load를 허용하며, 선택한 Loader의 Load 끝단과 정지가 확인될 때까지 축을 정지 상태로 유지한다. Sync에서는 실제·가상 양쪽을 확인한다. 그 뒤 P1부터 PN까지 각 점의 X·Y·Z 중 이동이 필요한 축을 한 번의 `move_abs`로 지령하고 전 축 도달·정지 확인 후 Dwell을 시작한다. 축별 속도와 이동 거리에 따라 도착 시각은 다를 수 있다. Load 중 Stop 또는 실패 시 P1 지령을 보내지 않는다. Repeat OFF의 마지막 복귀에는 다음 P1 이동이 없다.
+P1부터 PN까지 각 점에서 이동이 필요한 축을 한 번의 `move_abs`로 지령하고 목표가 다른 Loader도 병렬로 출발시킨다. 목표에 정지한 장치는 지령을 생략한다. DT는 가상, Sync는 실제·가상 양쪽에서 모든 축의 목표 도달·정지와 두 Loader의 지정 끝단·정지를 확인한 뒤 Dwell을 시작한다.
 
-전체 초기 복귀는 세 축의 초기 위치 도달·정지와 두 Loader의 Unload 끝단이 모두 확인되면 완료된다. 최초 PCB Loading과 최종 정상 종료는 각각 이 확인을 거친다.
+전체 초기 복귀는 세 축의 초기 위치 도달·정지 및 두 Loader의 설정 끝단·정지가 모두 확인되면 완료한다. Repeat OFF 마지막 행은 전체 초기 복귀 후 완료를 집계한다.
 
 준비 이동 중에도 Running을 유지하며 실패·timeout 시 Fault로 전환한다. Cycle Preparation을 시스템 Init으로 취급하지 않는다.
 
 ### 8.3 한 사이클 Sequence
 
-Auto Controller는 전체 운전을 관리하고, 하위 Sequencer가 개별 사이클을 실행한다. 각 사이클은 Recipe Manager가 제공한 저장본 한 건과 그 안에 지정된 Loader를 사용한다.
+Auto Controller는 전체 운전을 관리하고, 하위 Sequencer가 개별 사이클을 실행한다. 각 사이클은 Recipe Manager가 제공한 저장본 한 건과 각 점의 두 Loader 목표를 사용한다.
 
-Loader1과 Loader2가 동시에 Load 상태일 수 있다. Recipe는 지정한 Loader 한 대만 제어하며 다른 Loader의 Unload를 요구하지 않는다. 지정 Loader가 이미 Load 끝단에 정지해 있으면 Load 지령을 생략한다. 각 Loader의 피드백 유효성, 양단 센서 또는 양방향 밸브 동시 ON 오류는 개별적으로 확인한다.
+초기 위치와 각 포인트에서 Loader1·Loader2 각각의 목표를 Load 또는 Unload로 지정한다. 두 대의 동시 Load를 허용한다. 각 장치의 피드백 유효성과 센서·밸브 모순을 독립적으로 확인한다.
 
 | 단계 | 실행 | 다음 단계 조건 |
 |---|---|---|
 | Start Check | Cycle Preparation 완료, 장치 준비·Loader 피드백 확인 | 시작 조건 충족 |
-| PCB Loading | 축 정지 상태에서 지정 Loader를 Load | 지정 Loader의 Load 끝단 및 정지 확인 |
-| Gantry Path Execution | P1~PN 각 점에서 X·Y·Z 동시 PP 후 Dwell | 각 점의 모든 대상 완료 및 Dwell 종료 |
-| PCB Unloading | 마지막 Dwell 후 위 복귀 시점에 맞춰 축 복귀 및 Unload 수행 | Unload 끝단 확인 및 해당 복귀 완료 |
+| 포인트 이동 | P1~PN에서 변경이 필요한 축과 두 Loader를 병렬 제어 | 모든 축과 두 Loader의 목표 도달·정지 |
+| Dwell | 해당 점의 목표 상태 유지 | 대기 종료 후 다음 점 또는 Recipe 완료 처리 |
 | Cycle Complete | Done 결과 반환 | 상위 Auto Control로 반환 |
 
 Loader 완료는 DT의 가상 센서, Sync의 실제·가상 센서 모두로 판정한다. Sequence는 Done / Aborted / Fault 결과를 반환하며 자체 무한 반복을 포함하지 않는다.
@@ -447,9 +446,9 @@ Loader 완료는 DT의 가상 센서, Sync의 실제·가상 센서 모두로 �
 
 | 결과·설정 | Auto Control 처리 |
 |---|---|
-| Done · 다음 Recipe 있음 | Repeat 설정과 관계없이 Running 유지, Recipe 간 대기 후 다음 Recipe의 Cycle Preparation 시작 |
+| Done · 다음 Recipe 있음 | Repeat 설정과 관계없이 Running 유지, Recipe 간 대기 후 다음 Recipe의 P1 시작 |
 | 마지막 Recipe Done + Repeat OFF | 전체 초기 복귀 완료 및 Servo Off 확인 후 Ready |
-| 마지막 Recipe Done + Repeat ON | Running과 누적 횟수 유지, Recipe 간 대기 후 첫 번째 Recipe의 Cycle Preparation 시작 |
+| 마지막 Recipe Done + Repeat ON | Running과 누적 횟수 유지, Recipe 간 대기 후 첫 번째 Recipe의 P1 시작 |
 | Aborted / Stop | 반복 예약 취소. 정상 정지 후 Servo Off 확인, Fault가 없으면 Ready |
 | Fault | 반복 예약 취소. 복구 후 자동 재개 없음 |
 
@@ -572,16 +571,16 @@ Jog·PV에는 이동 완료 timeout을 두지 않는다. 명령 응답과 동작
 
 ## 11. Digital Twin UDP/JSON 인터페이스
 
-M1에서는 수동 운전 중 가상 축·Loader Follow를 통합 검증한다. M2에서는 Auto에서 Follow를 회귀 검증하고 충돌 검출·해소를 새로 통합한다.
+M1에서는 수동 운전 중 가상 축·Loader Follow를 통합 검증한다. M2에서는 Auto에서 Follow를 회귀 검증한다. 충돌 감지와 실축 전달은 M3에서 검증한다.
 
 ### 11.1 연결 계약
 
-DT Demo와 Omniverse는 UDP로 JSON 평문을 교환한다. M1에서는 DT Demo에 상태 송신 목적지인 Omniverse의 IP·포트를 설정하고, Omniverse에 상태 수신용 로컬 포트를 설정한다. M2에서는 DT Demo에 충돌 수신용 로컬 포트를 설정하고, Omniverse에 충돌 송신 목적지인 DT Demo의 IP·포트를 설정한다. Omniverse 내부에서 ROS 2를 사용하는 구성에서는 UDP/JSON과 내부 ROS 2 메시지의 변환을 Omniverse 측에서 담당한다.
+DT Demo와 Omniverse는 UDP로 JSON 평문을 교환한다. M1에서는 DT Demo에 상태 송신 목적지인 Omniverse의 IP·포트를 설정하고, Omniverse에 상태 수신용 로컬 포트를 설정한다. M3에서는 DT Demo에 충돌 수신용 로컬 포트를 설정하고, Omniverse에 충돌 송신 목적지인 DT Demo의 IP·포트를 설정한다. Omniverse 내부에서 ROS 2를 사용하는 구성에서는 UDP/JSON과 내부 ROS 2 메시지의 변환을 Omniverse 측에서 담당한다.
 
 | 단계 | 방향 | 데이터 |
 |---|---|---|
 | M1 | DT Demo → Omniverse | Soft ESC의 가상 축 위치와 Loader I/O 상태 |
-| M2 | Omniverse → DT Demo | 충돌 검출·해소 결과. JSON 형식은 M2에서 정의 |
+| M3 | Omniverse → DT Demo | 충돌 검출·해소 결과. JSON 형식은 M3에서 정의 |
 | M3 | DT Demo → Omniverse | 실제 장비의 Fault 발생·해제 상태. JSON 형식은 M3에서 정의 |
 
 가상 축과 Loader 상태는 같은 Omniverse 수신 포트로 각각 별도의 UDP 패킷을 보낸다. 두 JSON은 `op`에 `publish`를 지정하고 `topic`과 `type`으로 상태를 구분한다. `msg`에 상태를 담는다. 두 패킷의 `msg.header`는 ROS 2 Header 구조를 따르며, `stamp`는 `sec`와 `nanosec`로 구성한다. M1에서는 `frame_id`를 빈 문자열로 둔다. DT Demo의 `DT_OMNIVERSE_HOST`와 `DT_OMNIVERSE_PORT`에 목적지를 설정한다. [Omniverse Interface 사양](../design/orchestrator/modules/omniverse-interface.md)
@@ -633,13 +632,13 @@ Loader 패킷의 `topic`은 `/dt/virtual/io_states`, `type`은 `loader_state`다
 
 ### 11.4 충돌 상태
 
-M2에서 Omniverse의 충돌 검출·해소를 구현하고, DT Demo로 보내는 JSON의 형식과 전달 방식을 정의한다. 유효한 검출 결과를 받으면 System Controller가 §5.4에 따라 현재 모드의 공통 Stop·Fault를 처리한다. 유효한 해소 상태를 받은 뒤 작업자의 Fault 해제와 준비 상태 확인으로 복구한다. 미수신 또는 무효 결과는 감시 상태로 표시한다.
+M3에서 Omniverse의 충돌 검출·해소를 구현하고, DT Demo로 보내는 JSON의 형식과 전달 방식을 정의한다. 유효한 검출 결과를 받으면 System Controller가 §5.4에 따라 현재 모드의 공통 Stop·Fault를 처리한다. 유효한 해소 상태를 받은 뒤 작업자의 Fault 해제와 준비 상태 확인으로 복구한다. 미수신 또는 무효 결과는 감시 상태로 표시한다.
 
-첫 M2 충돌 검증은 위치를 확인할 수 있는 가상 축과 Loader 끝단을 대상으로 한다.
+첫 M3 충돌 검증은 위치를 확인할 수 있는 가상 축과 Loader 끝단을 대상으로 한다.
 
 ### 11.5 갱신 및 미수신 처리
 
-DT와 Sync 모두 유효한 가상 상태만 보낸다. 기본 송신 주기는 50 ms이며 `DT_OMNIVERSE_PERIOD_MS`로 설정한다. UDP/JSON 송신은 Motion Server 명령·Heartbeat 처리와 독립적으로 진행한다. Omniverse가 패킷 순서와 유실 시 표시를 처리하며 수신 복구 후 최신 상태부터 추종한다. Omniverse 미연결만으로 DT Demo 운전을 중단하지 않는다. 충돌 감시 미수신 표시와 짧은 충돌 검출의 전달은 M2에서 다룬다.
+DT와 Sync 모두 유효한 가상 상태만 보낸다. 기본 송신 주기는 50 ms이며 `DT_OMNIVERSE_PERIOD_MS`로 설정한다. UDP/JSON 송신은 Motion Server 명령·Heartbeat 처리와 독립적으로 진행한다. Omniverse가 패킷 순서와 유실 시 표시를 처리하며 수신 복구 후 최신 상태부터 추종한다. Omniverse 미연결만으로 DT Demo 운전을 중단하지 않는다. 충돌 감시 미수신 표시와 짧은 충돌 검출의 전달은 M3에서 다룬다.
 
 ## 12. HMI 기능 사양
 
@@ -671,12 +670,12 @@ Snapshot에는 시스템 상태와 운전 모드, 연결된 HMI·Pendant와 조�
 
 | 화면 | 표시·조작 | 적용 조건·결과 |
 |---|---|---|
-| Auto Control | 실행 순서별 Recipe 선택(1~4개), 대상 Loader 자동 표시, Start·Repeat 토글, 현재 Recipe·단계·경유점, 전체 및 순서별 완료 횟수, 실행 불가 사유 | Auto·Ready에서 조작권을 가진 HMI 또는 Pendant만 선택·변경 가능. Start는 실행 조건도 확인 |
+| Auto Control | 실행 순서별 Recipe 선택(1~20개), 행별 점 수와 현재 Loader1·2 목표 표시, Start·Repeat 토글, 현재 Recipe·단계·경유점, 전체 및 순서별 완료 횟수, 실행 불가 사유 | Auto·Ready에서 조작권을 가진 HMI 또는 Pendant만 선택·변경 가능. Start는 실행 조건도 확인 |
 | Manual Control · M1 | 축 위치·Servo·Homing·Fault, Servo 축별·전체, Jog, PP 축별·선택 축, Homing, Loader별 Unload/Load·센서·출력·정지 확인 | 조작권을 가진 HMI에서 일반 수동 조작을 활성화하고, 모든 HMI에서 상태 표시를 유지한다. Pendant Loader 선택은 L1/R1의 대상에 적용한다. |
-| Manual Control · M2 티칭 | Recipe 이름·Loader, 대상 포인트(P1~P10), X·Y·Z 등록값과 현재값, 현재 위치 등록·다음 포인트·티칭 종료 | 티칭 중에만 표시한다. Pendant의 포인트 선택·등록과 저장 결과도 실시간으로 반영한다. |
-| Recipe | 새로 만들기·불러오기·저장·다른 이름 저장, 이름·설명·대상 Loader, P1~P10 표, 사용 개수(1~10), 티칭, 축별 PP 속도 기본값과 포인트별 속도 변경값, 미저장 변경·입력 오류 | 좌표·Dwell은 표, 축별 PP 속도는 선택 행 상세. 편집은 Ready, 위치 등록은 Manual·Ready·정지 |
+| Manual Control · M2 티칭 | Recipe 이름, 대상 포인트(P1~P10), X·Y·Z와 두 Loader 등록값과 현재값, 현재 위치 등록·다음 포인트·티칭 종료 | 티칭 중에만 표시한다. Pendant의 포인트 선택·등록과 저장 결과도 실시간으로 반영한다. |
+| Recipe | 새로 만들기·불러오기·저장·다른 이름 저장, 이름·설명, P1~P10 표, 사용 개수(1~10), 티칭, 축별 PP 속도 기본값과 포인트별 속도 변경값, 미저장 변경·입력 오류 | 포인트별 좌표·Loader1·2 목표·속도·Dwell은 표에서 편집. 편집은 Ready, 위치 등록은 Manual·Ready·정지 |
 | Device Setup · M1 | X·Y·Z·Loader1·Loader2의 실제·가상 매핑, 피드백 유효 여부, 정지·Fault, Sync 전환 차단 대상과 사유, 양방향 Parameter Sync와 Parameter Save | 현재 적용된 Axis Index와 실린더별 I/O ID·슬롯·채널을 읽기 전용으로 표시한다. 매핑 변경은 시험별 설정 파일에서 관리한다. 파라미터 비교, 적용 후 읽기 확인, 적용 차단 사유와 별도 저장 결과를 표시한다. |
-| Device Setup · M2 · Auto Setup | X·Y·Z축별 초기 위치와 복귀 PP 속도 조회·변경·저장. 초기 위치 직접 입력 및 현재 위치 등록(Teaching) | 장비 공통 설정. 복귀 가감속은 각 드라이브의 기존 설정 사용 |
+| Device Setup · M2 · Auto Setup | X·Y·Z축별 초기 위치와 Loader1·2 목표, 복귀 PP 속도 및 Recipe 간 대기시간 조회·변경·저장. 초기 위치 직접 입력 및 현재 위치 등록(Teaching) | 장비 공통 설정. 복귀 가감속은 각 드라이브의 기존 설정 사용 |
 | Device Setup · M2 | PDO 조회·비교, State Alignment, 작업 상태 | 실행 조건과 결과 확인은 9장을 따른다. |
 | Diagnostics | 연결·EtherCAT·제어권, 실제·가상 축·I/O 비교, Fault 상세·복구 안내, 이벤트 이력과 Motion Server 재시작 | 조회는 모든 상태에서 가능하다. 재시작은 연결·제어권, 전체 버스 축 정지·Servo Off와 운전 Loader 정지를 확인한 뒤 실행한다. |
 
@@ -687,7 +686,7 @@ M1은 고정 프레임, Manual, Device Setup의 조회·Parameter Sync·Paramete
 - Sync 수동 화면은 실제 위치를 주 표시하고 가상 위치를 함께 표시한다.
 - Diagnostics의 위치 차이는 실제 - 가상으로 표시하고 차이만으로 새 Fault를 발생시키지 않는다.
 - 통신 단절로 갱신되지 않는 값은 마지막 수신값과 수신 시각으로 표시한다.
-- M2에서는 Digital Twin 연결 단절과 충돌 Fault를 분리하여 표시한다.
+- M3에서는 Digital Twin 연결 단절과 충돌 Fault를 분리하여 표시한다.
 - 이벤트 이력은 Orchestrator 수집 정보로 관리한다. Fault 발생·해제, 연결·제어권 변경, 초기화·Pairing·Alignment 결과를 포함한다.
 - 복구 안내는 다음 조치를 알 수 있도록 표시하고 Fault 해제는 공통 버튼을 사용한다.
 
@@ -773,14 +772,14 @@ HMI의 다축 PV 설정바는 선택한 Recipe 번호와 이름을 표시하고,
 
 | Auto 기본 입력 | 동작 |
 |---|---|
-| D-pad 위 / 아래 | 실행 순서 1~4 중 이전 / 다음 행 선택 |
+| D-pad 위 / 아래 | 실행 순서 1~20 중 이전 / 다음 행 선택 |
 | D-pad 왼쪽 / 오른쪽 | 선택한 행에서 이전 / 다음 저장 Recipe 선택. 미선택도 포함한다. |
 | × | Repeat OFF / ON 전환 |
 | △ 1초 이상 | Auto Start 한 번 요청. 짧게 누르면 시작하지 않는다. |
 | ○ | 조작권과 관계없이 공통 Stop |
 | □ | 조작권을 가진 Pendant에서 기존 조건에 따라 Fault Reset 요청 |
 
-선택한 행과 Recipe, 대상 Loader, Repeat를 HMI의 Auto Control에 표시한다. 미선택 행은 건너뛰고 번호 순으로 실행한다. 네 행이 모두 비어 있으면 Start를 거절한다. 실행 목록을 바꿔도 Recipe 파일은 변경하지 않는다.
+Auto Control은 선택 행과 Recipe, Repeat, 운전 중인 점의 두 Loader 목표를 표시한다. 모두 미선택이면 Start를 거절한다. 실행 목록 변경은 Recipe 파일에 영향을 주지 않는다.
 
 Auto에서는 Manual의 네 가지 Pendant 모드 입력을 중지한다. L2, 스틱, L1·R1으로 Servo·축·Loader를 조작할 수 없다. Auto Start를 접수하면 L2와 무관하게 Servo On을 요청한다. L2를 놓아도 운전 중에는 Servo On을 유지한다. Stop 후 정지가 확인되거나 Repeat OFF 목록 정상 완료 시 전체 초기 복귀가 확인되면 Servo Off를 요청한다. 모드를 바꾸거나 조작권을 넘겨받기 전부터 누르고 있던 △는 Start로 처리하지 않는다. 설정 및 시작 권한은 MOD-12를 따른다.
 
@@ -820,11 +819,11 @@ LED 밝기 기본값은 35%다. 저주파·고주파 모터의 기본 세기는 
 | CHK-04 | 수동 조작 | Source 선택에 따른 일반 지령 허용, Trigger 직접 Enable, 단축 Jog·다축 PV 구분 |
 | CHK-05 | 경유점 실행 | 모든 대상 도달·정지 후 Dwell·다음 점. 마지막 사용 포인트 완료 후 상위 운전 결과 확인 |
 | CHK-06 | Recipe 저장 | HMI·Pendant 각각 저장 후 다시 읽기, 위치 등록과 저장 분리, 미저장 값 미적용, DT·Sync 티칭 위치 구분, 사용 포인트 수 적용 및 미사용 포인트 보존 |
-| CHK-07 | Auto Repeat | 목록 1회·무한 반복, Recipe별 Done 집계, Unload 완료 전 다음 Loading 차단, Stop/Fault/초기화 후 자동 반복 없음 |
+| CHK-07 | Auto Repeat | 목록 1회·무한 반복, Recipe별 Done 집계, 마지막 목표 유지와 대기 후 다음 P1 실행, Stop/Fault/초기화 후 자동 반복 없음 |
 | CHK-08 | 초기화 | 모든 상태에서 요청 가능, 제한 시간 후 Init, 정지·준비 미확인 시 Ready 금지 |
 | CHK-09 | State Alignment | 가상 Servo On 후 일반 PP·I/O로 정렬. 원점·모델 상태 덮어쓰기 없음 |
 | CHK-10 | M1 Parameter Sync | 실제·가상 축의 8개 항목 양방향 비교·적용·읽기 검증과 HMI Parameter Save 확인. 필수 항목 미확인 시 쓰기 전 적용 차단과 사유 표시 |
-| CHK-11 | M2 충돌 | 모드별 Stop/Fault 및 사용자 복구. 단순 Digital Twin 단절과 구분 |
+| CHK-11 | M3 충돌 | 모드별 Stop/Fault 및 사용자 복구. 단순 Digital Twin 단절과 구분 |
 | CHK-12 | 표시·햅틱 | 라이트바 동기화·경보 우선순위, 티칭 진입·등록·저장 햅틱, Auto 중 이동 진동 차단 및 Start·전체 정상 완료·새 축 Fault 햅틱 확인 |
 | CHK-13 | M1 Device Setup과 Sync 전환 | 실제·가상 매핑, 피드백 유효성, 정지·Fault와 Sync 전환 차단 대상·사유 확인 |
 | CHK-14 | M1 HMI·Motion Server 복구 | Galaxy Tab S8 Ultra(2960×1848) 가로 화면 및 소형 세로 화면, 초기화·계획 재시작, 통신 복구 후 Target Mode 유지와 새 제어권·지령 확인 |
@@ -843,7 +842,7 @@ Soft ESC 기반 패키지는 완료했고, 준비된 Motion Server + Soft ESC �
 | TBD-03 | PV 제한 | DT 가상축과 Sync 실제축 기준 거리 제한의 감속·지연·여유 거리·갱신 주기 및 각 장치의 한계 보호 검증 |
 | TBD-04 | 완료·timeout | 위치 허용오차, PP 등 동작 완료 시 정지 판정, Loader 끝단 유지 회로·모델 검증 및 PP·Homing·Loader·초기화·명령 응답 시간 및 공통 Stop 기본값의 통합 시험 검증 |
 | TBD-06 | Digital Twin | USD·I/O 매핑, Loader 중간 표시, 데모 LAN의 UDP 운용 포트 및 Omniverse 수신 측의 순서 역전·유실 처리 |
-| TBD-07 | M2 충돌 전달 | 충돌 JSON 형식, 충돌 대상 이름의 모델 매핑, 짧은 검출의 발행·유지·수신 처리 |
+| TBD-07 | M3 충돌 전달 | 충돌 JSON 형식, 충돌 대상 이름의 모델 매핑, 짧은 검출의 발행·유지·수신 처리 |
 | TBD-08 | 기능 지원 확인 | 실제 Soft ESC 모델·가상 I/O/PDO 지원과 기존 Motion Server API 연계 확인 |
 
 ### 15.2 기준 자료
@@ -859,6 +858,6 @@ Soft ESC 기반 패키지는 완료했고, 준비된 Motion Server + Soft ESC �
 
 Soft ESC는 기존 Motion Server·EtherCAT의 지령을 Omniverse FMU로 전달하고 모델 위치·속도·도달 피드백을 제어 환경에 반환한다. 단일 축 PP의 완료, Stop·Fault와 재초기화를 첫 통합 범위로 삼는다.
 
-실제 장비에서 Fault가 발생하면 Motion Server 진단·피드백과 Device Manager의 실제 장치 매핑을 사용하여 Omniverse의 대응 DT 장치에 표시한다. 해당 장비의 해제가 확인되면 표시를 갱신한다. DT에서 실제 장비 Fault의 출처를 식별할 수 있어야 한다. 표시 대상과 상세 데이터는 M3 연동 설계에서 확정한다. [Omniverse Interface의 실제 장비 Fault 표시](../design/orchestrator/modules/omniverse-interface.md#실제-장비-fault-표시--m3)
+실제 장비에서 Fault가 발생하면 Motion Server 진단·피드백과 Device Manager의 실제 장치 매핑을 사용하여 Omniverse의 대응 DT 장치에 표시한다. 해당 장비의 해제가 확인되면 표시를 갱신한다. DT에서 실제 장비 Fault의 출처를 식별할 수 있어야 한다. 표시 대상과 상세 데이터는 M3 연동 설계에서 확정한다. [Omniverse Interface의 실제 장비 Fault 표시](../design/orchestrator/modules/omniverse-interface.md#실제-장비-fault-표시--m3) M3에서 실축 이상 상태의 전달 범위를 확정하고, 반대 방향으로는 DT가 감지한 충돌을 Sync에서 실축 정지와 연계한다.
 
 Time Gear는 실시간 통신·Heartbeat·Watchdog을 Wall-clock 기준으로 유지하면서 모델 진행 시간의 기준·감속·가속을 검증한다. 시험 배율·Step 범위와 FMU·PhysX 간 실행 책임은 호환성 및 계측 결과로 확정한다. [M3 개발 및 검증 계획](../planning/orchestrator-implementation-plan.md#9-m3--phase-2--ovfmiomniverse-통합-soft-esc-중계-및-time-gear)

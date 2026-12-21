@@ -4,10 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-visual">
   <title>DT Demo HMI</title>
-  <link rel="stylesheet" href="/style.css">
-  <link rel="stylesheet" href="/production.css">
-  <script defer src="/production.js"></script>
-  <script defer src="/panel.js"></script>
+  <link rel="stylesheet" href="/style.css?v=20261217.2">
+  <link rel="stylesheet" href="/production.css?v=20261217.2">
+  <script defer src="/motion-numbers.js?v=20261217.2"></script>
+  <script defer src="/production.js?v=20261217.2"></script>
+  <script defer src="/panel.js?v=20261217.2"></script>
 </head>
 <body data-page="manual-control">
   <main>
@@ -139,13 +140,14 @@
       <div class="workspace-heading"><h2>Auto Control</h2></div>
       <div class="production-grid">
         <section class="panel">
-          <div class="panel-heading"><h3>실행 순서</h3><button id="repeat" disabled aria-pressed="false">Repeat OFF</button></div>
+          <div class="panel-heading"><h3>실행 순서 <small id="sequence-count"></small></h3><button id="repeat" disabled aria-pressed="false">Repeat OFF</button></div>
           <div id="sequence"></div>
           <p id="auto-guide"></p>
         </section>
         <section class="panel">
           <div class="panel-heading"><h3>진행 상황</h3><strong id="auto-count"></strong></div>
           <div class="process-state"><strong id="auto-phase">대기</strong><span id="auto-active"></span></div>
+          <p id="auto-loaders"></p>
           <div id="auto-feedback"></div>
           <p id="auto-blocker" class="attention"></p>
           <button id="auto-start" disabled>Auto Start</button>
@@ -164,10 +166,12 @@
         <div class="recipe-fields">
           <label>이름<input id="recipe-name" maxlength="80"></label>
           <label>설명<input id="recipe-description" maxlength="500"></label>
-          <label>대상 Loader<select id="recipe-loader"><option>Loader1</option><option>Loader2</option></select></label>
           <label>사용 점 수<select id="recipe-count"></select></label>
+          <div class="recipe-defaults">
+            <span>기본 PP 속도 (mm/s)</span>
+            <div id="recipe-speeds" class="triple"></div>
+          </div>
         </div>
-        <div class="actions"><strong>기본 PP 속도 (mm/s)</strong><div id="recipe-speeds" class="triple"></div></div>
       </div>
       <section class="panel recipe-path">
         <div class="panel-heading"><h3>티칭 포인트</h3><span>속도를 비워 두면 축별 기본값을 사용합니다.</span></div>
@@ -203,13 +207,21 @@
         <div class="setup-stack">
           <section class="panel" id="auto-setup">
             <div class="panel-heading"><h3>Auto Setup</h3><output id="setup-save-status"></output></div>
-            <p>초기 위치 (mm) · Auto 시작 및 최종 복귀 시 사용</p>
-            <div id="home-position" class="triple"></div>
-            <p>복귀 PP 속도 (mm/s)</p><div id="home-speeds" class="triple"></div>
-            <div class="recipe-delay">
-              <label for="recipe-delay">Recipe 간 대기시간 (s)</label>
-              <input class="target" id="recipe-delay" type="number" inputmode="decimal" min="0" max="10" step="0.1" value="1.0" required aria-describedby="recipe-delay-range">
-              <small id="recipe-delay-range">0.0~10.0초 · 0.1초 단위</small>
+            <p>초기 위치 (mm) · Auto 시작·정상 종료 시</p>
+            <div class="home-fields">
+              <div id="home-position" class="triple"></div>
+              <div class="loader-targets" id="home-loaders"></div>
+              <div class="return-speeds">
+                <span>복귀 PP 속도 (mm/s)</span>
+                <div id="home-speeds" class="triple"></div>
+              </div>
+              <div class="recipe-delay">
+                <label for="recipe-delay">Recipe 간 대기시간 (s)</label>
+                <div>
+                  <input class="target" id="recipe-delay" type="number" inputmode="decimal" min="0" max="10" step="0.1" value="1.0" required aria-describedby="recipe-delay-range">
+                  <small id="recipe-delay-range">0.0~10.0초<br>0.1초 단위</small>
+                </div>
+              </div>
             </div>
             <div class="actions"><button id="capture-setup">현재 위치 등록</button><button id="save-setup">Auto Setup 저장</button></div>
           </section>
@@ -361,6 +373,7 @@
         <div class="command-feedback">
           <p id="system-summary" class="signal">상태 수신 대기</p>
           <p id="fault" role="alert"></p>
+          <p id="number-hint" role="status"></p>
           <p id="notice" role="status"></p>
           <p id="pendant-status" role="status" hidden></p>
           <p id="pv" role="status" hidden></p>

@@ -19,7 +19,7 @@ const stopLabels = {pending: '확인 중', confirmed: '확인됨', unconfirmed: 
 const pendantModes = {Single: '단축 Jog', Multi: '다축 PV', Alignment: 'State Alignment', ParameterSync: 'Parameter Sync', Auto: 'Auto'};
 const jogSpeeds = {slow: 'Low', fast: 'High'};
 const copyDirections = {physical: '실제 → 가상', virtual: '가상 → 실제'};
-const speedFormat = new Intl.NumberFormat('ko-KR', {maximumFractionDigits: 4});
+const percentFormat = new Intl.NumberFormat('ko-KR', {maximumFractionDigits: 4});
 let snapshot;
 let lastFrame = 0;
 let lastReceivedAt;
@@ -65,10 +65,10 @@ for (const name of names) {
     </div>
     <div class="axis-operation">
       <label class="goal">PP 목표 (mm)
-        <input class="target" aria-label="${name} 목표 위치" type="number" inputmode="decimal" step="any">
+        <input class="target" aria-label="${name} 목표 위치" type="number" inputmode="decimal">
       </label>
       <label class="pp-speed">PP 속도 (mm/s)
-        <input class="target" aria-label="${name} PP 속도 (mm/s)" type="number" inputmode="decimal" step="any" readonly>
+        <input class="target" aria-label="${name} PP 속도 (mm/s)" type="number" inputmode="decimal" readonly>
       </label>
       <button type="button" class="primary axis-pp" disabled>목표로 이동</button>
       <div class="axis-actions">
@@ -107,6 +107,8 @@ for (const name of names) {
     render();
   };
   row.querySelector('.selected').onchange = render;
+  motionNumbers.bind(row.querySelector('.goal input'), true);
+  motionNumbers.bind(row.querySelector('.pp-speed input'), false);
   for (const field of row.querySelectorAll('input.target')) field.oninput = render;
   row.querySelector('.axis-pp').onclick = () => executePp([readTarget(name, row)]);
   row.querySelector('.jog-speed-toggle').onclick = () => toggleJogSpeed(name);
@@ -356,7 +358,7 @@ function setupDeviceCell(device, side, position) {
 function renderDeviceSetup(setup, sync) {
   const positions = Object.fromEntries(names.map((name) => [name, ['physical', 'virtual'].map((side) => {
     const position = snapshot[side]?.[name]?.position;
-    return Number.isFinite(position) ? position.toFixed(3) + ' mm' : null;
+    return Number.isFinite(position) ? motionNumbers.position(position) + ' mm' : null;
   })]));
   const key = JSON.stringify([setup, sync, fresh, positions]);
   if (key === renderedSetup) return;
@@ -423,9 +425,7 @@ const parameterLabels = {
   jog_low_velocity: 'Jog Low 속도', jog_high_velocity: 'Jog High 속도',
 };
 const parameterSides = sides;
-const parameterFormat = new Intl.NumberFormat('ko-KR', {
-  useGrouping: false, minimumFractionDigits: 2, maximumFractionDigits: 2,
-});
+const positionParameters = new Set(['negative_limit', 'positive_limit']);
 
 function setupTable(headings, rows) {
   const table = document.createElement('table');
@@ -460,13 +460,8 @@ function parameterReadback(preview, side) {
   return {values: preview[column], units: preview[column + '_units']};
 }
 
-function parameterInputValue(input) {
-  const value = input.valueAsNumber;
-  return Number.isFinite(value) ? Number(parameterFormat.format(value)) : value;
-}
-
 function parameterChanged(input) {
-  return !input.hidden && parameterInputValue(input) !== Number(input.defaultValue);
+  return !input.hidden && input.valueAsNumber !== Number(input.defaultValue);
 }
 
 function parameterDirty(side) {
@@ -485,13 +480,10 @@ function createParameterEditor(preview) {
       input.className = 'target';
       input.type = 'number';
       input.inputMode = 'decimal';
-      input.step = '0.01';
+      motionNumbers.bind(input, positionParameters.has(key));
       input.setAttribute('aria-label', `${preview.axis} ${sideLabels[side]} ${label} 수정값`);
       input.oninput = render;
-      input.onblur = () => {
-        if (Number.isFinite(input.valueAsNumber)) input.value = parameterFormat.format(input.valueAsNumber);
-        render();
-      };
+      input.onblur = render;
       fields[side][key] = {current, input};
       cell.append(current, input);
       return cell;
@@ -526,17 +518,18 @@ function renderParameterEditor(setup, axis, direction, available) {
     for (const [key, {current, input}] of Object.entries(parameterEditor.fields[side])) {
       const valid = Number.isFinite(values[key]) && Boolean(units[key]);
       if (refresh) {
-        const displayValue = valid ? parameterFormat.format(values[key]) : '';
+        const display = positionParameters.has(key) ? motionNumbers.position : motionNumbers.rate;
+        const displayValue = valid ? display(values[key]) : '';
         current.textContent = valid ? `${displayValue} ${units[key]}` : '—';
-        input.defaultValue = displayValue;
-        input.value = displayValue;
+        motionNumbers.set(input, valid ? values[key] : null);
+        input.defaultValue = input.value;
         input.hidden = !valid;
       }
       input.readOnly = !editable || !available;
     }
     parameterEditor.revisions[side] = revision;
     button.disabled = !available || !editable || !parameterDirty(side) ||
-      Object.values(parameterEditor.fields[side]).some(({input}) => !Number.isFinite(input.valueAsNumber));
+      Object.values(parameterEditor.fields[side]).some(({input}) => !Number.isFinite(motionNumbers.read(input)));
   }
   const dirty = visible && parameterSides.some(parameterDirty);
   renderReasons('setup-parameter-issues', visible ? [
@@ -598,7 +591,7 @@ function renderSetupOperation(setup, ready) {
   const output = find(`setup-${activeGroup}-result`);
   if (operation.action === 'alignment') {
     output.append(setupTable(['대상', '정렬 결과'], [
-      ...Object.entries(result.axis_positions).map(([name, value]) => [name, value.toFixed(3) + ' mm']),
+      ...Object.entries(result.axis_positions).map(([name, value]) => [name, motionNumbers.position(value) + ' mm']),
       ...Object.entries(result.loader_endpoints).map(([name, endpoint]) => [name, endpoints[endpoint]]),
     ]));
     return;
@@ -631,8 +624,8 @@ function renderPendantStatus(ready) {
   if (mode === 'Single') {
     speed = 'Jog ' + (jogSpeeds[snapshot.jog_speeds?.[snapshot.pendant_axis] ?? snapshot.jog_speed] ?? jogSpeeds.slow);
   } else if (mode === 'Multi' && Number.isFinite(scale) && Number.isFinite(maxSpeed)) {
-    const setting = speedFormat.format(scale * 100) + '%';
-    const limit = speedFormat.format(maxSpeed) + ' mm/s';
+    const setting = percentFormat.format(scale * 100) + '%';
+    const limit = motionNumbers.rate(maxSpeed) + ' mm/s';
     speed = setting + ' · ' + limit;
     if (page !== 'manual-control' && page !== 'omniverse') text.push(setting, '축당 최대 요청 ' + limit);
   }
@@ -674,8 +667,8 @@ function axisDiagnostic(label, axis) {
   const reading = document.createElement('div');
   reading.className = 'feedback-reading';
   reading.append(
-    description('p', axis.position.toFixed(3) + ' mm', 'position-value'),
-    description('p', axis.velocity.toFixed(1) + ' mm/s', 'velocity-value'),
+    description('p', motionNumbers.position(axis.position) + ' mm', 'position-value'),
+    description('p', motionNumbers.rate(axis.velocity) + ' mm/s', 'velocity-value'),
   );
   const meta = document.createElement('div');
   meta.className = 'feedback-meta';
@@ -756,7 +749,7 @@ function renderDiagnostics(loaders) {
     const physical = snapshot.physical[name];
     const virtual = snapshot.virtual[name];
     const difference = feedbackCell('위치 차이 (실제 − 가상)');
-    const delta = physical && virtual ? (physical.position - virtual.position).toFixed(3) + ' mm' : '—';
+    const delta = physical && virtual ? motionNumbers.position(physical.position - virtual.position) + ' mm' : '—';
     difference.append(description('span', delta, 'position-delta'));
     return deviceRow(name, axisDiagnostic('실제', physical), axisDiagnostic('가상', virtual), difference);
   }));
@@ -938,13 +931,13 @@ function render() {
   const entries = Object.entries(snapshot.pv);
   find('pv').hidden = !entries.length;
   find('pv').textContent = entries.map(([name, s]) =>
-    name + ' PV ' + s.requested.toFixed(1) + ' → ' + s.commanded.toFixed(1) + ' mm/s').join(' · ');
+    name + ' PV ' + motionNumbers.rate(s.requested) + ' → ' + motionNumbers.rate(s.commanded) + ' mm/s').join(' · ');
 
   for (const [name, row] of rows) {
     const ppSpeed = row.querySelector('.pp-speed input');
     ppSpeed.readOnly = !hasPpSpeeds;
     if (hasPpSpeeds && !ppSpeed.dataset.initialized) {
-      ppSpeed.value = String(snapshot.pp_default_speed_mm_s);
+      motionNumbers.set(ppSpeed, snapshot.pp_default_speed_mm_s);
       ppSpeed.dataset.initialized = 'true';
     }
     const virtual = snapshot.virtual[name];
@@ -952,7 +945,7 @@ function render() {
     renderAxisFeedback(row, physical, virtual, sync);
     const readback = sync ? physical : virtual;
     find('axis-picker').querySelector(`[data-axis="${name}"] span`).textContent =
-      readback ? readback.position.toFixed(2) + ' mm' : '—';
+      readback ? motionNumbers.position(readback.position) + ' mm' : '—';
     row.querySelector('.axis-pp').disabled = !allowed || !hasPpSpeeds || !validPpTarget(readTarget(name, row));
     const hasFeedback = virtual && (!sync || physical);
     const enabled = virtual?.enabled && (!sync || physical?.enabled);
@@ -1017,8 +1010,8 @@ function renderAxisFeedback(row, physical, virtual, sync) {
   for (const [side, axis] of Object.entries({physical, virtual})) {
     const block = row.querySelector(`[data-side="${side}"]`);
     block.hidden = side === 'physical' && !sync;
-    block.querySelector('.axis-position').textContent = axis ? axis.position.toFixed(3) + ' mm' : '—';
-    block.querySelector('.axis-velocity').textContent = axis ? axis.velocity.toFixed(1) + ' mm/s' : '—';
+    block.querySelector('.axis-position').textContent = axis ? motionNumbers.position(axis.position) + ' mm' : '—';
+    block.querySelector('.axis-velocity').textContent = axis ? motionNumbers.rate(axis.velocity) + ' mm/s' : '—';
     showHoming(block.querySelector('.axis-homing'), axis);
     showTone(block.querySelector('.axis-servo'), axis ? (axis.enabled ? 'Servo On' : 'Servo Off') : '—',
       axis?.enabled ? 'good' : 'muted');
@@ -1032,8 +1025,8 @@ function renderAxisFeedback(row, physical, virtual, sync) {
 }
 
 function readTarget(name, row) {
-  return {name, position: row.querySelector('.goal input').valueAsNumber,
-    speed: row.querySelector('.pp-speed input').valueAsNumber};
+  return {name, position: motionNumbers.read(row.querySelector('.goal input')),
+    speed: motionNumbers.read(row.querySelector('.pp-speed input'))};
 }
 
 function selectedTargets() {
@@ -1298,7 +1291,7 @@ for (const side of parameterSides) {
     const {values, units} = parameterReadback(preview, side);
     if (!window.confirm(`${sideLabels[side]} ${preview.axis} 축에 수정값을 적용할까요?`)) return;
     const parameters = Object.fromEntries(Object.entries(fields[side]).map(([key, {input}]) =>
-      [key, {value: parameterChanged(input) ? parameterInputValue(input) : values[key], unit: units[key]}]));
+      [key, {value: parameterChanged(input) ? motionNumbers.read(input) : values[key], unit: units[key]}]));
     await requestSetupAction('parameter_edit', 'parameter', {
       axis: preview.axis, side, parameters, ...comparisonFields(preview),
     });

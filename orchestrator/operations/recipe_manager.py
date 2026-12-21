@@ -1,4 +1,5 @@
 """Validated, immutable Auto inputs. File names never depend on operator-supplied paths."""
+import json
 import os
 from hashlib import sha256
 from pathlib import Path
@@ -10,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, ValidationError,
 from orchestrator.devices.device_manager import AXES
 
 Speed = Annotated[FiniteFloat, Field(gt=0)]
+LoaderPosition = Literal['Unload', 'Load']
 
 
 class Record(BaseModel):
@@ -34,19 +36,29 @@ class Overrides(Record):
     Z: Speed | None = None
 
 
+class LoaderPositions(Record):
+    Loader1: LoaderPosition
+    Loader2: LoaderPosition
+
+
+LOADERS = tuple(LoaderPositions.model_fields)
+
+
 class AutoSetup(Record):
     position: Position
+    loaders: LoaderPositions
     speeds: Speeds
     recipe_delay_s: FiniteFloat = Field(default=1.0, ge=0, le=10, multiple_of=0.1)
 
 
 class Point(Record):
     position: Position
+    loaders: LoaderPositions
     speeds: Overrides = Overrides()
     dwell: FiniteFloat = Field(default=0, ge=0)
 
     def motion(self, defaults):
-        return AutoSetup(position=self.position, speeds=Speeds(**(
+        return AutoSetup(position=self.position, loaders=self.loaders, speeds=Speeds(**(
             defaults.model_dump() | self.speeds.model_dump(exclude_none=True)
         )))
 
@@ -54,7 +66,6 @@ class Point(Record):
 class Recipe(Record):
     name: str = Field(min_length=1, max_length=80)
     description: str = Field(default='', max_length=500)
-    loader: Literal['Loader1', 'Loader2']
     count: int = Field(ge=1, le=10)
     speeds: Speeds
     points: tuple[Point | None, ...] = Field(min_length=1, max_length=10)
@@ -75,8 +86,28 @@ def validate(model, data):
         detail = error.errors()[0]
         if detail['loc'] == ('recipe_delay_s',):
             raise ValueError('Recipe 간 대기시간은 0.0~10.0초 범위에서 0.1초 단위로 입력하세요.') from None
+        if 'loaders' in detail['loc']:
+            where = f"P{detail['loc'][1]+1}" if detail['loc'][0] == 'points' else '초기 위치'
+            raise ValueError(f'{where} · Loader1과 Loader2 각각 Load 또는 Unload를 선택하세요.') from None
         location = '.'.join(map(str, detail['loc'])) or 'Recipe'
         raise ValueError(f'{location} · 좌표와 사용 점 수, 양수 속도 및 0 이상의 Dwell을 확인하세요.') from None
+
+
+def read_record(model, path):
+    # Upgrade only persisted legacy files in memory. Never rewrite a file on startup.
+    data = json.loads(path.read_bytes())
+    if not isinstance(data, dict):
+        raise ValueError('저장 형식 오류')
+    if model is AutoSetup:
+        data.setdefault('loaders', dict.fromkeys(LOADERS, 'Unload'))
+    elif data.get('loader') in LOADERS and isinstance(data.get('points'), list):
+        selected = data.pop('loader')
+        for point in data['points']:
+            if isinstance(point, dict):
+                if 'loaders' in point:
+                    raise ValueError('Recipe의 기존 Loader 형식과 포인트별 설정이 중복됩니다.')
+                point['loaders'] = {name: 'Load' if name == selected else 'Unload' for name in LOADERS}
+    return validate(model, data)
 
 
 class RecipeManager:
@@ -88,9 +119,9 @@ class RecipeManager:
         for path in sorted(self.root.glob('*.json')):
             try:
                 if path.name == 'setup.json':
-                    self.setup = AutoSetup.model_validate_json(path.read_bytes())
+                    self.setup = read_record(AutoSetup, path)
                 elif path.name.startswith('recipe-'):
-                    recipe = Recipe.model_validate_json(path.read_bytes())
+                    recipe = read_record(Recipe, path)
                     if self.path(recipe.name) != path:
                         raise ValueError
                     self.saved[recipe.name] = recipe

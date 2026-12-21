@@ -2,10 +2,10 @@
 import asyncio
 
 from orchestrator.devices.device_manager import AXES
-from orchestrator.operations.recipe_manager import check_positions
+from orchestrator.operations.recipe_manager import LOADERS, check_positions
 
 Z = ('Z',)
-LOADERS = ('Loader1', 'Loader2')
+AUTO_ROWS = 20
 POSITION_TOLERANCE_MM = 0.02
 PP_TARGET_REACHED = 1 << 10
 
@@ -24,24 +24,26 @@ async def parallel(*operations):
 class AutoController:
     def __init__(self, system):
         self.system = system
-        self.rows = [''] * 4
+        self.rows = [''] * AUTO_ROWS
         self.row = 0
         self.repeat = False
-        self.counts = [0] * 4
+        self.counts = [0] * AUTO_ROWS
         self.phase = '대기'
         self.active = None
         self.point = None
-        self.loader_phase = False
-        self.loaded = None
+        self.loader_goals = None
+        self.held_loaders = {}
+        self.axes_done = False
         self.running = False
 
     def snapshot(self):
         return dict(rows=list(self.rows), row=self.row, repeat=self.repeat, counts=list(self.counts),
-                    completed=sum(self.counts), phase=self.phase, active=self.active, point=self.point)
+                    completed=sum(self.counts), phase=self.phase, active=self.active, point=self.point,
+                    loader_goals=self.loader_goals)
 
     def begin(self):
         self.phase = '시작 조건 확인'
-        self.counts = [0] * 4
+        self.counts = [0] * AUTO_ROWS
         self.active = self.point = None
 
     async def run(self, execution, setup, sequence, repeat):
@@ -61,7 +63,6 @@ class AutoController:
                     if self.active is not None:
                         await self.transition()
                     self.active = index
-                    await self.enter(recipe)
                     await self.path(recipe)
                 if not repeat:
                     break
@@ -75,8 +76,9 @@ class AutoController:
             raise RuntimeError(f'Auto {self.phase} 시간 초과') from exc
         finally:
             self.running = False
-            self.loader_phase = False
-            self.loaded = self.active = self.point = None
+            self.held_loaders.clear()
+            self.axes_done = False
+            self.loader_goals = self.active = self.point = None
 
     async def prepare(self):
         self.phase = 'Servo On 확인'
@@ -124,20 +126,19 @@ class AutoController:
             and (name not in commanded or axis.statusword & PP_TARGET_REACHED)
             for (_, name), axis in states.items()))
 
-    def endpoint(self, name, direction):
-        return all((state := self.devices.loaders.get(t)) and state.endpoint == direction and state.stopped
-                   for t in self.devices.loader_targets(self.mode, (name,)))
-
     def issue(self):
         if not self.running:
             return None
+        states = self.devices.axis_states(AXES, self.mode)
         if any(not a or not a.enabled or a.mode_display != 1 or not a.statusword & 0x8000
-               for a in self.devices.axis_states(AXES, self.mode).values()):
+               for a in states.values()):
             return 'Auto 축 Servo On·PP·Homing 상태 이탈'
-        if self.loader_phase and any(a.moving for a in self.devices.axis_states(Z, self.mode).values()):
-            return 'Loader 동작 중 Z축 이동 감지'
-        if self.loaded and not self.endpoint(self.loaded, 'opposite'):
-            return f'{self.loaded} Load 끝단 이탈'
+        if self.axes_done and any(a.moving for a in states.values()):
+            return 'Auto 도달 후 축 이동 감지'
+        for target, direction in self.held_loaders.items():
+            state = self.devices.loaders.get(target)
+            if not state or state.endpoint != direction or not state.stopped:
+                return f'{target[1]} {self.loader_goals[target[1]]} 끝단 이탈'
         return None
 
     def guard(self):
@@ -146,94 +147,80 @@ class AutoController:
         if issue := self.issue():
             raise RuntimeError(issue)
 
-    async def move(self, names, motion):
+    async def move_axes(self, pending, motion):
         self.guard()
-        async with asyncio.timeout(self.timeouts.pp):
-            await self.wait_idle(names)
-            self.guard()
-            pending = tuple(name for name in names if not self.arrived((name,), motion))
-            if not pending:
-                return
-            targets = self.devices.axis_targets(pending, self.mode)
-            await self.devices.command_axis_group(
-                'move_abs', targets,
-                positions=[getattr(motion.position, t.name) for t in targets],
-                profile_velocities=[getattr(motion.speeds, t.name) for t in targets])
-            await self.wait_pp(names, pending, motion)
+        if pending:
+            async with asyncio.timeout(self.timeouts.pp):
+                targets = self.devices.axis_targets(pending, self.mode)
+                await self.devices.command_axis_group(
+                    'move_abs', targets,
+                    positions=[getattr(motion.position, t.name) for t in targets],
+                    profile_velocities=[getattr(motion.speeds, t.name) for t in targets])
+                await self.wait_pp(AXES, pending, motion)
+        self.axes_done = True
 
-    async def loader(self, name, direction):
+    async def move_loader(self, target, direction):
+        self.guard()
         async with asyncio.timeout(self.timeouts.loader):
-            commanded = []
-            for target in self.devices.loader_targets(self.mode, (name,)):
-                self.guard()
-                if not self.loader_phase:
-                    raise RuntimeError('Loader 동작 단계가 아닙니다.')
-                state = self.devices.loaders[target]
-                if state.endpoint == direction and state.stopped:
-                    continue
-                await self.devices.command_loader(direction, target=target)
-                commanded.append(target)
-            if commanded:
-                await self.wait((), lambda _: all(self.devices.loaders[t].at_commanded_endpoint(direction)
-                                                    for t in commanded))
+            await self.devices.command_loader(direction, target=target)
+            await self.wait((), lambda _: self.devices.loaders[target].at_commanded_endpoint(direction))
+        self.held_loaders[target] = direction
+
+    async def move_to(self, motion, *, home=False):
+        # Do not start any branch until the preceding step has finished on all sides.
+        async with asyncio.timeout(self.timeouts.pp):
+            await self.wait_idle(AXES)
+        self.guard()
+        pending = tuple(name for name in AXES if not self.arrived((name,), motion))
+        self.axes_done = not pending
+        self.loader_goals = motion.loaders.model_dump()
+        self.held_loaders.clear()
+        changes = []
+        for target in self.devices.loader_targets(self.mode, LOADERS):
+            direction = 'opposite' if self.loader_goals[target[1]] == 'Load' else 'initial'
+            state = self.devices.loaders[target]
+            if state.endpoint == direction and state.stopped:
+                self.held_loaders[target] = direction
+            else:
+                changes.append((target, direction))
+
+        async def move_loaders():
+            # Only the initial/final return retains the existing Z clearance sequence.
+            if changes and home and 'Z' in pending:
+                async with asyncio.timeout(self.timeouts.pp):
+                    await self.wait_pp(Z, Z, motion)
+            if changes:
+                await parallel(*(self.move_loader(*change) for change in changes))
+
+        if pending or changes:
+            await parallel(self.move_axes(pending, motion), move_loaders())
+        else:
+            # Even a zero-dwell repeat must not count the same feedback indefinitely.
+            async with asyncio.timeout(self.timeouts.pp):
+                await self.wait_pp(AXES, (), motion)
+        self.guard()
+        if not self.arrived(AXES, motion):
+            raise RuntimeError(f'{self.phase} 도달 미확인')
 
     async def return_home(self):
         self.phase = '전체 초기 복귀'
         self.point = None
-        self.loaded = None
-        z_moving_home = not self.arrived(Z, self.setup)
-
-        async def unload():
-            if z_moving_home:
-                async with asyncio.timeout(self.timeouts.pp):
-                    await self.wait_pp(Z, Z, self.setup)
-            self.loader_phase = True
-            await parallel(*(self.loader(name, 'initial') for name in LOADERS))
-
-        await parallel(self.move(AXES, self.setup), unload())
-        self.guard()
-        if not self.arrived(AXES, self.setup) or not all(self.endpoint(n, 'initial') for n in LOADERS):
-            raise RuntimeError('전체 초기 복귀 미확인')
-        self.loader_phase = False
+        await self.move_to(self.setup, home=True)
 
     async def transition(self):
-        # No axis move between the last Dwell and the next Recipe's Load.
-        self.loader_phase = True
         self.guard()
-        self.phase = '이전 Loader Unload'
-        previous, self.loaded = self.loaded, None
-        await self.loader(previous, 'initial')
-        self.guard()
-        if not self.endpoint(previous, 'initial'):
-            raise RuntimeError(f'{previous} Unload 미확인')
         self.counts[self.active] += 1
         if self.setup.recipe_delay_s:
             self.phase = 'Recipe 간 대기'
             await asyncio.sleep(self.setup.recipe_delay_s)
-
-    async def enter(self, recipe):
-        self.loader_phase = True
-        self.phase = 'Load 준비'
-        async with asyncio.timeout(self.timeouts.pp):
-            await self.wait_idle(AXES)
-        self.guard()
-        if not (self.endpoint(recipe.loader, 'initial') or self.endpoint(recipe.loader, 'opposite')):
-            raise RuntimeError(f'{recipe.loader} 끝단 및 정지를 확인하세요.')
-        self.phase = f'{recipe.loader} Load'
-        await self.loader(recipe.loader, 'opposite')
-        self.loaded = recipe.loader
-        self.guard()
-        self.loader_phase = False
+            self.guard()
 
     async def path(self, recipe):
         for i, point in enumerate(recipe.points[:recipe.count], 1):
             self.point = i
             self.phase = f'P{i} 이동'
-            motion = point.motion(recipe.speeds)
-            await self.move(AXES, motion)
-            self.guard()
-            if not self.arrived(AXES, motion):
-                raise RuntimeError(f'P{i} 도달 미확인')
+            await self.move_to(point.motion(recipe.speeds))
             self.phase = f'P{i} Dwell'
             await asyncio.sleep(point.dwell)
+            self.guard()
         self.point = None

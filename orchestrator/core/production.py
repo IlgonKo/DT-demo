@@ -3,7 +3,7 @@ from copy import deepcopy
 
 from orchestrator.devices.device_manager import AXES
 from orchestrator.operations.manual_controller import Execution
-from orchestrator.operations.recipe_manager import AutoSetup, Recipe, RecipeManager, check_positions, validate
+from orchestrator.operations.recipe_manager import LOADERS, AutoSetup, Recipe, RecipeManager, check_positions, validate
 
 
 class Production:
@@ -20,7 +20,7 @@ class Production:
     def snapshot(self):
         store = self.recipes
         return self.system.auto.snapshot() | {
-            'recipes': {key: store.saved[key].loader for key in sorted(store.saved)},
+            'recipes': {key: store.saved[key].count for key in sorted(store.saved)},
             'setup': store.setup.model_dump() if store.setup else None,
             'errors': store.errors, 'selected': self.selected, 'teaching': self.teaching,
             'teach_point': self.point, 'draft': self.draft, 'revision': self.revision, 'message': self.message,
@@ -36,6 +36,23 @@ class Production:
             raise ValueError('모든 대상 축의 유효한 정지 피드백을 확인하세요.')
         side = 'physical' if mode == 'Sync' else 'virtual'
         return {name: c.devices.axis_feedback[side][name].position for name in AXES}
+
+    def capture(self):
+        position = self.position()
+        devices = self.system.devices
+        mode = self.system.target_mode
+        side = 'physical' if mode == 'Sync' else 'virtual'
+        targets = devices.loader_targets(mode, LOADERS)
+        issues = devices.mapping_issues((), mode, targets) or devices.feedback_issues((), mode, targets)
+        if issues:
+            raise ValueError(' · '.join(issues))
+        loaders = {}
+        for name in LOADERS:
+            state = devices.loaders[side, name]
+            if not state.stopped or state.endpoint is None:
+                raise ValueError(f'{name} · 정지 및 Load/Unload 끝단을 확인하세요.')
+            loaders[name] = 'Load' if state.endpoint == 'opposite' else 'Unload'
+        return dict(position=position, loaders=loaders)
 
     def command(self, source, action, **data):
         c = self.system
@@ -55,7 +72,7 @@ class Production:
                 raise ValueError('Auto 모드에서 요청하세요.')
             if action == 'select':
                 index = data.get('row')
-                if type(index) is not int or not 0 <= index < 4:
+                if type(index) is not int or not 0 <= index < len(auto.rows):
                     raise ValueError('실행 순서를 확인하세요.')
                 name = data.get('name', auto.rows[index])
                 if name != '' and name not in store.saved:
@@ -79,7 +96,7 @@ class Production:
         if type(point) is not int or not 0 <= point < 10:
             raise ValueError('P1~P10 중 선택하세요.')
         if action == 'capture_setup':
-            return self.position()
+            return self.capture()
         if action == 'save_setup':
             record = validate(AutoSetup, data.get('record'))
         elif action == 'load':
@@ -119,9 +136,9 @@ class Production:
             if action == 'point':
                 self.point = point
             elif action == 'register':
-                position = self.position()
+                captured = self.capture()
                 points = self.draft['points']
-                points[self.point] = dict(points[self.point] or {}, position=position)
+                points[self.point] = dict(points[self.point] or {}, **captured)
                 self.revision += 1
                 self.message = f'P{self.point + 1} 등록 완료 · 미저장'
                 c.pulse('register')

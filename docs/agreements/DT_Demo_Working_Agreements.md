@@ -596,7 +596,7 @@ Orchestrator의 상위 자동 운전 관리가 한 사이클 Sequence의 실행 
 | Fault | 반복 예약 취소 및 Fault 처리. 복구 후 자동 재개하지 않음 |
 | 사용자 재초기화 | 반복 예약·현재 실행·대기 명령 취소 후 공통 재초기화 절차 수행 |
 
-- Auto·Ready에서 조작권을 가진 HMI 또는 Pendant가 저장 Recipe 1~4개의 실행 순서를 선택하고 Repeat를 설정한다.
+- Auto·Ready에서 조작권을 가진 HMI 또는 Pendant가 저장 Recipe 1~20개의 실행 순서를 선택하고 Repeat를 설정한다.
 - Repeat ON 선택 자체는 자동 시작을 의미하지 않으며 사용자 Start가 필요하다.
 - 사용자 Start는 전체 자동 실행을 시작하는 명령이다. 내부 Start Cycle은 Running 상태 안에서 다음 한 사이클을 실행하는 호출로 구분한다.
 - 다음 사이클은 명시적인 정상 완료 결과를 받은 경우에만 시작한다. 시스템이 Ready가 되었다는 이유만으로 재시작하지 않는다.
@@ -631,12 +631,12 @@ Orchestrator의 상위 자동 운전 관리가 한 사이클 Sequence의 실행 
 | 준비 확인 | Recipe, 통신·장치, Servo On 및 필요한 Homing 상태 확인 |
 | 초기 위치 복귀 | Loader·갠트리가 시작 위치와 다르면 정해진 순서로 이동 |
 | 복귀 완료 확인 | 대상 축의 도달·정지 및 Loader 센서 상태 확인 |
-| Sequence 시작 | Loading 완료 → P1~PN 각 점의 X·Y·Z 동시 이동과 Dwell → Unloading 공정 실행. Sequence 내부 Start Check에서 준비 완료 확인 |
+| Sequence 시작 | P1~PN에서 변경된 축과 Loader 이동 후 모든 목표 도달·정지를 확인하고 Dwell 시작 |
 
 - 초기 위치는 자유 티칭 경유점 P1~P10와 별도로 정의한다. 갠트리 초기 좌표와 Loader 초기 상태를 설정한다.
-- 갠트리와 Loader 간섭을 피하는 복귀 순서를 별도 정의한다. 구체적인 순서·좌표·판정값은 후속 확정한다.
+- 전체 초기 복귀에서는 Z축이 초기 위치에 도달해 정지하면 X·Y 도착 전에도 두 Loader를 각 초기 목표로 이동한다.
 - 복귀 중에도 Running을 유지하고 실패·timeout 시 Fault로 전환한다.
-- 반복 운전에서도 매 사이클 준비 상태를 확인하며 이미 초기 조건을 만족하면 복귀 이동을 생략한다.
+- 반복 및 Recipe 사이에서는 전체 초기 복귀를 생략한다.
 - Cycle Preparation은 시스템 Init 재초기화가 아니라 Auto Control의 실행 준비 단계이다.
 ## 14. Detail Specification — Teaching & Recipe / Waypoint Motion
 
@@ -655,7 +655,7 @@ Teaching 기준 위치·저장 조건, 경유점 구성 및 Recipe 데이터는 
 
 | 항목 | 정의 |
 |---|---|
-| 티칭 단위 | X·Y·Z 위치를 하나의 경유점으로 저장 |
+| 티칭 단위 | X·Y·Z 위치와 Loader1·2 끝단을 한 경유점으로 저장 |
 | 경유점 저장 범위 | P1~P10, Recipe별 최대 10개 |
 | 사용 포인트 수 N | HMI에서 Recipe별로 1~10 지정하여 저장. P1부터 PN까지 순차 실행 |
 | 저장 시점 | Manual · Ready에서 정지 확인 후 저장 |
@@ -671,6 +671,7 @@ Teaching 기준 위치·저장 조건, 경유점 구성 및 Recipe 데이터는 
 |---|---|
 | Point ID | P1~P10 |
 | Target Position | X·Y·Z 목표 위치 |
+| Loader 목표 | 각 점의 Loader1·Loader2에 각각 Load 또는 Unload를 지정 |
 | Profile Velocity | 축별 PP 속도 |
 | Dwell Time | 해당 점 도달 후 대기 시간 |
 
@@ -684,7 +685,7 @@ Teaching 기준 위치·저장 조건, 경유점 구성 및 Recipe 데이터는 
 | 축 명령 방식 | 각 경유점에서 X·Y·Z에 독립적인 PP 위치결정 명령 전달 |
 | DT 구간 완료 | 대상 가상축 모두 목표 위치 도달 및 정지 확인 |
 | Sync 구간 완료 | 페어링된 실제·가상축 모두 목표 위치 도달 및 정지 확인 |
-| Dwell Time 시작 | 구간 완료 확인 후 시작 |
+| Dwell Time 시작 | 전체 축과 Loader1·2가 각 목표에 도달해 정지한 뒤 시작 |
 | 다음 구간 진행 | Dwell Time 종료 후 다음 경유점 실행 |
 | 경유점 기능 완료 | 마지막 경유점 이동·대기 후 완료 결과 반환. 상위 자동 운전의 종료 여부에 따라 Ready 또는 Running 유지 |
 | 실행 중 상태 | 이동·대기 구간 모두 Running 유지 |
@@ -710,20 +711,19 @@ Teaching 기준 위치·저장 조건, 경유점 구성 및 Recipe 데이터는 
 | 단계 | 실행 내용 | 다음 단계 진행 조건 |
 |---|---|---|
 | Start Check | Auto Control의 Cycle Preparation 완료 및 장치 준비·Loader 피드백 확인 | 시작 조건 충족 |
-| PCB Loading | 축 정지 상태에서 지정 Loader를 Load | 지정 Loader의 Load 끝단 및 정지 확인 |
-| Gantry Path Execution | P1~PN 각 점에서 X·Y·Z 동시 PP 후 Dwell | 각 점의 이동·정지·대기 완료 |
-| PCB Unloading | 전환 시 마지막 위치에서, 최종 종료 시 전체 복귀 중 Z축 초기 위치 도달 후 Unload | 언로딩 완료 위치 센서 확인 |
+| 포인트 이동 | P1~PN에서 변경이 필요한 축과 두 Loader를 병렬 제어 | 모든 축과 두 Loader의 목표 도달·정지 |
+| Dwell | 해당 점의 목표 상태 유지 | 대기 종료 후 다음 점 또는 Recipe 완료 처리 |
 | Cycle Complete | 한 사이클의 정상 완료 결과를 반환 | 상위 자동 운전 관리에 결과 전달 |
 
-첫 Recipe는 전체 초기 복귀 후 대기 없이 지정 Loader를 Load한다. 다음 Recipe가 있거나 Repeat로 목록을 반복하면 마지막 Dwell 직후 축 이동 지령 없이 그 위치에서 현재 Loader를 Unload한다. 현재 Recipe의 지정 Loader가 Unload 끝단에 정지하면 완료를 집계하고 Auto Setup의 **Recipe 간 대기시간**만큼 Running과 Servo On을 유지한다. 대기 후 축 정지와 다음 Recipe의 지정 Loader 끝단·정지를 확인하고 해당 Loader를 Load한다.
+첫 Recipe는 전체 초기 복귀 직후 P1을 시작한다. 다음 Recipe가 있으면 마지막 Dwell 종료 시 완료 횟수를 올리고 축과 두 Loader의 마지막 상태, Running과 Servo On을 유지한다. Recipe 간 대기 후 다음 P1 목표를 적용한다. 전환이나 Repeat 순환에 별도 Unload와 Z축 초기 복귀를 넣지 않는다.
 
-두 Loader의 동시 Load를 허용하며, 선택한 Loader의 Load 끝단과 정지가 확인될 때까지 축을 정지 상태로 유지한다. Sync에서는 실제·가상 양쪽을 확인한다. 그 뒤 P1부터 PN까지 각 점의 X·Y·Z 중 이동이 필요한 축을 한 번의 `move_abs`로 지령하고 전 축 도달·정지 확인 후 Dwell을 시작한다. 축별 속도와 이동 거리에 따라 도착 시각은 다를 수 있다. Load 중 Stop 또는 실패 시 P1 지령을 보내지 않는다. Repeat OFF의 마지막 복귀에는 다음 P1 이동이 없다.
+P1부터 PN까지 각 점에서 이동이 필요한 축을 한 번의 `move_abs`로 지령하고 목표가 다른 Loader도 병렬로 출발시킨다. 목표에 정지한 장치는 지령을 생략한다. DT는 가상, Sync는 실제·가상 양쪽에서 모든 축의 목표 도달·정지와 두 Loader의 지정 끝단·정지를 확인한 뒤 Dwell을 시작한다.
 
 Loader 완료는 DT에서 가상 센서, Sync에서 실제·가상 센서 상태를 모두 확인한다. 완료 대기 시간 초과 시 Fault로 전환하며 수치는 후속 정의한다. 센서 대기·Dwell·단계 전환 동안 Running을 유지한다. 각 경유점의 실제 좌표·역할 및 실린더 방향과 로딩/언로딩의 대응은 후속 확정한다.
 
 ### 15.2 시퀀스 책임 범위 — 확정 (2026-11-23)
 
-Sequence는 한 사이클의 Start Check → Loading → P1~PN 이동과 Dwell → Unloading을 수행하고 완료·중단·Fault 결과를 반환한다. 13장 Auto Control에서 Repeat 옵션과 다음 사이클 재시작을 관리한다. 사이클 사이에는 Running을 유지한다.
+Sequence는 각 Recipe의 P1~PN과 Dwell을 수행하고 완료·중단·Fault 결과를 반환한다. Auto Control이 Repeat와 다음 행을 관리한다.
 
 
 ## 16. Detail Specification — Parameter Pairing & State Alignment
@@ -911,7 +911,7 @@ Heartbeat 연결 감시와 별도로, Orchestrator가 기존 Motion Server의 �
 
 ### 17.10 충돌 검출 및 복구 — 확정 (2026-11-23)
 
-충돌 검출·해소 구현과 UDP/JSON 형식 정의 및 통합 검증은 M2에서 진행한다. 아래는 적용할 운전 정책이다.
+충돌 검출·해소 구현과 UDP/JSON 형식 정의 및 통합 검증은 M3에서 진행한다. 아래는 적용할 운전 정책이다.
 
 - Omniverse는 충돌 검출 결과를 Orchestrator에 전달한다. 단순 연결 단절은 충돌로 간주하지 않는다.
 - 충돌 검출 시 Orchestrator는 아래 대상에 Stop을 요청하고 Fault로 처리한다.
@@ -1194,7 +1194,7 @@ HMI 수동 조작은 Single / Multi Axis 모드를 구분하지 않고 Jog / PP 
 | 영역 | 표시·조작 항목 |
 |---|---|
 | Recipe 관리 | 이름, 새로 만들기, 불러오기, 저장, 다른 이름으로 저장 |
-| 경유점 표 | P1~P10의 X·Y·Z 위치와 Dwell |
+| 경유점 표 | P1~P10의 X·Y·Z 위치, Loader1·2 목표와 Dwell |
 | 사용 포인트 수 | 1~10 지정 및 Recipe 저장 |
 | 이동 조건 | 선택 경유점의 축별 PP 속도, 기본값 사용 여부 |
 | 티칭 | 경유점 선택 후 현재 위치 등록 |
@@ -1202,7 +1202,7 @@ HMI 수동 조작은 Single / Multi Axis 모드를 구분하지 않고 Jog / PP 
 
 - 좌표·Dwell은 표에 표시하고, 축별 이동 조건은 선택한 행의 상세 영역에 배치한다.
 - 편집·불러오기·저장은 Ready에서 허용한다.
-- 현재 위치 등록은 Manual·Ready·정지 상태에서 허용한다.
+- 현재 위치 등록은 Manual·Ready·정지 상태에서 허용한다. DT에서는 가상 장치, Sync에서는 실제 장치의 X·Y·Z 좌표와 두 Loader의 끝단을 한 번에 등록한다. 정지와 단일 끝단이 확인되지 않는 Loader가 있으면 좌표까지 포함해 등록을 거절하고 이전 값을 유지한다.
 - 티칭 위치는 DT에서는 가상 위치, Sync에서는 실제 위치를 사용한다.
 - Recipe 화면은 데이터 관리에 집중하며 수동 이동은 Manual Control에서 수행한다.
 - Auto 실행에는 마지막으로 저장한 Recipe를 사용한다. 미저장 변경이 있으면 저장 필요를 표시하며 편집 중인 값을 실행 데이터에 암묵적으로 적용하지 않는다.
@@ -1286,7 +1286,7 @@ HMI 수동 조작은 Single / Multi Axis 모드를 구분하지 않고 Jog / PP 
 | 공통 | Fault 해제 | 기존 원인 해소·사용자 확인·정지·준비 조건에 따라 복구 요청 |
 | 티칭 | 다축 PV에서만 시작·저장 | ×로 저장 Recipe를 선택하고 △ 1초 이상으로 시작한다. 다시 △ 1초 이상으로 저장하고 성공 시 종료한다. 단축 Jog의 △는 Homing을 유지한다. |
 | 티칭 | 경유점 선택 | 티칭 중 ×로 P1~P10을 순환 선택하고 △를 짧게 눌러 현재 위치를 등록한다. |
-| 티칭 | 현재 위치 등록 | 선택 경유점에 현재 위치 등록. DT는 가상, Sync는 실제 위치 사용 |
+| 티칭 | 현재 위치 등록 | 선택 경유점에 축 좌표와 두 Loader 끝단 등록. DT는 가상, Sync는 실제 위치 사용 |
 | 설정 | Parameter Pairing 방향 선택 | 실제 → 가상 / 가상 → 실제 |
 | 설정 | Parameter Pairing 실행 | 선택 방향 및 설정된 대상 파라미터로 기존 Pairing 요청 |
 | 자동 운전 | 실행 목록·Repeat·Start | [Pendant Auto 기본 키](../design/orchestrator/modules/pendant-interface.md#m2-auto-조작)로 실행 순서와 저장 Recipe를 선택하고 Repeat 변경 및 시작을 요청한다. |
@@ -1385,7 +1385,7 @@ D3(Loader·갠트리 위치 및 간섭 조건)는 사용자 결정에 따라 구
 | PV 한계 제한 | DT 가상축과 Sync 실제축 기준 거리 제한의 계산식·갱신 주기 및 감속·지연·여유 거리 시험 | 12.3 |
 | 완료 판정·timeout | 위치 허용오차, 정지 기준, PP/Homing/Loader/정지 대기·초기화 등의 설정 시간 | 11.5, 14.3, 17.7 |
 | Digital Twin 구현 | Loader 센서 기반 시각화 규칙, USD 매핑, UDP 운영 설정, 충돌 대상 이름의 모델 매핑 | 17.8, 시스템 사양 §11 |
-| M2 충돌 전달 | 충돌 JSON 형식과 짧은 충돌 검출의 발행·유지·수신 처리 정의 및 검증 | 시스템 사양 §11 |
+| M3 충돌 전달 | 충돌 JSON 형식과 짧은 충돌 검출의 발행·유지·수신 처리 정의 및 검증 | 시스템 사양 §11 |
 | 기능 구현 확인 | 실제 사용하는 Soft ESC 모델 범위·가상 I/O/PDO 지원 및 기존 API로 가능한 초기화·Pairing 작업의 항목별 대응 | 5C, 16~17 |
 | Pendant | 기존 기능표의 검토 항목과 확정된 추가 기능을 구분하여 구현. 물리 버튼은 설정파일에서 선택하며 코드에 고정하지 않음 | 19.1~19.2 |
 
@@ -1402,3 +1402,7 @@ D3(Loader·갠트리 위치 및 간섭 조건)는 사용자 결정에 따라 구
 ## 21. M3 실제 장비 Fault 표시 — 확정 (2026-12-07)
 
 실제 장비에서 Fault가 발생하면 Omniverse의 대응 DT 장치에 표현하는 기능을 M3에 포함한다. 실제 장비의 Fault 발생과 확인된 해제가 DT 표시로 이어지는지 통합 검증한다. 대상 Fault, 메시지 형식과 시각 표현은 M3 연동 설계에서 결정한다. [M3 개발 계획](../planning/orchestrator-implementation-plan.md#96-m3-acceptance-criteria)
+
+### 2026-12-17 범위 변경
+
+DT에서 충돌을 감지해 실축 제어 경로에 전달하는 기능과 실축의 이상 상태를 DT에 전달하는 기능을 M3에 포함한다. M2에서는 Auto 운전 중 가상 장치 Follow를 회귀 검증한다.

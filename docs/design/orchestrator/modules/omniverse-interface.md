@@ -4,15 +4,15 @@
 
 ## UDP/JSON 연동 계약
 
-DT Demo와 Omniverse는 UDP로 JSON 평문을 교환한다. M1에서는 Device Manager의 가상 장치 상태를 송신할 Omniverse의 IP·포트를 DT Demo에 설정한다. M2에서는 DT Demo에 충돌 수신용 로컬 포트를 설정하고 Omniverse에 충돌 송신용 DT Demo IP·포트를 설정한다. Omniverse 내부에서 ROS 2를 사용하는 경우 UDP/JSON 변환은 Omniverse 측에서 맡는다.
+DT Demo와 Omniverse는 UDP로 JSON 평문을 교환한다. M1에서는 Device Manager의 가상 장치 상태를 송신할 Omniverse의 IP·포트를 DT Demo에 설정한다. M3에서는 DT Demo에 충돌 수신용 로컬 포트를 설정하고 Omniverse에 충돌 송신용 DT Demo IP·포트를 설정한다. Omniverse 내부에서 ROS 2를 사용하는 경우 UDP/JSON 변환은 Omniverse 측에서 맡는다.
 
 | 단계 | 방향 | 데이터 |
 |---|---|---|
 | M1 | DT Demo → Omniverse | 가상 X·Y·Z 위치 및 Loader1·Loader2의 센서·밸브 출력 |
-| M2 | Omniverse → DT Demo | 충돌 검출·해소 결과. JSON 형식은 M2에서 정의 |
+| M3 | Omniverse → DT Demo | 충돌 검출·해소 결과. JSON 형식은 M3에서 정의 |
 | M3 | DT Demo → Omniverse | 실제 장비의 Fault 발생·해제. JSON 형식은 M3에서 정의 |
 
-M1에서는 수동 운전 중 X부터 Y·Z와 Loader1·Loader2까지 동작 추종을 검증한다. Loader 양단 센서가 OFF일 때 추정한 중간 위치는 시각화에 사용한다. M2에서는 Auto 운전 중 Follow를 회귀 검증하고 충돌 경로를 통합한다.
+M1에서는 수동 운전 중 X부터 Y·Z와 Loader1·Loader2까지 동작 추종을 검증한다. Loader 양단 센서가 OFF일 때 추정한 중간 위치는 시각화에 사용한다. M2에서는 Auto 운전 중 Follow를 회귀 검증한다.
 
 ## 상태 발행
 
@@ -77,11 +77,11 @@ M1에서는 수동 운전 중 X부터 Y·Z와 Loader1·Loader2까지 동작 추�
 
 UDP 목적지를 설정한 경우 DT Demo가 시작되면 송신을 시작한다. HMI Diagnostics의 서비스 관리에서 실행 중 송신을 켜거나 끌 수 있다. 공통 프레임은 `송신 중`, `피드백 대기`, `송신 오류`, `송신 꺼짐`, `미설정`을 표시한다. `송신 중`은 DT Demo가 UDP 소켓에 패킷을 보낸 상태이며 수신 확인은 Omniverse에서 한다.
 
-## 충돌 검출·해소 · M2
+## 충돌 검출·해소 · M3
 
-충돌 검출·해소는 Omniverse에서 구현하고 DT Demo로 전달한다. 충돌 JSON의 메시지 종류·필드, 충돌 대상 이름의 모델 매핑과 짧은 검출의 전달 방식은 M2에서 정의한다.
+충돌 검출·해소는 Omniverse에서 구현하고 DT Demo로 전달한다. 충돌 JSON의 메시지 종류·필드, 충돌 대상 이름의 모델 매핑과 짧은 검출의 전달 방식은 M3에서 정의한다. Sync에서는 System Controller가 Motion Server를 통해 실축과 가상축의 정지를 요청하고 각각 확인한다. 실축 상태 이상은 M3에서 대응 DT 축으로 전달하며 대상 진단 항목을 연동 전에 확정한다.
 
-유효한 충돌 검출은 System Controller의 모드별 공통 Stop·Fault로 연계한다. 유효한 해소는 작업자가 Fault를 해제할 수 있는 복구 조건에 포함한다. 충돌 감시 미수신과 무효 결과는 HMI에 감시 상태로 표시한다. 첫 M2 충돌 시험은 위치를 확인할 수 있는 가상 축과 Loader 끝단을 사용한다. [시스템 사양 §11](../../../specifications/DT_Demo_System_Specification.md#11-digital-twin-udpjson-인터페이스)
+유효한 충돌 검출은 System Controller의 모드별 공통 Stop·Fault로 연계한다. 유효한 해소는 작업자가 Fault를 해제할 수 있는 복구 조건에 포함한다. 충돌 감시 미수신과 무효 결과는 HMI에 감시 상태로 표시한다. 첫 M3 충돌 시험은 위치를 확인할 수 있는 가상 축과 Loader 끝단을 사용한다. [시스템 사양 §11](../../../specifications/DT_Demo_System_Specification.md#11-digital-twin-udpjson-인터페이스)
 
 ## 실제 장비 Fault 표시 · M3
 

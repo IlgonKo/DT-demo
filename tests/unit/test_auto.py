@@ -1,4 +1,5 @@
 import asyncio
+import json
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -6,6 +7,7 @@ from unittest.mock import Mock, patch
 
 from orchestrator.core.system_controller import CommandRejected, MotionTimeouts, SystemController
 from orchestrator.devices.device_manager import DeviceManager
+from orchestrator.interfaces.hmi.api import ProductionCommand
 from orchestrator.interfaces.pendant.input import PendantInteraction
 from orchestrator.interfaces.pendant.output import output_intent
 from orchestrator.operations.recipe_manager import AutoSetup, Recipe, RecipeManager, validate
@@ -15,13 +17,19 @@ def xyz(x, y, z):
     return dict(X=x, Y=y, Z=z)
 
 
-HOME = dict(position=xyz(0, 0, 0), speeds=xyz(5, 6, 7))
+def goals(one='Unload', two='Unload'):
+    return dict(Loader1=one, Loader2=two)
+
+
+HOME = dict(position=xyz(0, 0, 0), speeds=xyz(5, 6, 7), loaders=goals())
 
 
 def recipe(name, loader, x=10):
-    return dict(name=name, loader=loader, count=1, speeds=xyz(10, 20, 30),
-                points=[dict(position=xyz(x, x+1, x+2), speeds={'Y': 9}),
-                        dict(position=xyz(4, 5, 6))])
+    targets = goals()
+    targets[loader] = 'Load'
+    return dict(name=name, count=1, speeds=xyz(10, 20, 30),
+                points=[dict(position=xyz(x, x+1, x+2), speeds={'Y': 9}, loaders=targets.copy()),
+                        dict(position=xyz(4, 5, 6), loaders=targets.copy())])
 
 
 class ProductionTest(unittest.IsolatedAsyncioTestCase):
@@ -127,13 +135,13 @@ class ProductionTest(unittest.IsolatedAsyncioTestCase):
 
     async def wait_first_load(self):
         await self.until(lambda: ('io1', 1) in self.events)
-        self.assertFalse(self.moves)
-        self.assertEqual(self.c.auto.phase, 'Loader1 Load')
+        self.assertEqual(len(self.moves), 1)
+        self.assertEqual(self.c.auto.phase, 'P1 이동')
 
     async def first(self):
         await self.wait_first_load()
         self.sensors()
-        await self.until(lambda: self.moves)
+        await self.tick()
         self.assertEqual(self.c.auto.phase, 'P1 이동')
         self.assertEqual(self.moves[0]['axes'], [3, 4, 5])
         self.assertEqual(self.moves[0]['positions'], [10, 11, 12])
@@ -142,31 +150,32 @@ class ProductionTest(unittest.IsolatedAsyncioTestCase):
     async def start_transition(self):
         await self.first()
         self.finish_move()
-        await self.until(lambda: ('io1', 0) in self.events)
+        await self.until(lambda: self.c.auto.phase == 'Recipe 간 대기')
         self.assertEqual(len(self.moves), 1)
         self.assertEqual(self.pos[3:], [10, 11, 12])
+        self.assertNotIn(('io1', 0), self.events)
 
-    async def test_load_before_grouped_xyz_across_boundary_and_final_return(self):
+    async def test_hold_last_targets_during_delay_then_parallel_next_point_and_final_return(self):
         self.store.save(validate(AutoSetup, dict(HOME, recipe_delay_s=0.2)))
         self.start('B')
-        await self.start_transition()
-        self.assertNotIn(('io1', 3), self.events)
+        await self.first()
         start = asyncio.get_running_loop().time()
-        self.sensors()
+        self.finish_move()
         await self.until(lambda: self.c.auto.phase == 'Recipe 간 대기')
-        self.assertEqual(self.c.auto.active, 0)
-        self.assertEqual(len(self.moves), 1)
+        self.assertEqual(self.c.auto.counts, [1] + [0] * 19)
+        self.assertEqual(self.di['io1'], [False, True, True, False])
+        self.assertNotIn(('io1', 0), self.events)
         self.assertNotIn(('io1', 3), self.events)
         await self.until(lambda: ('io1', 3) in self.events)
         self.assertGreaterEqual(asyncio.get_running_loop().time() - start, .19)
-        self.assertEqual(len(self.moves), 1)
-        self.sensors()
-        await self.until(lambda: len(self.moves) == 2)
-        self.assertEqual(self.moves[-1]['positions'], [20, 21, 22])
-        self.assertEqual(self.c.auto.counts, [1, 0, 0, 0])
+        self.assertIn(('io1', 0), self.events)
+        self.assertEqual(self.moves[1]['positions'], [20, 21, 22])
         self.finish_move()
+        self.di['io1'][:2] = [True, False]
+        await self.tick()
+        self.assertEqual(len(self.moves), 2)
+        self.sensors()
         await self.until(lambda: len(self.moves) == 3)
-        self.assertEqual(self.moves[-1]['axes'], [3, 4, 5])
         self.assertEqual(self.moves[-1]['positions'], [0, 0, 0])
         self.finish_move([5])
         await self.until(lambda: ('io1', 2) in self.events)
@@ -177,57 +186,51 @@ class ProductionTest(unittest.IsolatedAsyncioTestCase):
         await self.until(lambda: self.c.execution is None)
         self.assertEqual(self.c.state, 'Ready')
         self.assertEqual(self.events[-1], 'disable')
-        self.assertEqual(self.c.auto.counts, [1, 0, 1, 0])
+        self.assertEqual(self.c.auto.counts, [1, 0, 1] + [0] * 17)
         self.assertEqual(self.c.auto.phase, '정상 완료')
 
-    async def test_repeat_loads_selected_loader_while_other_remains_loaded(self):
-        self.store.save(validate(AutoSetup, dict(HOME, recipe_delay_s=0)))
-        self.start(repeat=True)
-        await self.wait_first_load()
-        self.do['io1'][2:] = [False, True]
+    async def test_loader_only_change_then_unchanged_targets_skip_writes(self):
+        data = dict(recipe('A', 'Loader1'), count=2)
+        data['points'][1].update(position=xyz(10, 11, 12), loaders=goals('Load', 'Load'), dwell=5)
+        self.store.save(validate(Recipe, data))
+        self.start()
+        await self.first()
+        self.finish_move()
+        await self.until(lambda: ('io1', 3) in self.events)
+        self.assertEqual(len(self.moves), 1)
+        self.assertEqual(self.events.count(('io1', 1)), 1)
+        self.assertEqual(self.c.auto.phase, 'P2 이동')
         self.sensors()
-        await self.until(lambda: self.moves)
+        await self.until(lambda: self.c.auto.phase == 'P2 Dwell')
         self.assertEqual(self.di['io1'], [False, True, False, True])
-        self.finish_move()
-        await self.until(lambda: ('io1', 0) in self.events)
-        self.sensors()
-        await self.until(lambda: self.events.count(('io1', 1)) == 2)
-        self.assertNotIn(('io1', 2), self.events)
-        self.assertNotIn(('io1', 3), self.events)
-        self.assertEqual(self.c.auto.counts[0], 1)
-        self.assertIsNone(self.c.fault)
 
-    async def test_sync_both_loaded_keeps_selected_monitoring_and_full_return(self):
-        self.store.save(validate(AutoSetup, dict(HOME, recipe_delay_s=0)))
+    async def test_sync_both_loaded_in_setup_and_final_return(self):
+        self.store.save(validate(AutoSetup, dict(HOME, loaders=goals('Load', 'Load'))))
         self.c.change_target_mode('Sync')
-        self.start('B')
-        await self.wait_first_load()
-        self.sensors()
-        await self.until(lambda: self.moves)
-        for io in self.di:
-            self.do[io][2:] = [False, True]
-        self.sensors()
+        self.start()
+        await self.until(lambda: ('io0', 3) in self.events)
+        self.assertFalse(self.moves)
+        self.sensors('io1')
         await self.tick()
-        self.assertIsNone(self.c.fault)
-        self.finish_move()
-        await self.until(lambda: ('io0', 0) in self.events)
-        self.sensors()
-        await self.until(lambda: len(self.moves) == 2)
-        self.assertEqual(self.moves[-1]['positions'], [20, 21, 22] * 2)
-        for io in self.di:
-            self.assertNotIn((io, 3), self.events)  # Loader2 was already loaded
-            self.assertNotIn((io, 2), self.events)
-        self.finish_move()
-        await self.until(lambda: len(self.moves) == 3)
-        self.finish_move()
+        self.assertFalse(self.moves)
+        self.sensors('io0')
         await self.until(lambda: ('io0', 2) in self.events)
+        self.assertEqual(len(self.moves), 1)
+        self.assertEqual(self.c.auto.snapshot()['loader_goals'], goals('Load'))
+        self.sensors()
+        self.finish_move()
+        await self.until(lambda: len(self.moves) == 2)
+        self.finish_move()
+        await self.until(lambda: self.events.count(('io0', 3)) == 2)
         self.sensors()
         await self.until(lambda: not self.c.execution)
         self.assertEqual(self.c.auto.phase, '정상 완료')
         for io in self.di:
-            self.assertEqual(self.di[io], [True, False, True, False])
+            self.assertEqual(self.di[io], [False, True, False, True])
+            self.assertEqual(self.events.count((io, 1)), 1)
+            self.assertNotIn((io, 0), self.events)
 
-    async def test_nonselected_loader_sensor_conflict_still_stops_auto(self):
+    async def test_unchanged_loader_sensor_conflict_still_stops_auto(self):
         self.start()
         await self.first()
         self.di['io1'][2:] = [True, True]
@@ -237,35 +240,29 @@ class ProductionTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn('Loader2', self.c.fault)
         self.assertIn('stop', self.events)
 
-    async def test_sync_both_sides_required_and_stop_cancels_next_load(self):
+    async def test_sync_waits_for_both_axes_and_two_loader_pairs_before_dwell(self):
+        data = recipe('A', 'Loader1')
+        data['points'][0].update(loaders=goals('Load', 'Load'), dwell=5)
+        self.store.save(validate(Recipe, data))
         self.c.change_target_mode('Sync')
         self.start('B')
-        await self.wait_first_load()
-        self.assertIn(('io0', 1), self.events)
-        self.sensors('io1')
-        await self.tick()
-        self.assertFalse(self.moves)
-        self.sensors('io0')
-        await self.until(lambda: self.moves)
+        await self.until(lambda: ('io0', 3) in self.events)
         self.assertEqual(self.moves[0]['axes'], [3, 4, 5, 0, 1, 2])
         self.assertEqual(self.moves[0]['positions'], [10, 11, 12] * 2)
         self.assertEqual(self.moves[0]['profile_velocities'], [10, 9, 30] * 2)
+        self.sensors('io1')
         self.finish_move([3, 4, 5, 0, 1])
         await self.tick()
-        self.assertEqual(len(self.moves), 1)
-        self.assertNotIn(('io1', 0), self.events)
-        self.assertNotIn(('io0', 0), self.events)
+        self.assertEqual(self.c.auto.phase, 'P1 이동')
         self.finish_move([2])
-        await self.until(lambda: ('io0', 0) in self.events)
-        self.assertEqual(self.pos, [10, 11, 12] * 2)
-        self.sensors('io1')
+        self.di['io0'][:2] = [False, True]
         await self.tick()
-        self.assertEqual(self.c.auto.phase, '이전 Loader Unload')
-        self.c.dispatch('stop', source='HMI 2')
+        self.assertEqual(self.c.auto.phase, 'P1 이동')
         self.sensors()
+        await self.until(lambda: self.c.auto.phase == 'P1 Dwell')
+        self.c.dispatch('stop', source='HMI 2')
         await self.until(lambda: self.c.execution is None)
-        self.assertEqual(self.c.auto.counts, [0]*4)
-        self.assertNotIn(('io1', 3), self.events)
+        self.assertEqual(self.c.auto.counts, [0]*20)
         self.assertEqual(len(self.moves), 1)
         self.assertLess(self.events.index('stop'), self.events.index('disable'))
 
@@ -306,102 +303,173 @@ class ProductionTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(('io1', 3), self.events)
         self.assertEqual(len(self.moves), 1)
 
-    async def test_repeat_same_loader_reloads_and_owner_loss_cancels(self):
+    async def test_repeat_unchanged_targets_no_extra_commands_and_owner_loss_cancels(self):
         self.store.save(validate(AutoSetup, dict(HOME, recipe_delay_s=0)))
         self.start(repeat=True)
-        await self.start_transition()
+        await self.first()
+        self.finish_move()
+        await self.until(lambda: self.c.auto.counts[0] >= 2)
         self.assertEqual(self.events.count(('io1', 1)), 1)
-        self.sensors()
-        await self.until(lambda: self.events.count(('io1', 1)) == 2)
+        self.assertNotIn(('io1', 0), self.events)
         self.assertEqual(self.events.count('enable'), 1)
-        self.assertEqual(len(self.moves), 1)
-        self.sensors()
-        # A one-point recipe already sits at P1 after reload.
-        await self.until(lambda: self.events.count(('io1', 0)) == 2)
         self.c.disconnect_source('HMI')
         await self.until(lambda: not self.c.execution)
-        self.assertEqual(self.c.auto.counts[0], 1)
         self.assertEqual(self.events[-1], 'disable')
         self.assertEqual(len(self.moves), 1)
 
-    async def test_z_motion_during_load_blocks_p1(self):
+    async def test_z_motion_during_point_allowed_but_not_during_dwell(self):
+        data = recipe('A', 'Loader1')
+        data['points'][0]['dwell'] = 5
+        self.store.save(validate(Recipe, data))
         self.start()
         await self.wait_first_load()
         self.words[5] |= 0x0100
+        await self.tick()
+        self.assertIsNone(self.c.fault)
+        self.words[5] &= ~0x0100
+        self.sensors()
+        self.finish_move()
+        await self.until(lambda: self.c.auto.phase == 'P1 Dwell')
+        self.words[5] |= 0x0100
         self.feed()
         self.words[5] &= ~0x0100
-        await self.until(lambda: self.c.execution is None)
+        await self.until(lambda: not self.c.execution)
         self.assertEqual(self.c.state, 'Fault')
-        self.assertIn('Z축 이동', self.c.fault)
-        self.assertFalse(self.moves)
         self.assertEqual(self.events[-1], 'disable')
 
-    async def test_load_timeout_blocks_p1(self):
-        self.c.motion_timeouts = MotionTimeouts(loader=.025)
+    async def test_load_timeout_stops_parallel_pp(self):
+        self.c.motion_timeouts = MotionTimeouts(loader=.05)
         self.start()
         await self.wait_first_load()
         await self.until(lambda: self.c.state == 'Fault' and not self.c.execution)
         self.assertEqual(self.c.auto.counts[0], 0)
-        self.assertFalse(self.moves)
+        self.assertEqual(len(self.moves), 1)
+        self.assertIn('stop', self.events)
         self.assertEqual(self.events[-1], 'disable')
 
-    async def test_load_lost_while_waiting_for_p1_idle_blocks_all_axes(self):
+    async def test_load_lost_while_waiting_for_p1_idle_stops_group(self):
         self.start()
-        await self.wait_first_load()
+        await self.first()
         self.idle[5] = False
-        self.sensors()
-        await self.until(lambda: self.c.auto.phase == 'P1 이동')
-        self.assertFalse(self.moves)
         self.di['io1'][1] = False
+        self.feed()
         self.idle[5] = True
         await self.until(lambda: not self.c.execution)
         self.assertEqual(self.c.state, 'Fault')
-        self.assertFalse(self.moves)
+        self.assertEqual(len(self.moves), 1)
         self.assertIn('stop', self.events)
 
-    async def test_repeat_from_p2_groups_all_changed_axes_after_reload(self):
+    async def test_repeat_from_p2_groups_changed_axes_and_loader_on_return_to_p1(self):
         self.store.save(validate(AutoSetup, dict(HOME, recipe_delay_s=0)))
-        self.store.save(validate(Recipe, dict(recipe('A', 'Loader1'), count=2)))
+        data = dict(recipe('A', 'Loader1'), count=2)
+        data['points'][1]['loaders'] = goals()
+        self.store.save(validate(Recipe, data))
         self.start(repeat=True)
         await self.first()
         self.finish_move()
-        await self.until(lambda: len(self.moves) == 2)
-        self.finish_move()
         await self.until(lambda: ('io1', 0) in self.events)
-        self.assertEqual(self.pos[3:], [4, 5, 6])
-        self.sensors()
-        await self.until(lambda: self.events.count(('io1', 1)) == 2)
+        self.assertEqual(len(self.moves), 2)
+        self.finish_move()
+        await self.tick()
         self.assertEqual(len(self.moves), 2)
         self.sensors()
-        await self.until(lambda: len(self.moves) == 3)
-        self.assertEqual(self.moves[-1]['axes'], [3, 4, 5])
+        await self.until(lambda: self.events.count(('io1', 1)) == 2)
+        self.assertEqual(len(self.moves), 3)
         self.assertEqual(self.moves[-1]['positions'], [10, 11, 12])
 
-    async def test_sync_repeat_last_dwell_then_unload_without_axis_command(self):
+    async def test_sync_holds_last_endpoints_during_dwell_and_delay(self):
         record = recipe('A', 'Loader1')
-        record['points'][0]['dwell'] = .2
+        record['points'][0]['dwell'] = .1
         self.store.save(validate(Recipe, record))
         self.c.change_target_mode('Sync')
         self.start(repeat=True)
         await self.wait_first_load()
         self.sensors()
-        await self.until(lambda: self.moves)
         self.finish_move()
         await self.until(lambda: self.c.auto.phase == 'P1 Dwell')
         self.assertNotIn(('io1', 0), self.events)
+        await self.until(lambda: self.c.auto.phase == 'Recipe 간 대기')
         self.assertNotIn(('io0', 0), self.events)
-        await self.until(lambda: ('io0', 0) in self.events)
-        self.assertIn(('io1', 0), self.events)
-        self.assertEqual(len(self.moves), 1)
-        self.assertEqual(self.pos, [10, 11, 12] * 2)
-        self.words[2] |= 0x0100
+        self.di['io0'][1] = False
         self.feed()
-        self.words[2] &= ~0x0100
         await self.until(lambda: not self.c.execution)
         self.assertEqual(self.c.state, 'Fault')
-        self.assertIn('Z축 이동', self.c.fault)
-        self.assertEqual(self.events.count(('io1', 1)), 1)
-        self.assertEqual(self.c.auto.counts[0], 0)
+        self.assertIn('Loader1', self.c.fault)
+        self.assertEqual(self.c.auto.counts[0], 1)
+
+    async def test_twenty_rows_executed_in_order_with_duplicate_recipes(self):
+        self.store.save(validate(AutoSetup, dict(HOME, recipe_delay_s=0)))
+        self.command('mode', enabled=True)
+        for i in range(20):
+            cmd = ProductionCommand(action='select', row=i, name='AB'[i % 2])
+            self.command(**cmd.model_dump(exclude_none=True))
+        for row in (-1, 20, True):
+            with self.assertRaises(ValueError):
+                ProductionCommand(action='select', row=row)
+            with self.assertRaises(ValueError):
+                self.command('select', row=row, name='A')
+        self.command('start')
+        def completed():
+            if self.moves:
+                self.finish_move()
+            self.sensors()
+            return self.c.execution is None
+        await self.until(completed)
+        self.assertEqual(self.c.state, 'Ready')
+        self.assertEqual([m['positions'][0] for m in self.moves], [10, 20]*10 + [0])
+        self.assertEqual(self.c.auto.counts, [1]*20)
+        self.assertEqual(self.c.auto.snapshot()['completed'], 20)
+
+    async def test_read_legacy_targets_without_rewriting_and_reject_missing_new_goals(self):
+        old = recipe('A', 'Loader1')
+        for point in old['points']:
+            del point['loaders']
+        old['points'].append(None)
+        old['loader'] = 'Loader2'
+        path = self.store.path('A')
+        path.write_text(json.dumps(old))
+        setup = Path(self.root) / 'setup.json'
+        setup.write_text(self.store.setup.model_dump_json(exclude={'loaders'}))
+        previous = path.read_bytes(), setup.read_bytes()
+        other = RecipeManager(self.root)
+        self.assertFalse(other.errors)
+        self.assertEqual(other.setup.loaders.model_dump(), goals())
+        self.assertIsNone(other.saved['A'].points[-1])
+        for point in other.saved['A'].points[:2]:
+            self.assertEqual(point.loaders.model_dump(), goals('Unload', 'Load'))
+        self.assertEqual(previous, (path.read_bytes(), setup.read_bytes()))
+        other.save(other.saved['A'])
+        self.assertNotIn('loader', json.loads(path.read_bytes()))
+        for bad in ({'Loader1': 'Load'}, goals('Unknown'), None):
+            data = recipe('C', 'Loader1')
+            data['points'][0]['loaders'] = bad
+            with self.assertRaisesRegex(ValueError, 'P1.*Loader2'):
+                self.command('save', record=data)
+            with self.assertRaisesRegex(ValueError, '초기 위치.*Loader2'):
+                self.command('save_setup', record=dict(HOME, loaders=bad))
+
+    async def test_capture_by_mode_and_reject_partial_registration(self):
+        self.pos = [1, 2, 3, 4, 5, 6]
+        self.di['io1'] = [False, True, True, False]
+        self.di['io0'] = [True, False, False, True]
+        self.feed()
+        self.assertEqual(self.command('capture_setup'), dict(position=xyz(4,5,6), loaders=goals('Load')))
+        self.c.change_target_mode('Sync')
+        actual = dict(position=xyz(1,2,3), loaders=goals('Unload', 'Load'))
+        self.assertEqual(self.command('capture_setup'), actual)
+        data = recipe('C', 'Loader1')
+        data['points'][0]['dwell'] = 2
+        self.command('teach', record=data)
+        self.command('register')
+        point = self.c.production.draft['points'][0]
+        self.assertEqual(point, dict(**actual, speeds={'Y':9}, dwell=2))
+        self.pos[0] = 7
+        self.di['io0'][2:] = [False, False]
+        self.feed()
+        for action in ('capture_setup', 'register'):
+            with self.assertRaisesRegex(ValueError, 'Loader2'):
+                self.command(action)
+        self.assertEqual(self.c.production.draft['points'][0], dict(**actual, speeds={'Y':9}, dwell=2))
 
     async def test_save_reload_capture_invalid_positions_and_homing_gate(self):
         saved = RecipeManager(self.root)
@@ -441,9 +509,8 @@ class ProductionTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.moves), 1)
         self.finish_move()
         await self.until(lambda: ('io1', 1) in self.events)
-        self.assertEqual(len(self.moves), 1)
+        self.assertEqual(len(self.moves), 2)
         self.sensors()
-        await self.until(lambda: len(self.moves) == 2)
         self.assertEqual(self.moves[-1]['positions'], [10, 11, 12])
         self.finish_move()
         await self.until(lambda: len(self.moves) == 3)
@@ -486,9 +553,8 @@ class ProductionTest(unittest.IsolatedAsyncioTestCase):
         self.pos[0] = 0.021
         await blocked()
         self.pos[0] = 0.020
-        await self.tick()
-        self.assertEqual(len(self.moves), 1)
-        self.assertIn(('io0', 1), self.events)
+        await self.until(lambda: ('io0', 1) in self.events)
+        self.assertEqual(len(self.moves), 2)
         self.sensors()
         await self.until(lambda: len(self.moves) == 2)
         self.assertEqual(self.moves[1]['axes'], [3, 4, 5, 0, 1, 2])
@@ -588,6 +654,7 @@ class ProductionTest(unittest.IsolatedAsyncioTestCase):
             sample('parameter_direction')
             sample()
             self.pos[3] = -7
+            self.di['io1'] = [False, True, False, True]
             self.feed()
             sample('homing')
             sample()
@@ -599,6 +666,7 @@ class ProductionTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(c.production.teaching)
         self.assertEqual(output_intent(c).pulse[0], 'save')
         self.assertEqual(self.store.saved['A'].points[1].position.X, -7)
+        self.assertEqual(self.store.saved['A'].points[1].loaders.model_dump(), goals('Load', 'Load'))
 
     async def test_mode_switch_uses_current_operator_and_preserves_manual_selection(self):
         c = self.c
@@ -647,6 +715,12 @@ class ProductionTest(unittest.IsolatedAsyncioTestCase):
             pad.receive(c, ((0,0,0), 0, False, set(buttons)), c.operator_revision)
 
         sample()
+        sample('speed_up')
+        self.assertEqual(c.auto.row, 19)
+        sample()
+        sample('speed_down')
+        self.assertEqual(c.auto.row, 0)
+        sample()
         sample('select_right')
         sample()
         sample('parameter_direction')
@@ -663,5 +737,5 @@ class ProductionTest(unittest.IsolatedAsyncioTestCase):
         sample('stop')
         self.sensors()
         await self.until(lambda: c.execution is None)
-        self.assertFalse(self.moves)
+        self.assertEqual(len(self.moves), 1)
         self.assertEqual(self.events[-1], 'disable')

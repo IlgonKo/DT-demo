@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, FiniteFloat
 
 from orchestrator.core.system_controller import PENDANT_SOURCES, CommandRejected
 from orchestrator.devices.device_manager import AXES
+from orchestrator.operations.auto_controller import AUTO_ROWS
 
 Axis = Literal['X', 'Y', 'Z']
 PositiveSpeed = Annotated[float, Field(gt=0, allow_inf_nan=False, strict=True)]
@@ -139,7 +140,7 @@ class ProductionCommand(BaseModel):
                     'teach', 'point', 'register', 'end', 'save']
     enabled: bool | None = None
     name: str | None = None
-    row: int | None = Field(default=None, ge=0, le=3)
+    row: int | None = Field(default=None, ge=0, lt=AUTO_ROWS, strict=True)
     point: int | None = Field(default=None, ge=0, le=9)
     record: dict | None = None
     new: bool = False

@@ -1,5 +1,8 @@
 .production-grid, .recipe-fields, .triple, .sequence-row, .point-row {display:grid; gap:.75rem; min-width:0}
 .production-grid {grid-template-columns:minmax(0, 1.2fr) minmax(0, 1fr)}
+#sequence {position:relative; max-height:min(52dvh,35rem); overflow-y:auto; overscroll-behavior:contain; scrollbar-gutter:stable}
+#sequence-count {font-weight:500; color:var(--muted)}
+#auto-loaders {color:var(--accent); font-weight:600}
 .sequence-row {grid-template-columns:2rem minmax(0, 1fr) 5rem 4rem; align-items:center; padding:.6rem; border-bottom:1px solid var(--line)}
 .sequence-row.current {background:var(--tint); box-shadow:inset .25rem 0 var(--frame)}
 .process-state {padding:1rem; background:var(--tint); display:grid; color:var(--accent); overflow-wrap:anywhere}
@@ -7,12 +10,22 @@
 #auto-feedback {white-space:pre-line; line-height:1.8; margin-block:1rem; font-variant-numeric:tabular-nums}
 #auto-start {width:100%; background:var(--accent); color:white}
 #auto-start:disabled {background:var(--tint); color:var(--muted)}
-.recipe-fields {grid-template-columns:2fr 3fr 1fr 1fr; margin-block:1rem}
+.recipe-fields {
+  grid-template-columns:minmax(0,2fr) minmax(0,3fr) 6.5rem clamp(21rem,30vw,30rem);
+  align-items:end;
+  margin-top:.8rem;
+}
+.recipe-defaults, .return-speeds, .recipe-delay {
+  display:grid; gap:.2rem; color:var(--muted); font-size:.88rem;
+}
+.loader-targets {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.6rem}
+.loader-targets label {display:grid; gap:.2rem; color:var(--muted); font-size:.88rem}
+.loader-targets select {width:100%}
 :is(#auto-control, #auto-setup, #recipe, #teaching) :is(label, select, input, div) {min-width:0; max-width:100%}
 .recipe-fields label, .triple label, .point-row label {display:grid; gap:.2rem; color:var(--muted); font-size:.88rem}
 .recipe-fields input {border:1px solid #819bac; border-radius:.35rem; padding:.5rem; min-height:3rem}
 .recipe-path {margin-block:.8rem}
-.point-row {grid-template-columns:5rem 1fr 1fr 6.5rem; align-items:end; border-top:1px solid var(--line); padding:.5rem}
+.point-row {grid-template-columns:5rem minmax(0,1fr) 14rem minmax(0,1fr) 6rem; align-items:end; border-top:1px solid var(--line); padding:.5rem}
 .point-row > label:first-child {display:flex; align-items:center; font-weight:bold; align-self:center; cursor:pointer}
 .point-row.unused {background:#f6f8fb}
 .point-row.unused > label:first-child::after {content:"미사용"; font-size:.7rem; font-weight:400}
@@ -20,20 +33,55 @@
 .triple {grid-template-columns:repeat(3,minmax(0,1fr)); gap:.45rem}
 .triple label {display:flex; align-items:center; gap:.35rem}
 .triple input, .point-row .target {width:100%}
+#auto-setup {container-type:inline-size}
 #auto-setup p {margin:.65rem 0 .35rem}
-.recipe-delay {display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; margin-top:.8rem}
-.recipe-delay input.target {width:6rem}
-.recipe-delay small {color:var(--muted)}
+.home-fields {
+  display:grid;
+  grid-template-columns:minmax(0,3fr) minmax(0,2.2fr);
+  align-items:end;
+  width:min(100%,41rem);
+  gap:.65rem .5rem;
+}
+.home-fields :is(.triple,.loader-targets) {gap:.5rem}
+#home-position label {display:grid; gap:.2rem}
+#home-speeds label, #recipe-speeds label {display:flex; font-size:.88rem}
+#auto-setup :is(input,select), #recipe-speeds input {padding-inline:.4rem; font-variant-numeric:tabular-nums}
+.recipe-delay > div {display:flex; gap:.5rem; align-items:center}
+.recipe-delay input.target {width:6rem; flex:1 1 0}
+.recipe-delay small {white-space:nowrap; color:var(--muted)}
+@container (max-width:30rem) {
+  #home-speeds label {display:grid; gap:.2rem}
+  #auto-setup :is(input,select) {padding-inline:.25rem}
+}
+@container (max-width:25rem) {
+  .home-fields {grid-template-columns:minmax(0,1fr)}
+  #home-loaders {width:min(100%,16rem)}
+  .recipe-delay > div {width:min(100%,13rem)}
+}
 #auto-setup .actions, .teaching .actions + .actions {margin-top:.8rem}
 .teaching {grid-column:1/-1; order:-1; border-left:.3rem solid var(--frame); overflow-wrap:anywhere}
 #teach-current, #teach-saved, #mode-detail {background:var(--tint); padding:.45rem; border-radius:.35rem; overflow-wrap:anywhere}
+@media(min-width:60.01rem) and (max-width:82rem) {
+  .point-row {grid-template-columns:4rem minmax(0,1fr) 13rem minmax(0,1fr) 5rem; gap:.5rem}
+  .point-row .triple label {display:grid}
+  .point-row .target {padding-inline:.25rem}
+}
 @media(max-width:60rem) {
   .production-grid {grid-template-columns:1fr}
-  .recipe-fields {grid-template-columns:repeat(2,minmax(0,1fr))}
   .point-row {grid-template-columns:minmax(0,1fr) 6rem}
   .point-row > div {grid-column:1/-1}
   .point-row > label:last-child {grid-row:1;grid-column:2}
-  .sequence-row {grid-template-columns:1.3rem minmax(0,1fr) 4rem 2rem; gap:.3rem; font-size:.85rem}
+  #sequence {max-height:34dvh; scrollbar-gutter:auto}
+  .sequence-row {grid-template-columns:1.3rem minmax(0,1fr) 2.5rem 3rem; gap:.3rem; font-size:.85rem}
   .triple label {display:grid}
   #recipe .triple {width:100%}
+}
+@media(max-width:52rem) {
+  .recipe-fields {grid-template-columns:2fr 3fr 6rem}
+  .recipe-defaults {grid-column:1/-1; width:min(100%,25rem)}
+}
+@media(max-width:34rem) {
+  .recipe-fields {grid-template-columns:minmax(0,1fr) 6rem; gap:.5rem}
+  .recipe-fields > label:nth-child(2) {grid-column:1/-1; grid-row:2}
+  #recipe-speeds label {display:grid}
 }

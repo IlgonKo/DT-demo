@@ -243,7 +243,7 @@ class PendantInteraction:
             step = button_step(buttons, pressed, 'speed_down', 'speed_up')
             horizontal = button_step(buttons, pressed, 'select_right', 'select_left')
             if step:
-                request('select', row=(plan.row + step) % 4)
+                request('select', row=(plan.row + step) % len(plan.rows))
             elif horizontal:
                 choices = ['', *sorted(production.recipes.saved)]
                 request('select', row=plan.row, name=cycle_selection(choices, plan.rows[plan.row], horizontal))
